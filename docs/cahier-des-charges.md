@@ -134,6 +134,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-45 | L'utilisateur peut supprimer son compte et toutes ses données. | M |
 | EF-46 | L'utilisateur peut exporter ses relevés et ses trajets dans un format courant (CSV ou JSON). | S |
 | EF-47 | L'utilisateur peut enregistrer plusieurs passkeys, les nommer et les supprimer. Après la création du compte, le site l'invite à en ajouter une seconde, pour ne pas perdre l'accès en changeant d'appareil. | M |
+| EF-48 | Rétro ne demande aucune adresse e-mail. À la création du compte, il génère 10 codes de récupération à usage unique, affichés une seule fois et téléchargeables en PDF avec l'identifiant du compte. Un code sert uniquement à enregistrer une nouvelle passkey, puis il est invalidé. L'utilisateur peut regénérer ses codes, ce qui annule les précédents. L'inscription précise que perdre ses passkeys et ses codes fait perdre le compte. | M |
 
 ## 6. Exigences non fonctionnelles
 
@@ -143,7 +144,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. |
 | ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
-| ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. |
+| ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Les codes de récupération sont enregistrés sous forme d'empreinte, et les tentatives sont limitées en fréquence. Le PDF est créé dans le navigateur. |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
@@ -177,6 +178,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ENF-33 | Le projet est développé de manière indépendante, sans utiliser de ressources ni d'informations internes de Renault. |
 | ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. |
 | ENF-35 | Le service publie des conditions d'utilisation et une politique de confidentialité avant son ouverture au public. |
+| ENF-36 | Le navigateur ne contacte aucun service tiers : fond de carte, polices, icônes et bibliothèques sont servis par Rétro, pour qu'aucun tiers n'apprenne où se trouvent les véhicules. |
 
 ## 7. Contraintes et hypothèses
 
@@ -233,13 +235,14 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 | Brique | Choix envisagé | Statut |
 |---|---|---|
+| Site | React, TypeScript, Vite | Décidé |
 | Backend / API | Python, FastAPI | Envisagé |
 | Collecteur | Tâche planifiée dans le backend ou conteneur dédié | À décider |
 | Connecteur Renault | API officielle si disponible, sinon `renault-api` sous réserve de H-4 | À décider |
 | Base de données | SQLite (simple) ou PostgreSQL | À décider |
-| Carte | Leaflet + tuiles OpenStreetMap | Envisagé |
+| Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |
 | Itinéraires | OSRM (bonus) | Envisagé |
-| Graphiques | À choisir | À décider |
+| Graphiques | Recharts | Envisagé |
 | 3D | three.js (ou react-three-fiber) + modèles GLB | Envisagé |
 | Authentification | Passkeys (WebAuthn) uniquement : `py_webauthn` côté backend, `@simplewebauthn/browser` côté site | Décidé |
 | Déploiement | Docker Compose sur le VPS | Envisagé |
@@ -253,8 +256,9 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `email`, `date_creation`.
+- `utilisateurs` : `id`, `identifiant`, `date_creation`.
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
+- `codes_recuperation` : `id`, `utilisateur_id`, `empreinte`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
@@ -307,12 +311,12 @@ Le projet est considéré conforme quand :
 - [ ] Durée de conservation des données de localisation ?
 - [ ] Financement de l'hébergement si le nombre d'utilisateurs augmente ?
 - [ ] SQLite ou PostgreSQL ?
-- [ ] Framework front (HTML/JS simple, React, autre) ?
+- [x] Framework front : React avec TypeScript et Vite.
 - [x] Méthode d'authentification : passkeys uniquement (EF-40).
-- [ ] Récupération du compte si l'utilisateur perd toutes ses passkeys : aucune, ou lien par e-mail (qui serait alors une seconde façon de se connecter) ?
+- [x] Récupération du compte : codes de récupération imprimables, sans e-mail (EF-48).
 - [ ] Nom de domaine et sous-domaine du site ?
 - [ ] Source et licence des modèles 3D ?
-- [ ] Géocodage inverse (adresses) : service et limites d'usage ?
+- [ ] Géocodage inverse (adresses) : quel service hébergé par Rétro (ENF-36) ? En attendant, aucune adresse n'est affichée.
 
 ## 13. Glossaire
 
@@ -323,6 +327,8 @@ Le projet est considéré conforme quand :
 | **Capacités** | Données et commandes disponibles pour un véhicule donné. |
 | **renault-api** | Bibliothèque Python open source (hacf-fr) d'accès aux services My Renault ; non affiliée à Renault. |
 | **Data Act** | Règlement européen sur l'accès aux données générées par les produits connectés. |
+| **Code de récupération** | Code à usage unique, imprimé par l'utilisateur, qui permet d'enregistrer une nouvelle passkey après la perte des précédentes. |
+| **PMTiles** | Format de fond de carte en un seul fichier, servi comme un fichier statique. |
 | **Passkey** | Clé de connexion sans mot de passe (norme WebAuthn), stockée sur l'appareil ou dans un gestionnaire de mots de passe et déverrouillée par empreinte, visage ou code de l'appareil. |
 | **Gigya** | Service d'identité utilisé par My Renault pour l'authentification. |
 | **Kamereon** | Plateforme cloud de Renault qui expose les données du véhicule. |
