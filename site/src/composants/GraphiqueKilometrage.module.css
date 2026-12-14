@@ -1,0 +1,36 @@
+.periodes { display: flex; gap: 4px; padding: 4px; border-radius: 26px; background: #1f1f26; }
+.periode {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--texte);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.periode:hover { background: #2c2c35; }
+.periode[aria-pressed='true'] { background: #ffffff; color: #111115; }
+
+.parcourus { font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.parcourus span { font-size: 0.45em; font-weight: 500; letter-spacing: -0.01em; }
+.libelle { margin-top: 2px; color: var(--texte-doux); }
+
+.graphique { margin: 0; font-variant-numeric: tabular-nums; }
+.graphique :global(.recharts-surface) { overflow: visible; }
+
+.bulle {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #2a2a32;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.bulleDate { color: #c9c7d1; }
+.bulleKm { font-weight: 600; }
+
+.chiffres { display: flex; flex-wrap: wrap; gap: 12px 40px; padding-top: 16px; border-top: 1px solid var(--trait); }
+.etiquette { font-size: 14px; color: var(--texte-doux); }
+.valeur { margin-top: 2px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }

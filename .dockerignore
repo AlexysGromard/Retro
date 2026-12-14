@@ -5,3 +5,6 @@ secrets
 .env
 .env.*
 **/__pycache__
+site/node_modules
+site/dist
+site/public/carte

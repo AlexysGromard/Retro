@@ -1,0 +1,44 @@
+:root {
+  --fond: #08080b;
+  --panneau: #131318;
+  --panneau-fort: #26262d;
+  --trait: #26262e;
+  --texte: #ffffff;
+  --texte-doux: #b3b1bc;
+  --texte-discret: #a9a7b3;
+  --accent: #f25c5d;
+  --accent-clair: #ff7a72;
+  --erreur: #ffa39c;
+  --rayon: 24px;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: 'Red Hat Display Variable', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+a:hover { color: #ffb3ad; }
+button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+
+h1, h2, h3, p { margin: 0; }
+
+/* Contrôles de MapLibre, au thème du site */
+.maplibregl-ctrl-group { background: #08080bd9 !important; border-radius: 12px !important; box-shadow: none !important; }
+.maplibregl-ctrl-group button { width: 44px !important; height: 44px !important; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid #ffffff1f !important; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+.maplibregl-ctrl-attrib { background: #08080bcc !important; color: #c9c7d1; font-size: 12px; }
+.maplibregl-ctrl-attrib a { color: #c9c7d1 !important; }
+.maplibregl-ctrl-attrib.maplibregl-compact { border-radius: 12px; }
+.maplibregl-ctrl-attrib-button { filter: invert(1); }

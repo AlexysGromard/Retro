@@ -1,0 +1,4 @@
+.chiffres { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+.etiquette { font-size: 14px; color: var(--texte-doux); }
+.valeur { margin-top: 2px; font-size: 32px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.valeur span { font-size: 0.55em; font-weight: 500; }

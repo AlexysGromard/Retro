@@ -1,0 +1,20 @@
+.panneau {
+  min-width: 0;
+  padding: 24px;
+  border-radius: var(--rayon);
+  background: var(--panneau);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.titre { font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; }
+.precision { font-size: 14px; color: var(--texte-doux); }
