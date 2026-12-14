@@ -13,3 +13,12 @@ package = false
 # Ignore toute version publiée après cette date : une version piégée
 # fraîchement publiée ne peut pas entrer dans le projet par une mise à jour.
 exclude-newer = "2026-11-25T00:00:00Z"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

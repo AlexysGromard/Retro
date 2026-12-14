@@ -1,0 +1,19 @@
+# Première fois : docker compose run --rm collecteur python -m retro.connexion
+# Ensuite      : docker compose up -d
+services:
+  collecteur:
+    build: .
+    restart: unless-stopped
+    environment:
+      RETRO_INTERVALLE: "600"
+    volumes:
+      - donnees:/app/donnees
+      - secrets:/app/secrets
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  donnees:
+  secrets:
