@@ -29,7 +29,9 @@ export function GraphiqueKilometrage({ historique }: { historique: PointKilometr
     () => resume.points.map((p, i, tous) => ({ t: p.jour.getTime(), km: p.kilometrage, jour: i ? p.kilometrage - tous[i - 1].kilometrage : null })),
     [resume],
   )
-  const bas = donnees[0]?.km ?? 0, haut = donnees[donnees.length - 1]?.km ?? 0
+  const bas = donnees[0]?.km ?? 0, haut = donnees.at(-1)?.km ?? 0
+  // Sans kilomètre parcouru, une seule graduation suffit
+  const graduations = haut > bas ? [bas, Math.round((bas + haut) / 2), haut] : [bas]
   const libelle = PERIODES[periode].libelle
 
   const choixPeriode = (
@@ -52,10 +54,10 @@ export function GraphiqueKilometrage({ historique }: { historique: PointKilometr
         <AreaChart responsive data={donnees} style={{ width: '100%', height: 248 }} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="#26262e" />
           <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={reperes(donnees, periode)}
-            tickFormatter={(t: number) => date(t, FORMAT_REPERE[periode])} tick={{ fill: '#a9a7b3', fontSize: 13 }}
+            tickFormatter={(t: number) => date(t, FORMAT_REPERE[periode])} tick={{ fill: '#b3b1bc', fontSize: 13 }}
             tickLine={false} axisLine={false} tickMargin={8} />
-          <YAxis domain={['dataMin', 'dataMax']} ticks={[bas, Math.round((bas + haut) / 2), haut]} tickFormatter={nombre}
-            tick={{ fill: '#a9a7b3', fontSize: 12 }} tickLine={false} axisLine={false} width={56} />
+          <YAxis domain={['dataMin', 'dataMax']} ticks={graduations} tickFormatter={nombre}
+            tick={{ fill: '#b3b1bc', fontSize: 12 }} tickLine={false} axisLine={false} width={56} />
           <Tooltip content={Bulle} cursor={{ stroke: '#ffffff4d' }} isAnimationActive={false} />
           <Area dataKey="km" type="monotone" stroke="#ff7a72" strokeWidth={2.5} fill="#f25c5d" fillOpacity={0.14}
             isAnimationActive={false} activeDot={{ r: 6, fill: '#ff7a72', stroke: '#131318', strokeWidth: 3 }} />

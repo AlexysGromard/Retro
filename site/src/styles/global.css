@@ -5,11 +5,14 @@
   --trait: #26262e;
   --texte: #ffffff;
   --texte-doux: #b3b1bc;
-  --texte-discret: #a9a7b3;
   --accent: #f25c5d;
   --accent-clair: #ff7a72;
   --erreur: #ffa39c;
   --rayon: 24px;
+  /* Mise en page : largeur maximale du contenu, marge des bords de l'écran, écart entre les panneaux */
+  --largeur: 1280px;
+  --marge: clamp(16px, 4vw, 48px);
+  --espace: 16px;
   color-scheme: dark;
 }
 
@@ -32,6 +35,10 @@ button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
 
 h1, h2, h3, p { margin: 0; }
+
+@media (min-width: 900px) {
+  :root { --espace: 24px; }
+}
 
 /* Contrôles de MapLibre, au thème du site */
 .maplibregl-ctrl-group { background: #08080bd9 !important; border-radius: 12px !important; box-shadow: none !important; }

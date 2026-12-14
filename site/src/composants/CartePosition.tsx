@@ -4,15 +4,16 @@ import { duree, heure, ilYa, jourRelatif } from '../format'
 import styles from './CartePosition.module.css'
 import { Panneau } from './Panneau'
 
+// MapLibre est lourd : la carte se charge à part, après le reste de l'écran (ENF-12)
 const CarteInteractive = lazy(() => import('./carte/CarteInteractive'))
 
-/** Position actuelle de la voiture (EF-16) et derniers trajets en lignes droites (EF-12, EF-15). */
+/** Position de la voiture (EF-16) et derniers trajets, tracés en ligne droite (EF-12, EF-15). */
 export function CartePosition({ etat, trajets, maintenant }: { etat: EtatVehicule; trajets: Trajet[]; maintenant: Date }) {
   const [choisi, setChoisi] = useState(trajets[0]?.id)
   const position = etat.position
 
   return (
-    <Panneau titre="Position" precision={`Relevé ${ilYa(etat.releveLe, maintenant)}`} className={styles.panneau}>
+    <Panneau titre="Position" precision={position && `Transmise ${ilYa(position.transmiseLe, maintenant)}`}>
       <div className={styles.carte}>
         {position ? (
           <>
@@ -25,12 +26,6 @@ export function CartePosition({ etat, trajets, maintenant }: { etat: EtatVehicul
           <p className={styles.vide}>Cette voiture ne transmet pas sa position.</p>
         )}
       </div>
-
-      {position && (
-        <p className={styles.transmise}>
-          Position transmise par la voiture {jourRelatif(position.transmiseLe, maintenant).toLowerCase()} à {heure(position.transmiseLe)}
-        </p>
-      )}
 
       {trajets.length > 0 && (
         <div className={styles.trajets}>

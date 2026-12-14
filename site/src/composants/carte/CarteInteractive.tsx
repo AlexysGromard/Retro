@@ -1,12 +1,11 @@
-// Chargé à part (React.lazy) : MapLibre pèse lourd et ne doit pas retarder le reste de l'écran (ENF-12).
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import MapGL, { AttributionControl, Layer, Marker, NavigationControl, Source, type MapRef } from 'react-map-gl/maplibre'
 import type { Coordonnees, Trajet } from '../../donnees/types'
-import styles from '../CartePosition.module.css'
+import styles from './CarteInteractive.module.css'
 import { fondDisponible, styleCarte, TEXTES_CARTE } from './fond'
 
-/** Cadre la voiture et tous les trajets affichés ; sans trajet, la voiture seule. */
+/** Vue de départ : la voiture et tous les trajets, ou la voiture seule s'il n'y a pas de trajet. */
 function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
   const points = [voiture, ...trajets.flatMap((t) => [t.depart, t.arrivee])]
   if (points.length === 1) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
@@ -17,6 +16,7 @@ function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
   }
 }
 
+/** Carte de la position et des trajets, chargée à part par CartePosition. */
 export default function CarteInteractive({ voiture, trajets, choisi }: {
   voiture: Coordonnees
   trajets: Trajet[]
@@ -33,7 +33,7 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     return () => { actif = false }
   }, [])
 
-  // Cadre le trajet choisi dans la liste ; au chargement, la carte reste centrée sur la voiture
+  // Cadre le trajet choisi dans la liste. Le trajet choisi au départ est déjà visible dans la vue de départ.
   useEffect(() => {
     if (!choisi || choisi.id === premierChoix.current) return
     premierChoix.current = undefined
@@ -62,7 +62,7 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
   }), [choisi])
 
   if (fond === 'absent') {
-    return <p className={styles.vide}>Fond de carte absent : lancez <code>outils/carte.sh</code> pour le télécharger.</p>
+    return <p className={styles.absent}>Fond de carte absent : lancez <code>outils/carte.sh</code> pour le télécharger.</p>
   }
   if (fond === 'chargement') return null
 
@@ -74,6 +74,7 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
       attributionControl={false}
       cooperativeGestures
       locale={TEXTES_CARTE}
+      style={{ position: 'absolute', inset: 0 }}
       maxZoom={17}
     >
       <NavigationControl position="top-right" showCompass={false} />

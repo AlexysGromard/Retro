@@ -1,73 +1,56 @@
-.heros {
-  flex: 999 1 420px;
-  min-width: 0;
-  min-height: max(470px, 50vh);
+.heros { position: relative; overflow: clip; }
+
+.ciel {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
+}
+/* Le ciel s'assombrit pendant l'appel de phares */
+.ciel::after { content: ''; position: absolute; inset: 0; background: #07070a; opacity: 0; transition: opacity 0.45s; }
+.nuit::after { opacity: 0.86; }
+
+.contenu {
   position: relative;
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 24px var(--marge) 16px;
+  display: grid;
+  grid-template-areas: 'vehicules' 'infos' 'voiture' 'commandes';
+  gap: 24px;
+}
+@media (min-width: 900px) {
+  .contenu {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-areas:
+      'vehicules vehicules'
+      'infos voiture'
+      'commandes voiture';
+    grid-template-rows: auto 1fr auto;
+    column-gap: 48px;
+    padding-top: 32px;
+    padding-bottom: 32px;
+  }
 }
 
-.fond, .nuit {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100vw;
-  height: 100%;
+.vehicules { grid-area: vehicules; display: flex; flex-wrap: wrap; gap: 8px; }
+.vehicule {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 20px;
+  background: #08080b66;
+  color: var(--texte);
+  font-weight: 500;
 }
-.fond {
-  background:
-    linear-gradient(180deg, #08080b00 0%, #08080b00 28%, #08080bb8 52%, #08080b 66%),
-    linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
-}
-.nuit { background: #07070a; opacity: 0; transition: opacity 0.45s; }
-.nuitActive { opacity: 0.86; }
+.vehicule:hover:not(:disabled) { background: #08080bb3; }
+.vehicule:disabled { color: #d4d2dc; }
+.vehicule[aria-pressed='true'] { border-color: #ffffff; background: #ffffff; color: #111115; font-weight: 600; }
 
-.scene {
-  position: absolute;
-  left: clamp(12px, 3.4vw, 52px);
-  right: clamp(12px, 2vw, 32px);
-  top: clamp(184px, 32%, 300px);
-  bottom: 72px;
-  container-type: size;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.voiture { position: relative; width: min(100cqw, 183.9cqh); aspect-ratio: 1140 / 620; flex: none; }
-.reflet {
-  position: absolute;
-  left: -4%;
-  right: -4%;
-  bottom: -9%;
-  height: 46%;
-  background: radial-gradient(closest-side, #6b3f6e8c, #6b3f6e00);
-}
-.calque { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.photo { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: filter 0.45s; }
-.photoNuit { filter: brightness(0.38); }
-
-.textes {
-  position: absolute;
-  left: clamp(20px, 3.4vw, 52px);
-  right: 20px;
-  top: clamp(20px, 3.2vw, 44px);
-  pointer-events: none;
-}
-.entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.marque { font-size: 22px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
-.vehicules { display: flex; flex-wrap: wrap; gap: 8px; pointer-events: auto; }
-.vehicule, .vehiculeChoisi {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 22px;
-  font-weight: 600;
-}
-.vehiculeChoisi { border: 0; background: #ffffff; color: #111115; }
-.vehicule { border: 1px solid #ffffff38; background: #08080bb8; color: #d4d2dc; font-weight: 500; }
-.vehicule:hover:not(:disabled) { background: #26262d; }
-
-.nom { margin-top: clamp(24px, 3.4vw, 48px); font-size: 20px; line-height: 1.2; font-weight: 600; }
+.infos { grid-area: infos; align-self: end; }
+.nom { font-size: 20px; line-height: 1.2; font-weight: 600; }
 .kilometrage {
-  margin-top: 4px;
-  font-size: clamp(52px, 6.4vw, 92px);
+  margin-top: 8px;
+  font-size: clamp(48px, 7vw, 88px);
   line-height: 1;
   font-weight: 600;
   letter-spacing: -0.045em;
@@ -77,31 +60,6 @@
 .kilometrage span { font-size: 0.42em; font-weight: 500; letter-spacing: -0.02em; }
 .fraicheur { margin-top: 8px; color: #e6e3ee; }
 
-.credit {
-  position: absolute;
-  left: clamp(20px, 3.4vw, 52px);
-  right: 20px;
-  bottom: clamp(8px, 1.8vw, 26px);
-  font-size: 13px;
-  color: var(--texte-discret);
-}
-
-@keyframes appel {
-  0%, 9%, 32%, 41%, 64%, 73%, 96%, 100% { opacity: 0; }
-  12%, 28%, 44%, 60%, 76%, 92% { opacity: 1; }
-}
-@keyframes onde {
-  from { opacity: 0.9; transform: scale(0.35); }
-  to { opacity: 0; transform: scale(1.5); }
-}
-.appel { animation: appel 2.7s linear both; }
-.onde { transform-box: view-box; transform-origin: 1010px 570px; animation: onde 1.1s ease-out both; }
-
-/* Sur téléphone, le choix du véhicule passe à la ligne : la voiture descend d'autant */
-@media (max-width: 480px) {
-  .heros { min-height: 540px; }
-  .scene { top: 250px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .appel, .onde { animation: none; }
-}
+.voiture { grid-area: voiture; align-self: end; justify-self: center; max-width: 640px; }
+/* Au-dessus du sol dessiné par la silhouette */
+.commandes { grid-area: commandes; position: relative; }

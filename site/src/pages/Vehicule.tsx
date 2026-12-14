@@ -8,14 +8,16 @@ import { envoyerCommande, etat, historique, trajets, vehicules } from '../donnee
 import type { Commande } from '../donnees/types'
 import styles from './Vehicule.module.css'
 
-/** Durée de l'animation de la voiture après chaque commande */
+/** Durée de l'animation de la silhouette après chaque commande */
 const ANIMATION_MS: Record<Commande, number> = { phares: 2800, klaxon: 1600 }
 
 /** Écran principal : la voiture choisie, ses commandes, sa position et son kilométrage. */
 export function Vehicule() {
   const maintenant = useMaintenant()
+  const [vehiculeId, setVehiculeId] = useState(vehicules[0].id)
   const [effet, setEffet] = useState<Commande | null>(null)
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const vehicule = vehicules.find((v) => v.id === vehiculeId) ?? vehicules[0]
 
   useEffect(() => () => clearTimeout(minuteur.current), [])
 
@@ -26,16 +28,19 @@ export function Vehicule() {
   }
 
   return (
-    <main className={styles.page}>
-      <Heros vehicules={vehicules} vehicule={vehicules[0]} etat={etat} maintenant={maintenant} effet={effet} />
-      <Commandes envoyer={(c) => envoyerCommande(c)} delaiSecondes={60} onEnvoyee={animer} />
-      <section aria-label="Position et kilométrage" className={styles.bas}>
+    <main>
+      <Heros vehicules={vehicules} vehicule={vehicule} onChoisir={setVehiculeId}
+        etat={etat} maintenant={maintenant} effet={effet}>
+        <Commandes envoyer={envoyerCommande} onEnvoyee={animer} />
+      </Heros>
+      <div className={styles.contenu}>
         <CartePosition etat={etat} trajets={trajets} maintenant={maintenant} />
         <div className={styles.colonne}>
           <GraphiqueKilometrage historique={historique} />
           <Carburant etat={etat} />
         </div>
-      </section>
+      </div>
+      <p className={styles.pied}>Données d'exemple, en attendant le branchement au collecteur.</p>
     </main>
   )
 }
