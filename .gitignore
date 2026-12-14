@@ -4,6 +4,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
-donnees/
+/donnees/
 secrets/
 *.sqlite
