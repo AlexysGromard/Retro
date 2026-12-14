@@ -1,10 +1,14 @@
 // Fond de carte servi par Rétro lui-même (ENF-36) : un fichier PMTiles des données OpenStreetMap,
 // mis en forme par le style sombre de Protomaps. outils/carte.sh télécharge ces fichiers.
 import { layers, namedFlavor } from '@protomaps/basemaps'
-import { addProtocol, type StyleSpecification } from 'maplibre-gl'
+import { addProtocol, setWorkerUrl, type StyleSpecification } from 'maplibre-gl'
+// Vite empaquette le worker de MapLibre avec ses dépendances ; sans cela, MapLibre ne le trouve pas
+import urlWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { PMTiles, Protocol } from 'pmtiles'
 
 const FICHIER = '/carte/fond.pmtiles'
+
+setWorkerUrl(urlWorker)
 
 const protocole = new Protocol()
 addProtocol('pmtiles', protocole.tile)

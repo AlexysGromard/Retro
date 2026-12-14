@@ -6,6 +6,17 @@ import type { Coordonnees, Trajet } from '../../donnees/types'
 import styles from '../CartePosition.module.css'
 import { fondDisponible, styleCarte, TEXTES_CARTE } from './fond'
 
+/** Cadre la voiture et tous les trajets affichés ; sans trajet, la voiture seule. */
+function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
+  const points = [voiture, ...trajets.flatMap((t) => [t.depart, t.arrivee])]
+  if (points.length === 1) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
+  const lons = points.map((p) => p[0]), lats = points.map((p) => p[1])
+  return {
+    bounds: [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]] as [Coordonnees, Coordonnees],
+    fitBoundsOptions: { padding: 56, maxZoom: 15 },
+  }
+}
+
 export default function CarteInteractive({ voiture, trajets, choisi }: {
   voiture: Coordonnees
   trajets: Trajet[]
@@ -59,7 +70,7 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     <MapGL
       ref={carte}
       mapStyle={style}
-      initialViewState={{ longitude: voiture[0], latitude: voiture[1], zoom: 12.5 }}
+      initialViewState={vueInitiale(voiture, trajets)}
       attributionControl={false}
       cooperativeGestures
       locale={TEXTES_CARTE}
