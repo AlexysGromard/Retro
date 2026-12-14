@@ -126,13 +126,14 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-40 | Un client peut créer un compte Rétro, se connecter et se déconnecter. | M |
+| EF-40 | Un client peut créer un compte Rétro, se connecter et se déconnecter. La connexion se fait uniquement par passkey : Rétro ne propose aucun mot de passe. | M |
 | EF-41 | L'utilisateur connecte son compte My Renault et choisit les véhicules à suivre. | M |
 | EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. Un véhicule du compte qui ne transmet aucune donnée est affiché comme non connecté, sans bloquer les autres. | M |
 | EF-43 | L'utilisateur peut passer d'un véhicule à l'autre. | S |
 | EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. | M |
 | EF-45 | L'utilisateur peut supprimer son compte et toutes ses données. | M |
 | EF-46 | L'utilisateur peut exporter ses relevés et ses trajets dans un format courant (CSV ou JSON). | S |
+| EF-47 | L'utilisateur peut enregistrer plusieurs passkeys, les nommer et les supprimer. Après la création du compte, le site l'invite à en ajouter une seconde, pour ne pas perdre l'accès en changeant d'appareil. | M |
 
 ## 6. Exigences non fonctionnelles
 
@@ -142,6 +143,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. |
 | ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
+| ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
@@ -239,7 +241,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 | Itinéraires | OSRM (bonus) | Envisagé |
 | Graphiques | À choisir | À décider |
 | 3D | three.js (ou react-three-fiber) + modèles GLB | Envisagé |
-| Authentification | À choisir | À décider |
+| Authentification | Passkeys (WebAuthn) uniquement : `py_webauthn` côté backend, `@simplewebauthn/browser` côté site | Décidé |
 | Déploiement | Docker Compose sur le VPS | Envisagé |
 
 ### Accès aux véhicules
@@ -252,6 +254,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 ### Modèle de données (première version)
 
 - `utilisateurs` : `id`, `email`, `date_creation`.
+- `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
@@ -305,7 +308,8 @@ Le projet est considéré conforme quand :
 - [ ] Financement de l'hébergement si le nombre d'utilisateurs augmente ?
 - [ ] SQLite ou PostgreSQL ?
 - [ ] Framework front (HTML/JS simple, React, autre) ?
-- [ ] Méthode d'authentification ?
+- [x] Méthode d'authentification : passkeys uniquement (EF-40).
+- [ ] Récupération du compte si l'utilisateur perd toutes ses passkeys : aucune, ou lien par e-mail (qui serait alors une seconde façon de se connecter) ?
 - [ ] Nom de domaine et sous-domaine du site ?
 - [ ] Source et licence des modèles 3D ?
 - [ ] Géocodage inverse (adresses) : service et limites d'usage ?
@@ -319,6 +323,7 @@ Le projet est considéré conforme quand :
 | **Capacités** | Données et commandes disponibles pour un véhicule donné. |
 | **renault-api** | Bibliothèque Python open source (hacf-fr) d'accès aux services My Renault ; non affiliée à Renault. |
 | **Data Act** | Règlement européen sur l'accès aux données générées par les produits connectés. |
+| **Passkey** | Clé de connexion sans mot de passe (norme WebAuthn), stockée sur l'appareil ou dans un gestionnaire de mots de passe et déverrouillée par empreinte, visage ou code de l'appareil. |
 | **Gigya** | Service d'identité utilisé par My Renault pour l'authentification. |
 | **Kamereon** | Plateforme cloud de Renault qui expose les données du véhicule. |
 | **Relevé** | Photographie horodatée de l'état du véhicule collectée par Rétro. |
