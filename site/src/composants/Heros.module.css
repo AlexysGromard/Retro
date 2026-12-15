@@ -42,7 +42,7 @@
   color: var(--texte);
   font-weight: 500;
 }
-.vehicule:hover:not(:disabled) { background: #08080bb3; }
+.vehicule:hover:not(:disabled, [aria-pressed='true']) { background: #08080bb3; }
 .vehicule:disabled { color: #d4d2dc; }
 .vehicule[aria-pressed='true'] { border-color: #ffffff; background: #ffffff; color: #111115; font-weight: 600; }
 

@@ -46,6 +46,13 @@ export function Commandes({ envoyer, onEnvoyee }: {
     return () => clearTimeout(minuteur)
   }, [resultat])
 
+  // Pendant l'envoi, les boutons restent focalisables (aria-disabled) : avec disabled, le focus serait perdu
+  function demander(commande: Commande) {
+    if (envoi) return
+    setResultat(null)
+    setConfirmation(commande)
+  }
+
   function fermer() {
     focusApres.current = confirmation
     setConfirmation(null)
@@ -77,7 +84,7 @@ export function Commandes({ envoyer, onEnvoyee }: {
         <div className={styles.boutons}>
           {IDS.map((id) => (
             <button key={id} ref={(b) => { boutons.current[id] = b }} type="button" className={styles.bouton}
-              disabled={envoi !== null} onClick={() => { setResultat(null); setConfirmation(id) }}>
+              aria-disabled={envoi !== null} onClick={() => demander(id)}>
               <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={COMMANDES[id].icone} /></svg>
               {envoi === id ? 'Envoi…' : COMMANDES[id].nom}

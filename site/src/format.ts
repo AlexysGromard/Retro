@@ -23,6 +23,12 @@ export function jourRelatif(d: Date, maintenant: Date): string {
   return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
+/** « 20:25 », « hier à 20:25 » ou « lun. 7 déc. à 20:25 » */
+export function momentRelatif(d: Date, maintenant: Date): string {
+  const jour = jourRelatif(d, maintenant)
+  return jour === "Aujourd'hui" ? heure(d) : `${jour.toLowerCase()} à ${heure(d)}`
+}
+
 export function duree(debut: Date, fin: Date): string {
   const minutes = Math.round((fin.getTime() - debut.getTime()) / 60_000)
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`

@@ -12,8 +12,8 @@
   gap: 8px;
   transition: background 0.15s;
 }
-.bouton:hover:not(:disabled) { background: #08080bcc; }
-.bouton:disabled { color: var(--texte-doux); }
+.bouton:hover { background: #08080bcc; }
+.bouton[aria-disabled='true'] { background: #08080b80; color: var(--texte-doux); cursor: not-allowed; }
 
 /* Même hauteur que la rangée de boutons qu'elle remplace */
 .confirmation {

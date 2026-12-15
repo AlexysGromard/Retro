@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duree, ilYa, jourRelatif } from './format'
+import { duree, ilYa, jourRelatif, momentRelatif } from './format'
 
 const maintenant = new Date(2026, 11, 14, 18, 30)
 
@@ -16,6 +16,14 @@ describe('jourRelatif', () => {
   it("nomme aujourd'hui et hier", () => {
     expect(jourRelatif(new Date(2026, 11, 14, 0, 5), maintenant)).toBe("Aujourd'hui")
     expect(jourRelatif(new Date(2026, 11, 13, 23, 59), maintenant)).toBe('Hier')
+  })
+})
+
+describe('momentRelatif', () => {
+  it("ne précise le jour que s'il n'est pas aujourd'hui", () => {
+    expect(momentRelatif(new Date(2026, 11, 14, 8, 5), maintenant)).toBe('08:05')
+    expect(momentRelatif(new Date(2026, 11, 13, 20, 25), maintenant)).toBe('hier à 20:25')
+    expect(momentRelatif(new Date(2026, 11, 7, 20, 25), maintenant)).toBe('lun. 7 déc. à 20:25')
   })
 })
 

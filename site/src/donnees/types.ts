@@ -20,7 +20,7 @@ export interface EtatVehicule {
   position: { coordonnees: Coordonnees; transmiseLe: Date } | null
 }
 
-/** Kilométrage en fin de journée */
+/** Kilométrage en fin de journée, un point par jour, même sans trajet */
 export interface PointKilometrage {
   jour: Date
   kilometrage: number
