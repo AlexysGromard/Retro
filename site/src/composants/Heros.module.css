@@ -1,0 +1,65 @@
+.heros { position: relative; overflow: clip; }
+
+.ciel {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
+}
+/* Le ciel s'assombrit pendant l'appel de phares */
+.ciel::after { content: ''; position: absolute; inset: 0; background: #07070a; opacity: 0; transition: opacity 0.45s; }
+.nuit::after { opacity: 0.86; }
+
+.contenu {
+  position: relative;
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 24px var(--marge) 16px;
+  display: grid;
+  grid-template-areas: 'vehicules' 'infos' 'voiture' 'commandes';
+  gap: 24px;
+}
+@media (min-width: 900px) {
+  .contenu {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-areas:
+      'vehicules vehicules'
+      'infos voiture'
+      'commandes voiture';
+    grid-template-rows: auto 1fr auto;
+    column-gap: 48px;
+    padding-top: 32px;
+    padding-bottom: 32px;
+  }
+}
+
+.vehicules { grid-area: vehicules; display: flex; flex-wrap: wrap; gap: 8px; }
+.vehicule {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 20px;
+  background: #08080b66;
+  color: var(--texte);
+  font-weight: 500;
+}
+.vehicule:hover:not(:disabled, [aria-pressed='true']) { background: #08080bb3; }
+.vehicule:disabled { color: #d4d2dc; }
+.vehicule[aria-pressed='true'] { border-color: #ffffff; background: #ffffff; color: #111115; font-weight: 600; }
+
+.infos { grid-area: infos; align-self: end; }
+.nom { font-size: 20px; line-height: 1.2; font-weight: 600; }
+.kilometrage {
+  margin-top: 8px;
+  font-size: clamp(48px, 7vw, 88px);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.kilometrage span { font-size: 0.42em; font-weight: 500; letter-spacing: -0.02em; }
+.fraicheur { margin-top: 8px; color: #e6e3ee; }
+
+.voiture { grid-area: voiture; align-self: end; justify-self: center; max-width: 640px; }
+/* Au-dessus du sol dessiné par la silhouette */
+.commandes { grid-area: commandes; position: relative; }

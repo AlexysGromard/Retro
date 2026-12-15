@@ -1,0 +1,21 @@
+.contenu {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 0 var(--marge);
+  display: grid;
+  align-items: start;
+  gap: var(--espace);
+}
+@media (min-width: 1000px) {
+  .contenu { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+}
+
+.colonne { display: grid; gap: var(--espace); min-width: 0; }
+
+.pied {
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 32px var(--marge) 48px;
+  font-size: 14px;
+  color: var(--texte-doux);
+}

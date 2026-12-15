@@ -1,0 +1,101 @@
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import MapGL, { AttributionControl, Layer, Marker, NavigationControl, Source, type MapRef } from 'react-map-gl/maplibre'
+import type { Coordonnees, Trajet } from '../../donnees/types'
+import styles from './CarteInteractive.module.css'
+import { fondDisponible, styleCarte, TEXTES_CARTE } from './fond'
+
+/** Vue de départ : la voiture et tous les trajets, ou la voiture seule s'il n'y a pas de trajet. */
+function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
+  const points = [voiture, ...trajets.flatMap((t) => [t.depart, t.arrivee])]
+  if (points.length === 1) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
+  const lons = points.map((p) => p[0]), lats = points.map((p) => p[1])
+  return {
+    bounds: [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]] as [Coordonnees, Coordonnees],
+    fitBoundsOptions: { padding: 56, maxZoom: 15 },
+  }
+}
+
+/** Carte de la position et des trajets, chargée à part par CartePosition. */
+export default function CarteInteractive({ voiture, trajets, choisi }: {
+  voiture: Coordonnees
+  trajets: Trajet[]
+  choisi: Trajet | undefined
+}) {
+  const [fond, setFond] = useState<'chargement' | 'pret' | 'absent'>('chargement')
+  const carte = useRef<MapRef>(null)
+  const premierChoix = useRef(choisi?.id)
+  const style = useMemo(() => styleCarte(), [])
+
+  useEffect(() => {
+    let actif = true
+    void fondDisponible().then((ok) => actif && setFond(ok ? 'pret' : 'absent'))
+    return () => { actif = false }
+  }, [])
+
+  // Cadre le trajet choisi dans la liste. Le trajet choisi au départ est déjà visible dans la vue de départ.
+  useEffect(() => {
+    if (!choisi || choisi.id === premierChoix.current) return
+    premierChoix.current = undefined
+    const [lon1, lat1] = choisi.depart, [lon2, lat2] = choisi.arrivee
+    carte.current?.fitBounds(
+      [[Math.min(lon1, lon2), Math.min(lat1, lat2)], [Math.max(lon1, lon2), Math.max(lat1, lat2)]],
+      { padding: 64, maxZoom: 15, duration: 600 },
+    )
+  }, [choisi])
+
+  const lignes = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: trajets.map((t) => ({
+      type: 'Feature' as const,
+      properties: { choisi: t.id === choisi?.id },
+      geometry: { type: 'LineString' as const, coordinates: [t.depart, t.arrivee] },
+    })),
+  }), [trajets, choisi])
+
+  const extremites = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: choisi ? [
+      { type: 'Feature' as const, properties: { arrivee: false }, geometry: { type: 'Point' as const, coordinates: choisi.depart } },
+      { type: 'Feature' as const, properties: { arrivee: true }, geometry: { type: 'Point' as const, coordinates: choisi.arrivee } },
+    ] : [],
+  }), [choisi])
+
+  if (fond === 'absent') {
+    return <p className={styles.absent}>Fond de carte absent : lancez <code>outils/carte.sh</code> pour le télécharger.</p>
+  }
+  if (fond === 'chargement') return null
+
+  return (
+    <MapGL
+      ref={carte}
+      mapStyle={style}
+      initialViewState={vueInitiale(voiture, trajets)}
+      attributionControl={false}
+      cooperativeGestures
+      locale={TEXTES_CARTE}
+      style={{ position: 'absolute', inset: 0 }}
+      maxZoom={17}
+    >
+      <NavigationControl position="top-right" showCompass={false} />
+      <AttributionControl position="bottom-right" compact />
+      <Source id="trajets" type="geojson" data={lignes}>
+        <Layer id="trajets-autres" type="line" filter={['!', ['get', 'choisi']]}
+          layout={{ 'line-cap': 'round' }} paint={{ 'line-color': '#8a889a', 'line-width': 2.5, 'line-dasharray': [1.5, 2] }} />
+        <Layer id="trajet-choisi" type="line" filter={['get', 'choisi']}
+          layout={{ 'line-cap': 'round' }} paint={{ 'line-color': '#ff7a72', 'line-width': 4 }} />
+      </Source>
+      <Source id="extremites" type="geojson" data={extremites}>
+        <Layer id="extremites" type="circle" paint={{
+          'circle-radius': 6,
+          'circle-color': ['case', ['get', 'arrivee'], '#ff7a72', '#131318'],
+          'circle-stroke-color': '#ff7a72',
+          'circle-stroke-width': 3,
+        }} />
+      </Source>
+      <Marker longitude={voiture[0]} latitude={voiture[1]} anchor="center">
+        <span className={styles.voiture} role="img" aria-label="Position de la voiture"><span className={styles.pouls} /></span>
+      </Marker>
+    </MapGL>
+  )
+}

@@ -21,8 +21,21 @@ connexion.
 
 Sans Docker : `uv run python -m retro.connexion` puis `uv run python -m retro.collecteur`.
 
+## Site
+
+Le site affiche pour l'instant des données d'exemple. Le fond de carte, les polices et les
+bibliothèques sont servis par Rétro : le navigateur ne contacte aucun service tiers.
+
+```sh
+outils/carte.sh exemple   # une seule fois : fond de carte de Lyon (nécessite pmtiles, brew install pmtiles)
+cd site && npm install && npm run dev
+```
+
+Sur le serveur, `outils/carte.sh france` télécharge la France métropolitaine (plusieurs Go).
+
 ## Tests
 
 ```sh
 uv run pytest
+cd site && npm test
 ```
