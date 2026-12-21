@@ -90,10 +90,17 @@ class Collecteur:
         for compte in await self.client.get_api_accounts():
             try:
                 vehicules += await compte.get_api_vehicles()
+            except ACCES_REFUSE:
+                raise
             except RenaultException:
                 continue  # compte sans véhicule
         self.vehicules, self.liste_le, self.sans_donnees = vehicules, horloge, set()
         journal.info("%d véhicule(s) sur le compte", len(vehicules))
+
+    def enregistrer_vehicule(self, vehicule, details) -> int:
+        return self.base.vehicule(
+            vehicule.vin, details.get_model_label(), details.get_model_code(), details.get_energy_code(), maintenant()
+        )
 
     async def relever(self, vehicule) -> None:
         details = await vehicule.get_details()
@@ -116,6 +123,7 @@ class Collecteur:
             definitif = all(indisponible(exc) for exc in erreurs)
             if definitif:
                 self.sans_donnees.add(vehicule.vin)
+                self.enregistrer_vehicule(vehicule, details)  # signalé comme non connecté (EF-42)
             journal.warning(
                 "%s : aucune donnée (%s), nouvel essai %s",
                 nom(vehicule, details),
@@ -123,11 +131,7 @@ class Collecteur:
                 "demain" if definitif else "au prochain cycle",
             )
             return
-        quand = maintenant()
-        identifiant = self.base.vehicule(
-            vehicule.vin, details.get_model_label(), details.get_model_code(), details.get_energy_code(), quand
-        )
-        nouveau = self.base.enregistrer(identifiant, Etat(**valeurs), quand)
+        nouveau = self.base.enregistrer(self.enregistrer_vehicule(vehicule, details), Etat(**valeurs), maintenant())
         journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
 
     async def cycle(self, horloge: float) -> None:
@@ -162,6 +166,7 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
                 if acces_refuse:
                     # renault-api a oublié le jeton refusé : on relit le coffre, mis à jour par retro.connexion
                     ouvrir_acces(client, reglages.coffre)
+                    collecteur.vehicules = []  # le nouveau compte peut avoir d'autres véhicules
                     acces_refuse = False
                 try:
                     await collecteur.cycle(asyncio.get_running_loop().time())

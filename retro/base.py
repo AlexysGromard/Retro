@@ -43,7 +43,11 @@ class Etat:
 
 class Base:
     def __init__(self, chemin: Path) -> None:
-        chemin.parent.mkdir(parents=True, exist_ok=True)
+        # Les positions sont sensibles : base réservée à son propriétaire.
+        # SQLite donne les mêmes droits à ses fichiers -wal et -shm.
+        chemin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        chemin.touch(mode=0o600)
+        chemin.chmod(0o600)
         self.cnx = sqlite3.connect(chemin)
         self.cnx.execute("PRAGMA journal_mode = WAL")
         self.cnx.execute("PRAGMA foreign_keys = ON")
