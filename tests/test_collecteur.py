@@ -1,13 +1,22 @@
 import asyncio
 from types import SimpleNamespace
 
+import aiohttp
 import pytest
-from renault_api.exceptions import RenaultException
+from renault_api.exceptions import NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaResponseException
-from renault_api.kamereon.exceptions import KamereonResponseException
+from renault_api.kamereon.exceptions import (
+    FailedForwardException,
+    KamereonResponseException,
+    QuotaLimitException,
+    ResourceNotFoundException,
+)
 
+from retro import coffre
+from retro import collecteur as module
 from retro.base import Base
-from retro.collecteur import DELAI_LISTE, AccesExpire, Collecteur
+from retro.collecteur import DELAI_LISTE, AccesExpire, Collecteur, tourner
+from retro.reglages import Reglages
 
 
 class FauxVehicule:
@@ -20,19 +29,24 @@ class FauxVehicule:
             get_model_label=lambda: "Clio", get_model_code=lambda: "CL61VP", get_energy_code=lambda: "GASLN"
         )
         self.appels = 0
+        self.panne = None  # erreur levée par toutes les lectures
 
     async def get_details(self):
         return self.details
 
     async def get_cockpit(self):
         self.appels += 1
+        if self.panne:
+            raise self.panne
         if self.cockpit is None:
-            raise KamereonResponseException("err.func.wired.notFound", "absent")
+            raise ResourceNotFoundException("err.func.wired.notFound", "absent")
         return self.cockpit
 
     async def get_location(self):
+        if self.panne:
+            raise self.panne
         if self.position is None:
-            raise KamereonResponseException("err.func.wired.notFound", "absent")
+            raise ResourceNotFoundException("err.func.wired.notFound", "absent")
         return self.position
 
     def __getattr__(self, nom):
@@ -104,3 +118,72 @@ def test_autre_erreur_renault_remontee(tmp_path):
     client = FauxClient([], erreur=RenaultException("panne"))
     with pytest.raises(RenaultException):
         asyncio.run(Collecteur(client, Base(tmp_path / "b.sqlite")).cycle(0))
+
+
+@pytest.mark.parametrize(
+    "panne",
+    [
+        FailedForwardException("err.tech.wired.kamereon-proxy", "panne"),
+        QuotaLimitException("err.func.wired.overloaded", "quota"),
+        KamereonResponseException("502000", "code inconnu"),
+        aiohttp.ClientError(),
+        TimeoutError(),
+    ],
+    ids=lambda exc: type(exc).__name__,
+)
+def test_panne_passagere_reprise_au_cycle_suivant_sans_bloquer_les_autres(tmp_path, panne):
+    base = Base(tmp_path / "b.sqlite")
+    clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+    autre = FauxVehicule("VF1CTEST000005678", COCKPIT, POSITION)
+    collecteur = Collecteur(FauxClient([clio, autre]), base)
+    clio.panne = panne
+    asyncio.run(collecteur.cycle(0))
+    assert len(releves(base)) == 1  # l'autre véhicule est relevé
+    clio.panne = None
+    asyncio.run(collecteur.cycle(600))
+    assert len(releves(base)) == 2
+
+
+def test_vehicule_sans_services_connectes_ignore(tmp_path):
+    twingo = FauxVehicule("VF1BTEST000004321")
+    twingo.panne = KamereonResponseException("err.func.lkcd-authorization.failure", "refusé")
+    collecteur = Collecteur(FauxClient([twingo]), Base(tmp_path / "b.sqlite"))
+    asyncio.run(collecteur.cycle(0))
+    asyncio.run(collecteur.cycle(600))
+    assert twingo.appels == 1
+
+
+def test_acces_expire_pendant_un_releve_signale(tmp_path):
+    clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+    collecteur = Collecteur(FauxClient([clio]), Base(tmp_path / "b.sqlite"))
+    asyncio.run(collecteur.cycle(0))
+    clio.panne = NotAuthenticatedException("Authentication expired.")
+    with pytest.raises(AccesExpire):
+        asyncio.run(collecteur.cycle(600))
+    clio.panne = None
+    asyncio.run(collecteur.cycle(4200))
+    assert clio.appels == 3
+
+
+def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypatch):
+    chemin = tmp_path / "secrets" / "renault.json"
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
+    jetons = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            jetons.append(self.client.session.login_token)
+            if len(jetons) == 1:
+                coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "nouveau"})
+                raise AccesExpire
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
+
+    asyncio.run(scenario())
+    assert jetons == ["ancien", "nouveau"]

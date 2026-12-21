@@ -11,10 +11,17 @@ import logging
 import signal
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import aiohttp
-from renault_api.exceptions import NotAuthenticatedException, RenaultException
+from renault_api.exceptions import EndpointNotAvailableError, NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaException
+from renault_api.kamereon.exceptions import (
+    AccessDeniedException,
+    ForbiddenException,
+    NotSupportedException,
+    ResourceNotFoundException,
+)
 from renault_api.renault_client import RenaultClient
 
 from retro import coffre
@@ -29,6 +36,20 @@ DELAI_LISTE = 24 * 3600
 # Après un accès refusé, on patiente une heure avant de réessayer
 DELAI_ACCES_REFUSE = 3600
 
+ACCES_REFUSE = (GigyaException, NotAuthenticatedException)
+ERREURS = (RenaultException, aiohttp.ClientError, TimeoutError)
+# Le véhicule ne fournit pas cette donnée : inutile de réessayer à chaque cycle.
+# Toute autre erreur est considérée comme passagère (EF-04).
+INDISPONIBLE = (
+    AccessDeniedException,
+    EndpointNotAvailableError,
+    ForbiddenException,
+    NotSupportedException,
+    ResourceNotFoundException,
+)
+# Véhicule sans services connectés ; renault-api n'a pas d'exception dédiée
+CODE_NON_CONNECTE = "lkcd-authorization.failure"
+
 
 class AccesExpire(Exception):
     pass
@@ -40,6 +61,20 @@ def maintenant() -> str:
 
 def nom(vehicule, details) -> str:
     return f"{details.get_model_label()} …{vehicule.vin[-4:]}"
+
+
+def code(exc: Exception) -> str:
+    return str(getattr(exc, "error_code", None) or type(exc).__name__)
+
+
+def indisponible(exc: Exception) -> bool:
+    return isinstance(exc, INDISPONIBLE) or CODE_NON_CONNECTE in code(exc)
+
+
+def ouvrir_acces(client: RenaultClient, chemin: Path) -> None:
+    acces = coffre.lire(chemin)
+    client.session.set_login_token(acces["login_token"])
+    client.session.set_device_ids(acces.get("device_ids") or {})
 
 
 class Collecteur:
@@ -66,20 +101,26 @@ class Collecteur:
         try:
             c = await vehicule.get_cockpit()
             valeurs |= {"kilometrage": c.totalMileage, "autonomie": c.fuelAutonomy, "carburant": c.fuelQuantity}
-        except RenaultException as exc:
+        except ACCES_REFUSE:
+            raise
+        except ERREURS as exc:
             erreurs.append(exc)
         try:
             p = await vehicule.get_location()
             valeurs |= {"latitude": p.gpsLatitude, "longitude": p.gpsLongitude, "position_le": p.lastUpdateTime}
-        except RenaultException as exc:
+        except ACCES_REFUSE:
+            raise
+        except ERREURS as exc:
             erreurs.append(exc)
         if len(erreurs) == 2:
-            # Aucune donnée : véhicule sans services connectés ou panne côté Renault
-            self.sans_donnees.add(vehicule.vin)
+            definitif = all(indisponible(exc) for exc in erreurs)
+            if definitif:
+                self.sans_donnees.add(vehicule.vin)
             journal.warning(
-                "%s : aucune donnée (%s), nouvel essai demain",
+                "%s : aucune donnée (%s), nouvel essai %s",
                 nom(vehicule, details),
-                getattr(erreurs[0], "error_code", type(erreurs[0]).__name__),
+                ", ".join(dict.fromkeys(code(exc) for exc in erreurs)),
+                "demain" if definitif else "au prochain cycle",
             )
             return
         quand = maintenant()
@@ -98,11 +139,11 @@ class Collecteur:
                     continue
                 try:
                     await self.relever(vehicule)
-                except RenaultException as exc:
-                    if isinstance(exc, (GigyaException, NotAuthenticatedException)):
-                        raise
-                    journal.warning("Relevé impossible : %s", type(exc).__name__)
-        except (GigyaException, NotAuthenticatedException) as exc:
+                except ACCES_REFUSE:
+                    raise
+                except ERREURS as exc:
+                    journal.warning("Relevé impossible (%s), nouvel essai au prochain cycle", code(exc))
+        except ACCES_REFUSE as exc:
             raise AccesExpire from exc
 
 
@@ -112,12 +153,16 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
             client = RenaultClient(websession=web, locale=acces["locale"])
-            client.session.set_login_token(acces["login_token"])
-            client.session.set_device_ids(acces.get("device_ids") or {})
+            ouvrir_acces(client, reglages.coffre)
             collecteur = Collecteur(client, base)
             journal.info("Collecteur démarré, un relevé toutes les %d s", reglages.intervalle)
+            acces_refuse = False
             while not arret.is_set():
                 attente = reglages.intervalle
+                if acces_refuse:
+                    # renault-api a oublié le jeton refusé : on relit le coffre, mis à jour par retro.connexion
+                    ouvrir_acces(client, reglages.coffre)
+                    acces_refuse = False
                 try:
                     await collecteur.cycle(asyncio.get_running_loop().time())
                 except AccesExpire:
@@ -126,6 +171,7 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
                         "Nouvel essai dans une heure."
                     )
                     attente = DELAI_ACCES_REFUSE
+                    acces_refuse = True
                 except (aiohttp.ClientError, TimeoutError) as exc:
                     journal.warning("Réseau indisponible (%s), nouvel essai au prochain cycle", type(exc).__name__)
                 except RenaultException as exc:
