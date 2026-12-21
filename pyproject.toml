@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Historique des trajets et commandes à distance pour les voitures connectées à My Renault"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "fastapi>=0.165.0",
     # Version épinglée : vérifiée avant usage, publiée depuis plus de deux semaines
     "renault-api==0.6.3",
+    "uvicorn>=0.54.0",
 ]
 
 [tool.uv]
@@ -16,6 +18,7 @@ exclude-newer = "2026-11-25T00:00:00Z"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.2.0",
 ]
 

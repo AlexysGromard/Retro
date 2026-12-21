@@ -96,6 +96,10 @@ def test_vehicule_sans_donnees_ignore_sans_bloquer_les_autres(tmp_path, caplog):
     asyncio.run(collecteur.cycle(0))
     asyncio.run(collecteur.cycle(600))
     assert releves(base) == [(5689, 47.2, 176)]
+    assert base.cnx.execute("SELECT vin FROM vehicules ORDER BY id").fetchall() == [
+        ("VF1BTEST000004321",),  # connu, sans aucun relevé
+        ("VF1ATEST000001234",),
+    ]
     assert twingo.appels == 1  # pas de nouvel essai avant la prochaine liste
     asyncio.run(collecteur.cycle(DELAI_LISTE))
     assert twingo.appels == 2 and client.listes == 2
@@ -187,3 +191,40 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
 
     asyncio.run(scenario())
     assert jetons == ["ancien", "nouveau"]
+
+
+def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
+    chemin = tmp_path / "secrets" / "renault.json"
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
+    listes = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            listes.append(list(self.vehicules))
+            if len(listes) == 1:
+                self.vehicules = ["véhicule de l'ancien compte"]
+                raise AccesExpire
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
+
+    asyncio.run(scenario())
+    assert listes == [[], []]
+
+
+def test_acces_expire_pendant_la_liste_signale(tmp_path):
+    class CompteExpire:
+        async def get_api_vehicles(self):
+            raise NotAuthenticatedException("Authentication expired.")
+
+    class ClientExpire:
+        async def get_api_accounts(self):
+            return [CompteExpire()]
+
+    with pytest.raises(AccesExpire):
+        asyncio.run(Collecteur(ClientExpire(), Base(tmp_path / "b.sqlite")).cycle(0))

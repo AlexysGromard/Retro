@@ -13,6 +13,7 @@ class Reglages:
     base: Path
     coffre: Path
     intervalle: int
+    port: int = 8000
 
     @classmethod
     def depuis_environnement(cls) -> "Reglages":
@@ -26,4 +27,5 @@ class Reglages:
             base=Path(os.environ.get("RETRO_BASE", "donnees/retro.sqlite")),
             coffre=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
             intervalle=intervalle,
+            port=int(os.environ.get("RETRO_PORT", "8000")),
         )

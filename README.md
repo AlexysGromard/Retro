@@ -21,6 +21,21 @@ connexion.
 
 Sans Docker : `uv run python -m retro.connexion` puis `uv run python -m retro.collecteur`.
 
+## API
+
+L'API lit les relevés du collecteur, sans pouvoir les modifier. Il n'y a pas encore de comptes :
+elle n'est accessible que depuis cet ordinateur, sur le port 8000 (`RETRO_PORT` pour en changer).
+
+```sh
+uv run python -m retro.api
+```
+
+| Adresse | Contenu |
+|---|---|
+| `/api/vehicules` | Véhicules du compte ; `connecte` vaut `false` s'ils ne transmettent rien |
+| `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
+| `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
+
 ## Site
 
 Le site affiche pour l'instant des données d'exemple. Le fond de carte, les polices et les
