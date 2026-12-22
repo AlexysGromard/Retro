@@ -38,15 +38,34 @@ uv run python -m retro.api
 
 ## Site
 
-Le site affiche pour l'instant des données d'exemple. Le fond de carte, les polices et les
-bibliothèques sont servis par Rétro : le navigateur ne contacte aucun service tiers.
+Le site affiche les relevés que lui donne l'API, qui doit être lancée. Le fond de carte, les polices
+et les bibliothèques sont servis par Rétro : le navigateur ne contacte aucun service tiers.
 
 ```sh
-outils/carte.sh exemple   # une seule fois : fond de carte de Lyon (nécessite pmtiles, brew install pmtiles)
 cd site && npm install && npm run dev
 ```
 
-Sur le serveur, `outils/carte.sh france` télécharge la France métropolitaine (plusieurs Go).
+Le site s'ouvre ensuite sur <http://localhost:5173>. Il n'y a pas encore de comptes : ne pas l'ouvrir au réseau.
+
+### Fond de carte
+
+À télécharger une seule fois, avec `pmtiles` (`brew install pmtiles`), pour la zone où roule la voiture :
+
+```sh
+outils/carte.sh exemple               # Lyon
+outils/carte.sh 3.6,44.1,7.2,46.5     # une autre zone : ouest,sud,est,nord en degrés
+outils/carte.sh france                # France métropolitaine, pour le serveur (plusieurs Go)
+```
+
+Le fournisseur du fond de carte voit la zone demandée : mieux vaut une région entière que les
+alentours de son domicile.
+
+### Essayer sans voiture
+
+```sh
+uv run python -m outils.exemple                              # crée une base de données inventées
+RETRO_BASE=donnees/exemple.sqlite uv run python -m retro.api
+```
 
 ## Tests
 

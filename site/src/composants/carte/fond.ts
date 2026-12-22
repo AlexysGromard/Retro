@@ -5,6 +5,7 @@ import { addProtocol, setWorkerUrl, type StyleSpecification } from 'maplibre-gl'
 // Vite empaquette le worker de MapLibre avec ses dépendances ; sans cela, MapLibre ne le trouve pas
 import urlWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { PMTiles, Protocol } from 'pmtiles'
+import type { Coordonnees } from '../../donnees/types'
 
 const FICHIER = '/carte/fond.pmtiles'
 
@@ -13,17 +14,22 @@ setWorkerUrl(urlWorker)
 const protocole = new Protocol()
 addProtocol('pmtiles', protocole.tile)
 
-/** Vérifie que le fichier de tuiles est présent avant d'afficher la carte. */
-export async function fondDisponible(): Promise<boolean> {
+/** Zone couverte par le fichier de tuiles, ou null s'il est absent. À appeler avant d'afficher la carte. */
+export async function ouvrirFond(): Promise<Zone | null> {
   const archive = new PMTiles(new URL(FICHIER, location.origin).href)
   try {
-    await archive.getHeader()
+    const { minLon, minLat, maxLon, maxLat } = await archive.getHeader()
     protocole.add(archive)
-    return true
+    return { minLon, minLat, maxLon, maxLat }
   } catch {
-    return false
+    return null
   }
 }
+
+export interface Zone { minLon: number; minLat: number; maxLon: number; maxLat: number }
+
+export const dansZone = ([lon, lat]: Coordonnees, z: Zone) =>
+  lon >= z.minLon && lon <= z.maxLon && lat >= z.minLat && lat <= z.maxLat
 
 export function styleCarte(): StyleSpecification {
   const origine = location.origin

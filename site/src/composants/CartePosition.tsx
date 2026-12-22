@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import type { EtatVehicule, Trajet } from '../donnees/types'
-import { duree, heure, ilYa, jourRelatif, momentRelatif } from '../format'
+import { duree, heure, ilYa, jourRelatif } from '../format'
 import styles from './CartePosition.module.css'
 import { Panneau } from './Panneau'
 
@@ -12,21 +12,21 @@ function CarteIndisponible() {
   return <p className={styles.vide}>La carte n'a pas pu être chargée. Rechargez la page.</p>
 }
 
-/** Position de la voiture (EF-16) et derniers trajets, tracés en ligne droite (EF-12, EF-15). */
-export function CartePosition({ etat, trajets, maintenant }: { etat: EtatVehicule; trajets: Trajet[]; maintenant: Date }) {
+const AUCUN_TRAJET: Trajet[] = []
+
+/** Position de la voiture (EF-16) et, s'il y en a, derniers trajets tracés en ligne droite (EF-12, EF-15). */
+export function CartePosition({ etat, trajets = AUCUN_TRAJET, maintenant }: { etat: EtatVehicule; trajets?: Trajet[]; maintenant: Date }) {
   const [choisi, setChoisi] = useState(trajets[0]?.id)
   const position = etat.position
 
   return (
-    <Panneau titre="Position" precision={position && `Transmise ${ilYa(position.transmiseLe, maintenant)}`}>
+    <Panneau titre="Position"
+      precision={position && (position.transmiseLe ? `Transmise ${ilYa(position.transmiseLe, maintenant)}` : 'Date inconnue')}>
       <div className={styles.carte}>
         {position ? (
-          <>
-            <Suspense>
-              <CarteInteractive voiture={position.coordonnees} trajets={trajets} choisi={trajets.find((t) => t.id === choisi)} />
-            </Suspense>
-            <p className={styles.garee}>Garée depuis {momentRelatif(position.transmiseLe, maintenant)}</p>
-          </>
+          <Suspense>
+            <CarteInteractive voiture={position.coordonnees} trajets={trajets} choisi={trajets.find((t) => t.id === choisi)} />
+          </Suspense>
         ) : (
           <p className={styles.vide}>Cette voiture ne transmet pas sa position.</p>
         )}

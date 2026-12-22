@@ -4,7 +4,10 @@
 # Le site sert ensuite ces fichiers lui-même : le navigateur ne contacte aucun tiers (ENF-36).
 #
 #   outils/carte.sh exemple   # Lyon, pour développer avec les données d'exemple (quelques dizaines de Mo)
+#   outils/carte.sh 3.6,44.1,7.2,46.5   # autre zone : ouest,sud,est,nord en degrés
 #   outils/carte.sh france    # France métropolitaine, pour le serveur (plusieurs Go)
+#
+# Protomaps voit la zone demandée : prendre une région entière plutôt que les alentours de son domicile.
 #
 # Nécessite l'outil pmtiles (https://docs.protomaps.com/pmtiles/cli), par exemple : brew install pmtiles
 set -eu
@@ -12,7 +15,15 @@ set -eu
 case "${1:-exemple}" in
   exemple) ZONE="4.70,45.65,5.00,45.85" ;;
   france) ZONE="-5.3,41.3,9.7,51.2" ;;
-  *) echo "Zone inconnue : $1 (exemple ou france)" >&2; exit 1 ;;
+  *)
+    ZONE="$1"
+    NOMBRE='-?[0-9]+(\.[0-9]+)?'
+    printf '%s\n' "$ZONE" | grep -Eqx -e "$NOMBRE,$NOMBRE,$NOMBRE,$NOMBRE" &&
+      echo "$ZONE" | awk -F, '{ exit !($1 >= -180 && $1 < $3 && $3 <= 180 && $2 >= -85 && $2 < $4 && $4 <= 85) }' || {
+        echo "Zone inconnue : $1 (exemple, france ou ouest,sud,est,nord)" >&2
+        exit 1
+      }
+    ;;
 esac
 ZOOM="${RETRO_CARTE_ZOOM:-15}"
 # Version épinglée des polices et icônes (github.com/protomaps/basemaps-assets)

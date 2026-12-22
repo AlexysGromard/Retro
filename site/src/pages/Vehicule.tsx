@@ -1,47 +1,63 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Carburant } from '../composants/Carburant'
 import { CartePosition } from '../composants/CartePosition'
-import { Commandes } from '../composants/Commandes'
 import { GraphiqueKilometrage } from '../composants/GraphiqueKilometrage'
 import { Heros } from '../composants/Heros'
-import { envoyerCommande, etat, historique, trajets, vehicules } from '../donnees/exemple'
-import type { Commande } from '../donnees/types'
+import { Message } from '../composants/Message'
+import { chargerFiche, chargerVehicules } from '../donnees/api'
+import { useActualisation } from '../donnees/useActualisation'
 import styles from './Vehicule.module.css'
 
-/** Durée de l'animation de la silhouette après chaque commande */
-const ANIMATION_MS: Record<Commande, number> = { phares: 2800, klaxon: 1600 }
-
-/** Écran principal : la voiture choisie, ses commandes, sa position et son kilométrage. */
+/** Écran principal : la voiture choisie, sa position et son kilométrage. */
 export function Vehicule() {
   const maintenant = useMaintenant()
-  const [vehiculeId, setVehiculeId] = useState(vehicules[0].id)
-  const [effet, setEffet] = useState<Commande | null>(null)
-  const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const vehicule = vehicules.find((v) => v.id === vehiculeId) ?? vehicules[0]
+  const [choisi, setChoisi] = useState<number | null>(null)
+  const liste = useActualisation('vehicules', chargerVehicules)
+  // L'API place les voitures connectées en premier
+  const vehicule = liste.donnees?.find((v) => v.id === choisi) ?? liste.donnees?.[0]
+  const { donnees: fiche, erreur, reessayer } = useActualisation(vehicule?.connecte ? vehicule.id : null, chargerFiche)
 
-  useEffect(() => () => clearTimeout(minuteur.current), [])
-
-  function animer(commande: Commande) {
-    clearTimeout(minuteur.current)
-    setEffet(commande)
-    minuteur.current = setTimeout(() => setEffet(null), ANIMATION_MS[commande])
+  if (!vehicule) {
+    return (
+      <main className={styles.seul}>
+        {liste.erreur === 'api' && <ApiMuette onReessayer={liste.reessayer} />}
+        {(liste.erreur === 'base' || (liste.donnees && !liste.erreur)) && (
+          <Message titre="Aucune voiture pour l'instant" onReessayer={liste.reessayer}>
+            Elle apparaîtra ici après le premier relevé du collecteur. S'il n'est pas lancé, le fichier README explique comment faire.
+          </Message>
+        )}
+        {!liste.donnees && !liste.erreur && <p role="status" className={styles.chargement}>Chargement…</p>}
+      </main>
+    )
   }
 
+  const etat = fiche?.etat
   return (
     <main>
-      <Heros vehicules={vehicules} vehicule={vehicule} onChoisir={setVehiculeId}
-        etat={etat} maintenant={maintenant} effet={effet}>
-        <Commandes envoyer={envoyerCommande} onEnvoyee={animer} />
-      </Heros>
+      {(fiche || !vehicule.connecte) && (erreur ?? liste.erreur) && (
+        <p role="status" className={styles.coupure}>Rétro ne répond plus. L'écran affiche les dernières données reçues.</p>
+      )}
+      <Heros vehicules={liste.donnees ?? []} vehicule={vehicule} onChoisir={setChoisi}
+        etat={etat} erreur={!fiche && erreur !== undefined} maintenant={maintenant} />
       <div className={styles.contenu}>
-        <CartePosition etat={etat} trajets={trajets} maintenant={maintenant} />
-        <div className={styles.colonne}>
-          <GraphiqueKilometrage historique={historique} />
-          <Carburant etat={etat} />
-        </div>
+        {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
+        {etat && <CartePosition key={vehicule.id} etat={etat} maintenant={maintenant} />}
+        {etat && (
+          <div className={styles.colonne}>
+            {fiche.historique.length > 0 && <GraphiqueKilometrage historique={fiche.historique} />}
+            <Carburant etat={etat} />
+          </div>
+        )}
       </div>
-      <p className={styles.pied}>Données d'exemple, en attendant le branchement au collecteur.</p>
     </main>
+  )
+}
+
+function ApiMuette({ niveau, onReessayer }: { niveau?: 'h2'; onReessayer: () => void }) {
+  return (
+    <Message titre="Rétro ne répond pas" niveau={niveau} onReessayer={onReessayer}>
+      Vérifiez que l'API est lancée avec <code>uv run python -m retro.api</code>. L'écran se mettra à jour tout seul.
+    </Message>
   )
 }
 

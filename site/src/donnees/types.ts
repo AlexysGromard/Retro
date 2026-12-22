@@ -1,29 +1,38 @@
-// Formes des données affichées par le site. Elles suivent la base du collecteur (retro/base.py)
-// et seront renvoyées par l'API.
+// Formes des données affichées par le site. src/donnees/api.ts les construit à partir des réponses de l'API.
 
 export interface Vehicule {
   id: number
   modele: string
-  /** false si le véhicule ne transmet aucune donnée (EF-42) */
+  /** false si le véhicule n'a jamais transmis de données (EF-42) */
   connecte: boolean
 }
 
 /** Coordonnées dans l'ordre de MapLibre : [longitude, latitude] */
 export type Coordonnees = [number, number]
 
+/** Dernier état connu ; null pour ce que le véhicule ne transmet pas */
 export interface EtatVehicule {
   /** Dernière lecture des données du véhicule */
   releveLe: Date
-  kilometrage: number
+  kilometrage: number | null
   autonomieKm: number | null
   carburantL: number | null
-  position: { coordonnees: Coordonnees; transmiseLe: Date } | null
+  position: { coordonnees: Coordonnees; transmiseLe: Date | null } | null
 }
 
-/** Kilométrage en fin de journée, un point par jour, même sans trajet */
+/** Période pendant laquelle le kilométrage n'a pas changé */
+export interface PalierKilometrage {
+  kilometrage: number
+  depuis: Date
+  jusqua: Date
+}
+
+/** Kilométrage en fin de journée. Les jours sans information n'ont pas de point. */
 export interface PointKilometrage {
   jour: Date
   kilometrage: number
+  /** Point de départ : le tout premier relevé, placé la veille pour que la distance du premier jour soit comptée */
+  premierReleve?: boolean
 }
 
 export interface Trajet {
