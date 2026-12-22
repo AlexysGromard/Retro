@@ -23,12 +23,20 @@ describe('surPeriode', () => {
     expect(resume.moyenneParJour).toBe(30)
   })
 
+  it("annonce la vraie date de départ après une longue coupure de la collecte", () => {
+    const coupure = [{ jour: jour(1), kilometrage: 80 }, { jour: jour(2), kilometrage: 100 }, { jour: jour(22), kilometrage: 900 }]
+    expect(surPeriode(coupure, 'semaine')).toMatchObject({ parcourus: 800, moyenneParJour: 40, depuis: jour(2) })
+    // Le point placé la veille du premier relevé n'est pas une vraie date de relevé
+    const debut = [{ jour: jour(1), kilometrage: 100, premierReleve: true }, { jour: jour(22), kilometrage: 900 }]
+    expect(surPeriode(debut, 'semaine').depuis).toEqual(jour(2))
+  })
+
   it('se contente des points disponibles', () => {
     const resume = surPeriode(points, 'annee')
     expect(resume.points).toHaveLength(10)
     expect(resume.parcourus).toBe(270)
     expect(resume.moyenneParJour).toBe(30)
-    expect(resume.depuis).toEqual(jour(2))
+    expect(resume.depuis).toEqual(jour(1))
   })
 
   it("n'extrapole pas sur un an avec moins de 7 jours", () => {

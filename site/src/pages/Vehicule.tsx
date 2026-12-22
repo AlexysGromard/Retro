@@ -34,13 +34,13 @@ export function Vehicule() {
   const etat = fiche?.etat
   return (
     <main>
-      {fiche && (erreur ?? liste.erreur) && (
+      {(fiche || !vehicule.connecte) && (erreur ?? liste.erreur) && (
         <p role="status" className={styles.coupure}>Rétro ne répond plus. L'écran affiche les dernières données reçues.</p>
       )}
       <Heros vehicules={liste.donnees ?? []} vehicule={vehicule} onChoisir={setChoisi}
         etat={etat} erreur={!fiche && erreur !== undefined} maintenant={maintenant} />
       <div className={styles.contenu}>
-        {!fiche && erreur && <ApiMuette onReessayer={reessayer} />}
+        {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
         {etat && <CartePosition key={vehicule.id} etat={etat} maintenant={maintenant} />}
         {etat && (
           <div className={styles.colonne}>
@@ -53,9 +53,9 @@ export function Vehicule() {
   )
 }
 
-function ApiMuette({ onReessayer }: { onReessayer: () => void }) {
+function ApiMuette({ niveau, onReessayer }: { niveau?: 'h2'; onReessayer: () => void }) {
   return (
-    <Message titre="Rétro ne répond pas" onReessayer={onReessayer}>
+    <Message titre="Rétro ne répond pas" niveau={niveau} onReessayer={onReessayer}>
       Vérifiez que l'API est lancée avec <code>uv run python -m retro.api</code>. L'écran se mettra à jour tout seul.
     </Message>
   )

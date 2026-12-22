@@ -43,7 +43,7 @@ export interface Resume {
   moyenneParJour: number
   /** Kilométrage annuel au rythme de la période, arrondi à la centaine (EF-23) ; null avec trop peu de jours */
   projectionAnnuelle: number | null
-  /** Premier jour relevé, si l'historique est plus court que la période demandée */
+  /** Jour où commence le calcul, s'il ne correspond pas à la période : historique trop court ou coupure de la collecte */
   depuis: Date | null
 }
 
@@ -61,11 +61,13 @@ export function surPeriode(points: PointKilometrage[], periode: Periode): Resume
   const parcourus = dernier.kilometrage - choisis[0].kilometrage
   const jours = joursEntre(choisis[0].jour, dernier.jour)
   const moyenneParJour = parcourus / jours
+  // Le point de départ est placé la veille du premier relevé
+  const debut = choisis[0].premierReleve ? minuit(choisis[0].jour, 1) : choisis[0].jour
   return {
     points: choisis,
     parcourus,
     moyenneParJour,
     projectionAnnuelle: jours < JOURS_POUR_PROJETER ? null : Math.round((moyenneParJour * 365) / 100) * 100,
-    depuis: depart === -1 ? choisis[1].jour : null,
+    depuis: jours === PERIODES[periode].jours ? null : debut,
   }
 }
