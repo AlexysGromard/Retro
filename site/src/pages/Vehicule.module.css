@@ -1,7 +1,7 @@
 .contenu {
   max-width: var(--largeur);
   margin: 0 auto;
-  padding: 0 var(--marge);
+  padding: 0 var(--marge) 48px;
   display: grid;
   align-items: start;
   gap: var(--espace);
@@ -12,10 +12,11 @@
 
 .colonne { display: grid; gap: var(--espace); min-width: 0; }
 
-.pied {
-  max-width: var(--largeur);
-  margin: 0 auto;
-  padding: 32px var(--marge) 48px;
-  font-size: 14px;
-  color: var(--texte-doux);
-}
+/* Écran sans voiture : chargement, erreur ou premier lancement */
+.seul { min-height: 100vh; display: grid; place-content: center; padding: var(--marge); }
+
+/* Évite un éclair de texte quand la réponse arrive tout de suite */
+.chargement { color: var(--texte-doux); animation: apparition 0s 0.4s backwards; }
+@keyframes apparition { from { visibility: hidden; } }
+
+.coupure { padding: 12px var(--marge); background: var(--panneau-fort); color: var(--erreur); text-align: center; }

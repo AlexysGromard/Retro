@@ -1,0 +1,15 @@
+.message { max-width: 560px; padding: 32px; border-radius: var(--rayon); background: var(--panneau); }
+.titre { font-size: 24px; line-height: 1.2; font-weight: 600; }
+.texte { margin-top: 12px; color: var(--texte-doux); }
+.texte code { color: var(--texte); overflow-wrap: anywhere; }
+.bouton {
+  min-height: 44px;
+  margin-top: 24px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: #ffffff;
+  color: #111115;
+  font-weight: 600;
+}
+.bouton:hover { background: #e6e3ee; }

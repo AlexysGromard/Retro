@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import MapGL, { AttributionControl, Layer, Marker, NavigationControl, Source, type MapRef } from 'react-map-gl/maplibre'
 import type { Coordonnees, Trajet } from '../../donnees/types'
 import styles from './CarteInteractive.module.css'
-import { fondDisponible, styleCarte, TEXTES_CARTE } from './fond'
+import { dansZone, ouvrirFond, styleCarte, TEXTES_CARTE, type Zone } from './fond'
 
 /** Vue de départ : la voiture et tous les trajets, ou la voiture seule s'il n'y a pas de trajet. */
 function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
@@ -22,16 +22,27 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
   trajets: Trajet[]
   choisi: Trajet | undefined
 }) {
-  const [fond, setFond] = useState<'chargement' | 'pret' | 'absent'>('chargement')
+  /** Zone du fond de carte : undefined pendant le chargement, null s'il est absent */
+  const [zone, setZone] = useState<Zone | null>()
   const carte = useRef<MapRef>(null)
   const premierChoix = useRef(choisi?.id)
   const style = useMemo(() => styleCarte(), [])
 
   useEffect(() => {
     let actif = true
-    void fondDisponible().then((ok) => actif && setFond(ok ? 'pret' : 'absent'))
+    void ouvrirFond().then((z) => actif && setZone(z))
     return () => { actif = false }
   }, [])
+
+  // Suit la voiture quand un nouveau relevé la déplace
+  const [longitude, latitude] = voiture
+  const centre = useRef(`${longitude},${latitude}`)
+  useEffect(() => {
+    const nouveau = `${longitude},${latitude}`
+    if (nouveau === centre.current) return
+    centre.current = nouveau
+    carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
+  }, [longitude, latitude])
 
   // Cadre le trajet choisi dans la liste. Le trajet choisi au départ est déjà visible dans la vue de départ.
   useEffect(() => {
@@ -61,10 +72,17 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     ] : [],
   }), [choisi])
 
-  if (fond === 'absent') {
+  if (zone === undefined) return null
+  if (zone === null) {
     return <p className={styles.absent}>Fond de carte absent : lancez <code>outils/carte.sh</code> pour le télécharger.</p>
   }
-  if (fond === 'chargement') return null
+  if (!dansZone(voiture, zone)) {
+    return (
+      <p className={styles.absent}>
+        La voiture est en dehors du fond de carte téléchargé. Le fichier README explique comment choisir une autre zone.
+      </p>
+    )
+  }
 
   return (
     <MapGL
