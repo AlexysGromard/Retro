@@ -17,7 +17,7 @@ describe('chargerVehicules', () => {
   })
 
   it.each([
-    ['base', 'le collecteur n\'a encore rien enregistré', () => new Response('{}', { status: 503 })],
+    ['connexion', 'aucun compte My Renault n\'est connecté', () => new Response('{}', { status: 503 })],
     ['api', 'le proxy ne joint pas l\'API', () => new Response('', { status: 500 })],
     ['api', 'une page répond à la place de l\'API', () => new Response('<!doctype html>')],
     ['api', 'le réseau est coupé', () => Promise.reject(new TypeError('Failed to fetch'))],

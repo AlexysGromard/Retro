@@ -14,6 +14,7 @@ class Reglages:
     coffre: Path
     intervalle: int
     port: int = 8000
+    adresse: str = "127.0.0.1"
 
     @classmethod
     def depuis_environnement(cls) -> "Reglages":
@@ -28,4 +29,7 @@ class Reglages:
             coffre=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
             intervalle=intervalle,
             port=int(os.environ.get("RETRO_PORT", "8000")),
+            # Réservé à compose.yaml : il n'y a pas encore de comptes, donc ouvrir une autre
+            # adresse montrerait la position de la voiture à tout le réseau
+            adresse=os.environ.get("RETRO_ADRESSE", "127.0.0.1"),
         )

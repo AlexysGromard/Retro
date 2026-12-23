@@ -25,3 +25,12 @@ def test_fichier_lisible_par_d_autres_refuse(tmp_path):
 def test_fichier_absent(tmp_path):
     with pytest.raises(coffre.CoffreError, match="retro.connexion"):
         coffre.lire(tmp_path / "absent.json")
+
+
+@pytest.mark.parametrize("contenu", ["", '{"login_token": "jet'], ids=["vide", "tronqué"])
+def test_fichier_abime(tmp_path, contenu):
+    chemin = tmp_path / "renault.json"
+    coffre.ecrire(chemin, {})
+    chemin.write_text(contenu)
+    with pytest.raises(coffre.CoffreError, match="retro.connexion"):
+        coffre.lire(chemin)

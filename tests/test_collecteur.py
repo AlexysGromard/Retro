@@ -1,8 +1,10 @@
 import asyncio
+import sqlite3
 from types import SimpleNamespace
 
 import aiohttp
 import pytest
+from marshmallow import ValidationError
 from renault_api.exceptions import NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaResponseException
 from renault_api.kamereon.exceptions import (
@@ -132,6 +134,9 @@ def test_autre_erreur_renault_remontee(tmp_path):
         KamereonResponseException("502000", "code inconnu"),
         aiohttp.ClientError(),
         TimeoutError(),
+        # Réponses tronquées ou incomplètes, que renault-api ne transforme pas en RenaultException
+        ValueError("response.accounts is None"),
+        ValidationError("Not a valid number."),
     ],
     ids=lambda exc: type(exc).__name__,
 )
@@ -215,6 +220,82 @@ def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
 
     asyncio.run(scenario())
     assert listes == [[], []]
+
+
+def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
+    chemin = tmp_path / "secrets" / "renault.json"
+    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
+    jetons = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            jetons.append(self.client.session.login_token)
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        collecte = asyncio.create_task(tourner(reglages, arret))
+        await asyncio.sleep(0.2)
+        # La base n'existe pas encore : l'API en déduit que la connexion manque
+        assert not collecte.done() and not reglages.base.exists()
+        coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
+        await asyncio.wait_for(collecte, timeout=5)
+
+    asyncio.run(scenario())
+    assert jetons == ["jeton"]
+    assert caplog.text.count("retro.connexion") == 1  # signalé une fois, pas à chaque essai
+
+
+def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_path, monkeypatch):
+    chemin = tmp_path / "secrets" / "renault.json"
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
+    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            chemin.unlink()
+            raise AccesExpire
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        collecte = asyncio.create_task(tourner(reglages, arret))
+        await asyncio.sleep(0.2)
+        assert not collecte.done()
+        arret.set()
+        await asyncio.wait_for(collecte, timeout=5)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "panne", [ValueError("réponse incomplète"), sqlite3.OperationalError("disque plein")], ids=lambda exc: type(exc).__name__
+)
+def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog, panne):
+    # Le site s'arrête avec la collecte : une panne de Renault ne doit pas fermer l'historique (ENF-11)
+    chemin = tmp_path / "secrets" / "renault.json"
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
+    cycles = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            cycles.append(horloge)
+            if len(cycles) == 1:
+                raise panne
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=0)
+        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
+
+    asyncio.run(scenario())
+    assert len(cycles) == 2 and type(panne).__name__ in caplog.text
 
 
 def test_acces_expire_pendant_la_liste_signale(tmp_path):

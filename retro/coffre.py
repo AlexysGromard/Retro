@@ -34,5 +34,10 @@ def lire(chemin: Path) -> dict:
         raise CoffreError(
             f"{chemin} est lisible par d'autres utilisateurs. Corrigez avec « chmod 600 {chemin} »."
         )
-    with chemin.open(encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with chemin.open(encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as exc:
+        raise CoffreError(
+            f"{chemin} est illisible ({type(exc).__name__}) : refaites la connexion (python -m retro.connexion)."
+        ) from exc

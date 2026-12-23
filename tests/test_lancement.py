@@ -1,0 +1,115 @@
+"""Lancement en une commande, dans un vrai processus. Sans accès enregistré, rien n'est envoyé à Renault."""
+
+import asyncio
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from retro import api
+from retro.reglages import Reglages
+
+
+def port_libre():
+    with socket.create_server(("127.0.0.1", 0)) as prise:
+        return prise.getsockname()[1]
+
+
+@pytest.fixture
+def lancer(tmp_path):
+    processus = []
+
+    def lancer(module="retro", **variables):
+        env = os.environ | {
+            "RETRO_BASE": str(tmp_path / "b.sqlite"),
+            "RETRO_COFFRE": str(tmp_path / "absent.json"),
+            "PYTHONUNBUFFERED": "1",
+        }
+        p = subprocess.Popen(
+            [sys.executable, "-m", module], env=env | variables, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        processus.append(p)
+        return p
+
+    yield lancer
+    for p in processus:
+        if p.poll() is None:
+            p.kill()
+        p.communicate()
+
+
+def attendre_api(port):
+    """Première réponse de l'API : son code et son contenu."""
+    fin = time.monotonic() + 15
+    while True:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/vehicules", timeout=2) as reponse:
+                return reponse.status, json.load(reponse)
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.load(exc)
+        except OSError:
+            assert time.monotonic() < fin, "Rétro ne répond pas"
+            time.sleep(0.05)
+
+
+@pytest.mark.parametrize("arret", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name)
+def test_une_commande_lance_et_arrete_tout(lancer, arret):
+    port = port_libre()
+    p = lancer(RETRO_PORT=str(port))
+    code, contenu = attendre_api(port)
+    assert code == 503 and "retro.connexion" in contenu["detail"]
+    p.send_signal(arret)
+    sortie, _ = p.communicate(timeout=10)
+    assert p.returncode in (0, -signal.SIGTERM)
+    assert f"http://localhost:{port}" in sortie  # l'adresse à ouvrir
+    assert "retro.connexion" in sortie  # ce qui manque
+    assert "Rétro est arrêté" in sortie and "Traceback" not in sortie
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), timeout=1)
+
+
+def test_port_deja_pris_rien_ne_demarre(lancer):
+    with socket.create_server(("127.0.0.1", 0)) as occupe:
+        port = occupe.getsockname()[1]
+        p = lancer(RETRO_PORT=str(port))
+        sortie, _ = p.communicate(timeout=15)
+    assert p.returncode == 1
+    assert str(port) in sortie and "déjà" in sortie and "Traceback" not in sortie
+    # Un second Rétro doublerait les appels à Renault (ENF-10) : son collecteur ne doit pas démarrer
+    assert "retro.connexion" not in sortie
+
+
+@pytest.fixture
+def reglages(tmp_path):
+    return Reglages(base=tmp_path / "b.sqlite", coffre=tmp_path / "absent.json", intervalle=600, port=port_libre())
+
+
+def test_panne_de_la_collecte_arrete_le_site(reglages, caplog):
+    async def en_panne(arret):
+        raise RuntimeError("erreur imprévue")
+
+    assert api.servir(reglages, en_panne) == 1
+    assert "erreur imprévue" in caplog.text
+
+
+def test_arret_rapide_meme_si_renault_ne_repond_pas(reglages, monkeypatch):
+    monkeypatch.setattr(api, "DELAI_ARRET", 0.1)
+    fermetures = []
+
+    async def bloquee(arret):
+        signal.raise_signal(signal.SIGINT)
+        try:
+            await asyncio.sleep(60)  # requête en cours, qui ne regarde pas la demande d'arrêt
+        finally:
+            fermetures.append("base")
+
+    debut = time.monotonic()
+    assert api.servir(reglages, bloquee) == 0
+    assert time.monotonic() - debut < 5 and fermetures == ["base"]

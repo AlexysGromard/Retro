@@ -237,7 +237,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 |---|---|---|
 | Site | React, TypeScript, Vite | Décidé |
 | Backend / API | Python, FastAPI | Envisagé |
-| Collecteur | Tâche planifiée dans le backend ou conteneur dédié | À décider |
+| Collecteur | Conteneur dédié, seul à lire l'accès à My Renault ; sans Docker, il tourne avec le site dans un même programme | Décidé |
 | Connecteur Renault | API officielle si disponible, sinon `renault-api` sous réserve de H-4 | À décider |
 | Base de données | SQLite (simple) ou PostgreSQL | À décider |
 | Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |

@@ -1,0 +1,4 @@
+# Fond de carte téléchargé par outils/carte.sh.
+# Le dossier existe dans le dépôt pour que Docker puisse le partager avant ce téléchargement.
+*
+!.gitignore

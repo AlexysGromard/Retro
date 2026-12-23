@@ -22,8 +22,12 @@ export default defineConfig({
     // Par défaut, Vite laisse tout site ouvert sur localhost lire ses réponses, donc la position de la voiture
     cors: false,
   },
-  // La carte (MapLibre) forme un morceau à part d'environ 1,2 Mo, chargé après le reste de l'écran
-  build: { chunkSizeWarningLimit: 1300 },
+  build: {
+    // L'API sert le fond de carte depuis public/carte : inutile d'en copier plusieurs Go à chaque construction
+    copyPublicDir: false,
+    // La carte (MapLibre) forme un morceau à part d'environ 1,2 Mo, chargé après le reste de l'écran
+    chunkSizeWarningLimit: 1300,
+  },
   // Le worker de MapLibre est un module ES
   worker: { format: 'es' },
   test: { environment: 'node' },
