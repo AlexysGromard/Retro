@@ -20,18 +20,31 @@ def remplir(base: Base, maintenant: datetime) -> None:
     def date(**ecart: float) -> str:
         return (maintenant - timedelta(**ecart)).isoformat(timespec="seconds")
 
-    # Une citadine suivie depuis un an, relevée matin et soir
-    alea = random.Random(11)
+    # Une citadine suivie depuis un an, qui roule matin et soir
     clio = base.vehicule("EXEMPLE0000000001", "Clio", None, None, date(days=366))
-    kilometrage = 4000
-    for jour in range(366, 0, -1):
+    garee = Etat(4000, *LYON[0], date(days=366), 400, 30)
+    base.enregistrer(clio, garee, date(days=366))
+
+    def rouler(km: int, lieu: tuple[float, float], arrivee: float, absence: float = 20) -> None:
+        """Trajet terminé il y a `arrivee` minutes, après `absence` minutes sans nouveau relevé."""
+        nonlocal garee
+        base.enregistrer(clio, garee, date(minutes=arrivee + absence))  # encore garée avant le départ
+        garee = Etat(garee.kilometrage + km, *lieu, date(minutes=arrivee), 400, 30)
+        base.enregistrer(clio, garee, date(minutes=arrivee - 3))
+
+    alea = random.Random(11)
+    for jour in range(365, 1, -1):
         for heures in (0, 10):
             if alea.random() < 0.6:
-                kilometrage += alea.randint(3, 25)
-            latitude, longitude = alea.choice(LYON)
-            quand = date(days=jour, hours=-heures)
-            base.enregistrer(clio, Etat(kilometrage, latitude, longitude, quand, 400, 30), quand)
-    base.enregistrer(clio, Etat(kilometrage + 9, *LYON[0], date(minutes=40), 412, 28), date(minutes=4))
+                ailleurs = [lieu for lieu in LYON if lieu != (garee.latitude, garee.longitude)]
+                rouler(alea.randint(3, 25), alea.choice(ailleurs), (jour * 24 - heures) * 60)
+    # Les derniers trajets montrent chaque cas : normal, collecte coupée, heure de départ déduite, aller-retour
+    rouler(8, LYON[2], 32 * 60)
+    rouler(31, LYON[0], 26 * 60, absence=5 * 60)
+    rouler(42, LYON[1], 9 * 60, absence=5)
+    rouler(6, LYON[1], 6 * 60)
+    rouler(9, LYON[0], 43)
+    base.enregistrer(clio, garee, date(minutes=4))
 
     # Une électrique suivie depuis deux jours, sans position ni carburant
     zoe = base.vehicule("EXEMPLE0000000002", "Zoé", None, None, date(days=2))
