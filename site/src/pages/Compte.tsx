@@ -54,7 +54,7 @@ export function Compte({ onCodes }: { onCodes: (codes: CodesCrees) => void }) {
         <p className={styles.doux}>
           {passkeys.length === 1
             ? 'Ajoutez-en une seconde, par exemple sur votre téléphone : vous garderez votre compte si vous perdez cet appareil.'
-            : 'Supprimez celles que vous n\'avez plus. Les autres appareils connectés seront alors déconnectés.'}
+            : 'Supprimez celles que vous n\'avez plus ou que vous ne reconnaissez pas. Les autres appareils connectés seront alors déconnectés.'}
         </p>
         <ul className={styles.liste}>
           {passkeys.map((passkey) => (
@@ -82,7 +82,9 @@ export function Compte({ onCodes }: { onCodes: (codes: CodesCrees) => void }) {
                   )}
                   {confirme && ouverte?.id === passkey.id && (
                     <div className={styles.boutons}>
-                      <p className={styles.question}>Elle n'ouvrira plus votre compte.</p>
+                      <p className={styles.question}>
+                        Elle n'ouvrira plus votre compte. Si vos codes de récupération étaient sur cet appareil, remplacez-les aussi.
+                      </p>
                       <Bouton disabled={occupe} onClick={() => void modifier('modification', () => supprimerPasskey(passkey.id))}>Supprimer</Bouton>
                       <Bouton discret disabled={occupe} onClick={() => setOuverte(undefined)}>Garder</Bouton>
                     </div>
