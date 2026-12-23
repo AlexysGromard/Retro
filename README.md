@@ -22,13 +22,30 @@ Ou sans Docker, avec [uv](https://docs.astral.sh/uv/getting-started/installation
 uv run python -m retro                 # lance la collecte et le site, jusqu'à Ctrl+C
 ```
 
-Le site s'ouvre sur <http://localhost:8000>. Il n'y a pas encore de comptes : il n'est accessible que
-depuis cet ordinateur.
+Le site s'ouvre sur <http://localhost:8000>, depuis cet ordinateur seulement.
 
 Si le port 8000 est déjà pris, vérifier d'abord que Rétro n'est pas déjà lancé. Sinon, en choisir un autre :
 avec Docker, écrire `RETRO_PORT=8080` dans un fichier `.env` ; sans Docker, l'ajouter devant la commande.
 
-### 2. Connecter son compte My Renault
+### 2. Créer son compte Rétro
+
+À la première visite, Rétro propose de créer un compte. L'ordinateur enregistre une passkey, qui se
+déverrouille avec l'empreinte, le visage ou le code de session : il n'y a ni mot de passe ni adresse e-mail.
+
+Une passkey enregistrée par un navigateur n'est pas toujours visible dans les autres. Pour se connecter avec
+Safari et avec Chrome, l'enregistrer dans le trousseau iCloud ou dans un gestionnaire de mots de passe commun.
+
+Si la passkey est perdue, supprimer le compte puis en créer un autre. Les relevés de la voiture sont gardés.
+
+```sh
+docker compose exec site python -m retro.comptes   # avec Docker
+uv run python -m retro.comptes                     # sans Docker
+```
+
+**Ne pas encore mettre Rétro en ligne** : il n'accepte qu'un seul compte, celui du premier qui s'inscrit,
+et ce compte voit toutes les voitures.
+
+### 3. Connecter son compte My Renault
 
 Une seule fois, dans un autre terminal :
 
@@ -41,7 +58,7 @@ La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregis
 session, dans un fichier lisible par son seul propriétaire. Le mot de passe n'est jamais écrit.
 La voiture apparaît quelques secondes plus tard, sans rien relancer.
 
-### 3. Télécharger le fond de carte
+### 4. Télécharger le fond de carte
 
 Une seule fois, avec `pmtiles` (`brew install pmtiles`, ou [un autre système](https://docs.protomaps.com/pmtiles/cli)),
 pour la zone où roule la voiture. Recharger ensuite la page.
@@ -82,12 +99,14 @@ uv run python -m outils.exemple
 RETRO_BASE=donnees/exemple.sqlite uv run python -m retro.api
 ```
 
-Pour voir ses modifications du site sans le reconstruire, lancer en plus `npm run dev` dans le dossier
-`site` et ouvrir <http://localhost:5173>.
+Pour voir ses modifications du site sans le reconstruire, ajouter `RETRO_ORIGINE=http://localhost:5173`
+devant la dernière commande, lancer en plus `npm run dev` dans le dossier `site` et ouvrir
+<http://localhost:5173>. Rétro refuse les inscriptions et les connexions envoyées depuis une autre adresse
+que `RETRO_ORIGINE`.
 
 ### API
 
-Elle lit les relevés sans pouvoir les modifier.
+Elle lit les relevés sans pouvoir les modifier. Sans être connecté au site, elle répond 401.
 
 | Adresse | Contenu |
 |---|---|

@@ -50,7 +50,7 @@ def attendre_api(port):
     fin = time.monotonic() + 15
     while True:
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/vehicules", timeout=2) as reponse:
+            with urllib.request.urlopen(f"http://localhost:{port}/api/vehicules", timeout=2) as reponse:
                 return reponse.status, json.load(reponse)
         except urllib.error.HTTPError as exc:
             return exc.code, json.load(exc)
@@ -64,7 +64,7 @@ def test_une_commande_lance_et_arrete_tout(lancer, arret):
     port = port_libre()
     p = lancer(RETRO_PORT=str(port))
     code, contenu = attendre_api(port)
-    assert code == 503 and "retro.connexion" in contenu["detail"]
+    assert code == 401 and "Connectez-vous" in contenu["detail"]  # aucune donnée sans session
     p.send_signal(arret)
     sortie, _ = p.communicate(timeout=10)
     assert p.returncode in (0, -signal.SIGTERM)
@@ -89,6 +89,12 @@ def test_port_deja_pris_rien_ne_demarre(lancer):
 @pytest.fixture
 def reglages(tmp_path):
     return Reglages(base=tmp_path / "b.sqlite", coffre=tmp_path / "absent.json", intervalle=600, port=port_libre())
+
+
+def test_base_inutilisable_expliquee_au_lancement(reglages, caplog):
+    reglages.base.write_text("ceci n'est pas une base SQLite, mais un fichier quelconque" * 20)
+    assert api.servir(reglages) == 1
+    assert str(reglages.base) in caplog.text and "Traceback" not in caplog.text
 
 
 def test_panne_de_la_collecte_arrete_le_site(reglages, caplog):

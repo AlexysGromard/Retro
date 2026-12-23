@@ -1,0 +1,9 @@
+.seul { flex: 1; display: grid; place-content: center; padding: var(--marge); }
+
+/* Évite un éclair de texte quand la réponse arrive tout de suite */
+.chargement { color: var(--texte-doux); animation: apparition 0s 0.4s backwards; }
+@keyframes apparition { from { visibility: hidden; } }
+
+.pied { width: 100%; max-width: var(--largeur); margin: 0 auto; padding: 0 var(--marge) 32px; color: var(--erreur); }
+.deconnexion { min-height: 44px; padding: 0; border: 0; background: none; color: var(--texte-doux); text-decoration: underline; }
+.deconnexion:hover { color: var(--texte); }

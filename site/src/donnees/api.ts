@@ -18,7 +18,7 @@ const DELAI_MS = 10_000
 /** Période dans laquelle on cherche les derniers trajets */
 const JOURS_TRAJETS = 30
 
-async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
+export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
   let reponse: Response
   try {
     reponse = await fetch(`/api${chemin}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(DELAI_MS)]) })

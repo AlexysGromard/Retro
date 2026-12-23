@@ -1,6 +1,7 @@
 """Base de données des relevés (SQLite)."""
 
 import sqlite3
+from contextlib import closing
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
@@ -41,17 +42,23 @@ class Etat:
     carburant: float | None = None
 
 
+def creer(chemin: Path, schema: str) -> None:
+    """Crée la base et les tables qui manquent. Le collecteur et l'API ont chacun leurs tables."""
+    # Les positions sont sensibles : base réservée à son propriétaire.
+    # SQLite donne les mêmes droits à ses fichiers -wal et -shm.
+    chemin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    chemin.touch(mode=0o600)
+    chemin.chmod(0o600)
+    with closing(sqlite3.connect(chemin)) as cnx:
+        cnx.execute("PRAGMA journal_mode = WAL")
+        cnx.executescript(schema)
+
+
 class Base:
     def __init__(self, chemin: Path) -> None:
-        # Les positions sont sensibles : base réservée à son propriétaire.
-        # SQLite donne les mêmes droits à ses fichiers -wal et -shm.
-        chemin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        chemin.touch(mode=0o600)
-        chemin.chmod(0o600)
+        creer(chemin, SCHEMA)
         self.cnx = sqlite3.connect(chemin)
-        self.cnx.execute("PRAGMA journal_mode = WAL")
         self.cnx.execute("PRAGMA foreign_keys = ON")
-        self.cnx.executescript(SCHEMA)
 
     def fermer(self) -> None:
         self.cnx.close()

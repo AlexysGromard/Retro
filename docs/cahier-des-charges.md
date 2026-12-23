@@ -256,8 +256,9 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `identifiant`, `date_creation`.
+- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`.
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
+- `sessions` : `empreinte`, `utilisateur_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `id`, `utilisateur_id`, `empreinte`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.

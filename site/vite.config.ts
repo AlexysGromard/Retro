@@ -8,8 +8,8 @@ const LOCALES = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 export default defineConfig({
   plugins: [react()],
   server: {
-    // L'API est servie à la même adresse que le site. Elle n'a pas encore de comptes : seul cet ordinateur
-    // peut la lire, même si le site est ouvert au réseau par erreur (--host).
+    // L'API est servie à la même adresse que le site. Seul cet ordinateur peut la joindre,
+    // même si le site est ouvert au réseau par erreur (--host), car il serait sans HTTPS.
     proxy: {
       '/api': {
         target: API,

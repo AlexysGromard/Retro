@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ApiMuette } from '../composants/ApiMuette'
 import { Carburant } from '../composants/Carburant'
 import { CartePosition } from '../composants/CartePosition'
 import { GraphiqueKilometrage } from '../composants/GraphiqueKilometrage'
@@ -57,15 +58,6 @@ export function Vehicule() {
         )}
       </div>
     </main>
-  )
-}
-
-function ApiMuette({ niveau, onReessayer }: { niveau?: 'h2'; onReessayer: () => void }) {
-  return (
-    <Message titre="Rétro ne répond pas" niveau={niveau} onReessayer={onReessayer}>
-      Vérifiez qu'il est toujours lancé, avec <code>uv run python -m retro</code> ou <code>docker compose up -d</code>.
-      L'écran se mettra à jour tout seul.
-    </Message>
   )
 }
 

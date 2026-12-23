@@ -8,6 +8,7 @@ dependencies = [
     # Version épinglée : vérifiée avant usage, publiée depuis plus de deux semaines
     "renault-api==0.6.3",
     "uvicorn>=0.54.0",
+    "webauthn>=3.0.1",
 ]
 
 [tool.uv]

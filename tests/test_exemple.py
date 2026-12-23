@@ -1,16 +1,14 @@
 from datetime import UTC, datetime
 
-from fastapi.testclient import TestClient
-
+from outils import exemple
 from outils.exemple import remplir
-from retro.api import creer_api
 from retro.base import Base
 
 
-def test_la_base_d_exemple_couvre_les_cas_du_site(tmp_path):
+def test_la_base_d_exemple_couvre_les_cas_du_site(tmp_path, connecte):
     base = Base(tmp_path / "b.sqlite")
     remplir(base, datetime.now(UTC))
-    api = TestClient(creer_api(tmp_path / "b.sqlite"), base_url="http://127.0.0.1")
+    api = connecte(tmp_path / "b.sqlite")
     clio, zoe, twingo = api.get("/api/vehicules").json()
     assert (clio["connecte"], zoe["connecte"], twingo["connecte"]) == (True, True, False)
     assert api.get(f"/api/vehicules/{clio['id']}/etat").json()["position"]
@@ -23,3 +21,11 @@ def test_la_base_d_exemple_couvre_les_cas_du_site(tmp_path):
     assert releves == sorted(releves, key=lambda r: r["depuis"])
     assert len({r["position"]["latitude"] for r in releves[-6:]}) == 3
     base.fermer()
+
+
+def test_recreer_l_exemple_garde_le_compte(tmp_path, connecte, monkeypatch):
+    monkeypatch.setattr(exemple, "CHEMIN", tmp_path / "b.sqlite")
+    exemple.main()
+    api = connecte(tmp_path / "b.sqlite")
+    exemple.main()  # pendant que le site tourne
+    assert len(api.get("/api/vehicules").json()) == 3
