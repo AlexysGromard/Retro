@@ -311,6 +311,29 @@ def test_acces_enregistre_avant_les_comptes_garde_son_proprietaire(tmp_path, mon
     assert coffre.lire(chemin) == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
 
 
+def test_proprietaire_impossible_a_noter_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
+    # Disque plein : le site s'arrête avec la collecte, et l'historique ne serait plus consultable (ENF-11)
+    ouvrir(tmp_path, "retro-un").fermer()
+    ecrire = coffre.ecrire
+
+    def plein(chemin, contenu):
+        if "compte" in contenu:
+            raise OSError("disque plein")
+        ecrire(chemin, contenu)
+
+    monkeypatch.setattr(coffre, "ecrire", plein)
+    assert collecter_un_cycle(tmp_path, monkeypatch, {}) == 1
+    assert "disque plein" in caplog.text
+
+
+def test_base_illisible_pendant_l_attente_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
+    ouvrir(tmp_path, "retro-un").fermer()
+    lire, pannes = Base.utilisateurs, [sqlite3.OperationalError("disk I/O error")]
+    monkeypatch.setattr(Base, "utilisateurs", lambda self: lire(self) if not pannes else (_ for _ in ()).throw(pannes.pop()))
+    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-un"}) == 1
+    assert "disk I/O error" in caplog.text
+
+
 def test_acces_sans_proprietaire_avec_plusieurs_comptes_refuse(tmp_path, monkeypatch, caplog):
     ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
     assert collecter_un_cycle(tmp_path, monkeypatch, {}) is None

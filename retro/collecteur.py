@@ -9,6 +9,7 @@ contiennent ni position ni VIN complet.
 import asyncio
 import logging
 import signal
+import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,7 +87,11 @@ def proprietaire(chemin: Path, acces: dict, base: Base) -> int:
         raise coffre.CoffreError("Aucun compte Rétro : créez d'abord le vôtre sur le site.")
     if "compte" not in acces and len(comptes) == 1:  # accès enregistré avant que Rétro accepte plusieurs comptes
         acces["compte"] = next(iter(comptes))
-        coffre.ecrire(chemin, acces)
+        journal.info("Accès My Renault attribué au seul compte Rétro, %s", acces["compte"])
+        try:
+            coffre.ecrire(chemin, acces)
+        except OSError as exc:  # sans gravité : à refaire au prochain lancement
+            journal.warning("Attribution non enregistrée (%s)", exc)
     if acces.get("compte") not in comptes:
         raise coffre.CoffreError(
             "L'accès My Renault enregistré n'appartient à aucun compte Rétro : refaites la connexion (python -m retro.connexion)."
@@ -101,10 +106,12 @@ async def attendre_acces(chemin: Path, base: Base, arret: asyncio.Event) -> tupl
         try:
             acces = coffre.lire(chemin)
             return acces, proprietaire(chemin, acces, base)
-        except coffre.CoffreError as exc:
-            if str(exc) != signale:
-                signale = str(exc)
-                journal.warning("%s La collecte démarrera ensuite toute seule.", exc)
+        except (coffre.CoffreError, OSError, sqlite3.Error) as exc:
+            # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
+            raison = str(exc) if isinstance(exc, coffre.CoffreError) else f"Accès ou base illisible ({exc})."
+            if raison != signale:
+                signale = raison
+                journal.warning("%s La collecte démarrera ensuite toute seule.", raison)
         await patienter(arret, DELAI_CONNEXION)
     return None
 
