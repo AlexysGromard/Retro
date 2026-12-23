@@ -38,6 +38,7 @@ describe('distance', () => {
   it('garde au plus une décimale, à la française', () => {
     expect(distance(12)).toBe('12 km')
     expect(distance(12.5)).toBe('12,5 km')
+    expect(distance(0)).toBe('moins de 100 m')
   })
 })
 

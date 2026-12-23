@@ -4,7 +4,8 @@ export const nombre = (n: number) => nombres.format(n)
 
 const distances = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
-export const distance = (km: number) => `${distances.format(km)} km`
+/** Certaines voitures donnent leur kilométrage avec des décimales, d'où des trajets de quelques mètres */
+export const distance = (km: number) => (km < 0.1 ? 'moins de 100 m' : `${distances.format(km)} km`)
 
 export const heure = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
