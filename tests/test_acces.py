@@ -1,14 +1,16 @@
 """Accès au site par le navigateur : cookies, sessions et refus par défaut."""
 
+import os
 import sqlite3
 
 import pytest
-from appareil import Appareil
+from appareil import Appareil, b64
 from conftest import Navigateur
 
 from retro.acces import PUBLIQUES
 from retro.base import Base
-from retro.comptes import Comptes
+from retro.comptes import DUREE_CONFIRMATION, Comptes
+from retro.defis import ESSAIS_MAXIMUM
 
 
 @pytest.fixture
@@ -28,9 +30,9 @@ def navigateur(dossier):
 
 
 def test_inscription_deconnexion_puis_reconnexion(navigateur):
-    assert navigateur.get("/api/session").json() == {"connecte": False, "inscriptionOuverte": True}
+    assert navigateur.get("/api/session").json() == {"connecte": False, "inscriptionOuverte": True, "sansCodes": False}
     appareil = navigateur.inscrire()
-    assert navigateur.get("/api/session").json() == {"connecte": True, "inscriptionOuverte": False}
+    assert navigateur.get("/api/session").json() == {"connecte": True, "inscriptionOuverte": False, "sansCodes": True}
     assert navigateur.get("/api/vehicules").status_code == 200
     ancienne = dict(navigateur.cookies)
     assert navigateur.delete("/api/session").status_code == 204
@@ -150,3 +152,69 @@ def test_panne_de_la_base_distinguee_d_une_passkey_refusee(navigateur, monkeypat
     monkeypatch.setattr(Comptes, "_ouvrir_session", en_panne)
     reponse = navigateur.post("/api/connexion", json=appareil.signer(options))
     assert reponse.status_code == 500 and "passkey" not in reponse.text
+
+
+def preuves():
+    return [b64(os.urandom(32)) for _ in range(10)]
+
+
+def test_retrouver_son_compte_avec_un_code(navigateur, dossier):
+    navigateur.inscrire()
+    codes = preuves()
+    assert navigateur.put("/api/codes", json={"preuves": codes}).status_code == 204
+    assert navigateur.get("/api/session").json()["sansCodes"]  # pas encore mis en lieu sûr
+    assert navigateur.post("/api/codes/gardes", json={"preuve": codes[0]}).status_code == 204
+    assert not navigateur.get("/api/session").json()["sansCodes"]
+    session = dict(navigateur.cookies)
+    navigateur.cookies.clear()  # un autre appareil, sans passkey
+    appareil = Appareil()
+    options = navigateur.post("/api/recuperation/options", json={"preuve": codes[0]}).json()
+    assert navigateur.post("/api/recuperation", json=appareil.creer(options)).status_code == 204
+    compte = navigateur.get("/api/compte").json()
+    assert (compte["codesRestants"], len(compte["passkeys"]), compte["confirme"]) == (9, 2, True)
+    refus = navigateur.post("/api/recuperation/options", json={"preuve": codes[0]})
+    assert refus.status_code == 403 and "déjà servi" in refus.json()["detail"]
+    navigateur.cookies = session
+    assert navigateur.get("/api/compte").status_code == 401  # les autres appareils sont déconnectés
+
+
+def test_trop_d_essais_de_codes(navigateur):
+    for _ in range(ESSAIS_MAXIMUM):
+        assert navigateur.post("/api/recuperation/options", json={"preuve": preuves()[0]}).status_code == 403
+    assert navigateur.post("/api/recuperation/options", json={"preuve": preuves()[0]}).status_code == 429
+
+
+def test_gerer_ses_passkeys(navigateur):
+    navigateur.inscrire()
+    options = navigateur.post("/api/passkeys/options").json()
+    assert navigateur.post("/api/passkeys", json=Appareil().creer(options)).status_code == 204
+    premiere, seconde = navigateur.get("/api/compte").json()["passkeys"]
+    assert navigateur.patch(f"/api/passkeys/{seconde['id']}", json={"nom": "  Mon téléphone "}).status_code == 204
+    assert navigateur.get("/api/compte").json()["passkeys"][1]["nom"] == "Mon téléphone"
+    assert navigateur.patch(f"/api/passkeys/{seconde['id']}", json={"nom": "   "}).status_code == 422
+    assert navigateur.delete(f"/api/passkeys/{seconde['id']}").status_code == 204
+    assert navigateur.delete(f"/api/passkeys/{seconde['id']}").status_code == 404
+    assert navigateur.delete(f"/api/passkeys/{premiere['id']}").status_code == 409
+
+
+def test_passkey_redemandee_avant_chaque_changement(navigateur, avancer):
+    appareil = navigateur.inscrire()
+    avancer(DUREE_CONFIRMATION)
+    changements = [
+        ("POST", "/api/passkeys/options", None), ("PATCH", "/api/passkeys/1", {"nom": "x"}),
+        ("DELETE", "/api/passkeys/1", None), ("PUT", "/api/codes", {"preuves": preuves()}),
+    ]
+    for methode, adresse, corps in changements:
+        refus = navigateur.request(methode, adresse, json=corps)
+        assert refus.status_code == 403 and "Confirmez" in refus.json()["detail"], adresse
+    assert navigateur.get("/api/compte").json()["confirme"] is False
+    options = navigateur.post("/api/connexion/options").json()
+    assert len(options["allowCredentials"]) == 1  # seulement les passkeys de ce compte
+    assert navigateur.post("/api/connexion", json=appareil.signer(options)).status_code == 204
+    assert navigateur.put("/api/codes", json={"preuves": preuves()}).status_code == 204
+
+
+@pytest.mark.parametrize("codes", [[], preuves()[:9], [*preuves(), *preuves()], [preuves()[0]] * 10, [*preuves()[:9], "AAA"]])
+def test_codes_incomplets_ou_en_double_refuses(navigateur, codes):
+    navigateur.inscrire()
+    assert navigateur.put("/api/codes", json={"preuves": codes}).status_code == 422

@@ -144,7 +144,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. |
 | ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
-| ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Les codes de récupération sont enregistrés sous forme d'empreinte, et les tentatives sont limitées en fréquence. Le PDF est créé dans le navigateur. |
+| ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Le serveur ne reçoit jamais un code de récupération, seulement une valeur que le navigateur en tire ; il n'en enregistre que l'empreinte et limite la fréquence des tentatives. Ajouter, renommer ou supprimer une passkey et remplacer ses codes demandent une passkey vérifiée depuis moins de 5 minutes. Le PDF est créé dans le navigateur. |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
@@ -256,10 +256,10 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`.
+- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr).
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
-- `sessions` : `empreinte`, `utilisateur_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
-- `codes_recuperation` : `id`, `utilisateur_id`, `empreinte`, `utilise_le`.
+- `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
+- `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.

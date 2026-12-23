@@ -14,10 +14,20 @@
 .titre { font-size: 28px; line-height: 1.2; font-weight: 600; }
 .explication { margin-top: 12px; color: var(--texte-doux); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
-.bouton, .annuler { min-height: 48px; padding: 0 24px; border-radius: 24px; font-weight: 600; }
-.bouton { border: 0; background: #ffffff; color: #111115; }
-.bouton:hover:not(:disabled) { background: #e6e3ee; }
-.bouton:disabled { background: var(--panneau-fort); color: var(--texte-doux); }
-.annuler { border: 1px solid #ffffff38; background: none; color: var(--texte); }
 /* Toujours présente, pour être lue à voix haute quand le message arrive */
 .erreur:not(:empty) { margin-top: 16px; color: var(--erreur); }
+.lien { width: fit-content; min-height: 44px; margin-top: 12px; display: flex; align-items: center; color: var(--texte-doux); }
+.lien:hover { color: var(--texte); }
+.etiquette { display: block; margin-top: 24px; font-weight: 600; }
+.code {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: 16px ui-monospace, monospace;
+}
+.code::placeholder { color: #8b8996; }

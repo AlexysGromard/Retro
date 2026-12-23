@@ -7,7 +7,8 @@ from appareil import Appareil
 
 from retro import comptes as module
 from retro.base import Base
-from retro.comptes import DUREE_DEFI, DUREE_INACTIVITE, DUREE_SESSION, PRECISION_UTILISATION, Comptes, Refus
+from retro.comptes import DUREE_INACTIVITE, DUREE_SESSION, PRECISION_UTILISATION, Comptes
+from retro.defis import DUREE_DEFI, Refus
 
 ORIGINE = "http://localhost:8000"
 
@@ -15,18 +16,6 @@ ORIGINE = "http://localhost:8000"
 @pytest.fixture
 def comptes(tmp_path):
     return Comptes(tmp_path / "b.sqlite", ORIGINE)
-
-
-@pytest.fixture
-def avancer(monkeypatch):
-    """Avance l'horloge des comptes de quelques secondes."""
-    vrai, decalage = module.time.time, [0]
-    monkeypatch.setattr(module.time, "time", lambda: vrai() + decalage[0])
-
-    def avancer(secondes):
-        decalage[0] += secondes
-
-    return avancer
 
 
 def inscrire(comptes, appareil=None):
@@ -42,14 +31,13 @@ def lignes(comptes, table):
 
 def test_inscription_puis_connexion_sans_rien_saisir(comptes):
     appareil, session = inscrire(comptes)
-    utilisateur = comptes.utilisateur(session)
-    assert utilisateur is not None
+    utilisateur = comptes.session(session).utilisateur
     comptes.fermer_session(session)
-    assert comptes.utilisateur(session) is None
+    assert comptes.session(session) is None
     jeton, options = comptes.commencer_connexion()
     assert not options["allowCredentials"]  # l'appareil propose lui-même la passkey
     nouvelle = comptes.terminer_connexion(jeton, appareil.signer(options))
-    assert comptes.utilisateur(nouvelle) == utilisateur and nouvelle != session
+    assert comptes.session(nouvelle).utilisateur == utilisateur and nouvelle != session
 
 
 def test_options_exigent_le_deverrouillage_et_preparent_le_chiffrement(comptes):
@@ -174,20 +162,20 @@ def test_un_seul_compte_meme_si_deux_inscriptions_sont_en_cours(comptes):
 def test_session_fermee_apres_inactivite(comptes, avancer):
     _, session = inscrire(comptes)
     avancer(DUREE_INACTIVITE - 60)
-    assert comptes.utilisateur(session)  # l'utilisation prolonge la session
+    assert comptes.session(session)  # l'utilisation prolonge la session
     avancer(DUREE_INACTIVITE - 60)
-    assert comptes.utilisateur(session)
+    assert comptes.session(session)
     avancer(DUREE_INACTIVITE + 60)
-    assert comptes.utilisateur(session) is None
+    assert comptes.session(session) is None
 
 
 def test_session_fermee_apres_sa_duree_maximale_meme_utilisee(comptes, avancer):
     _, session = inscrire(comptes)
     for _ in range(DUREE_SESSION // 86400 - 1):
         avancer(86400)
-        assert comptes.utilisateur(session)
+        assert comptes.session(session)
     avancer(86400)
-    assert comptes.utilisateur(session) is None
+    assert comptes.session(session) is None
 
 
 def test_session_valable_meme_si_la_base_ne_peut_plus_etre_modifiee(comptes, avancer, caplog):
@@ -196,7 +184,7 @@ def test_session_valable_meme_si_la_base_ne_peut_plus_etre_modifiee(comptes, ava
     avancer(PRECISION_UTILISATION)
     with comptes.ouvrir() as cnx:
         cnx.execute("CREATE TRIGGER plein BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'disque plein'); END")
-    assert comptes.utilisateur(session) and "disque plein" in caplog.text
+    assert comptes.session(session) and "disque plein" in caplog.text
 
 
 def test_base_reservee_a_son_proprietaire_et_sans_jeton_utilisable(comptes):
@@ -211,17 +199,19 @@ def test_supprimer_le_compte_ferme_tout_et_garde_les_releves(comptes, monkeypatc
     base = Base(comptes.chemin)
     base.vehicule("VIN1", "Clio", None, None, "2026-12-01T00:00:00+00:00")
     appareil, session = inscrire(comptes)
+    comptes.remplacer_codes(session, [b"preuve"])
     en_cours, options = comptes.commencer_connexion()
     monkeypatch.setenv("RETRO_BASE", str(comptes.chemin))
     monkeypatch.setattr("builtins.input", lambda _: "non")
-    assert module.main() == 1 and comptes.utilisateur(session)
+    assert module.main() == 1 and comptes.session(session)
     monkeypatch.setattr("builtins.input", lambda _: "oui")
     assert module.main() == 0 and "Rétro" in capsys.readouterr().out
-    # Le compte suivant n'hérite de rien : ni session, ni connexion en cours, ni passkey
+    # Le compte suivant n'hérite de rien : ni session, ni connexion en cours, ni passkey, ni code
     _, nouvelle = inscrire(comptes)
-    assert comptes.utilisateur(session) is None and comptes.utilisateur(nouvelle)
-    with pytest.raises(Refus, match="expiré"):
+    assert comptes.session(session) is None and comptes.session(nouvelle)
+    with pytest.raises(Refus, match="aucun compte"):
         comptes.terminer_connexion(en_cours, appareil.signer(options))
+    assert lignes(comptes, "codes_recuperation") == []
     jeton, options = comptes.commencer_connexion()
     with pytest.raises(Refus, match="aucun compte"):
         comptes.terminer_connexion(jeton, appareil.signer(options))
@@ -231,9 +221,9 @@ def test_supprimer_le_compte_ferme_tout_et_garde_les_releves(comptes, monkeypatc
 
 def test_numero_de_compte_jamais_reutilise(comptes):
     # Sinon, une ligne oubliée d'un ancien compte appartiendrait au suivant
-    premier = comptes.utilisateur(inscrire(comptes)[1])
+    premier = comptes.session(inscrire(comptes)[1]).utilisateur
     comptes.tout_supprimer()
-    assert comptes.utilisateur(inscrire(comptes)[1]) != premier
+    assert comptes.session(inscrire(comptes)[1]).utilisateur != premier
 
 
 def test_supprimer_sans_base_ne_cree_rien(tmp_path, monkeypatch, capsys):

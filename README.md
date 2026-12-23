@@ -35,7 +35,13 @@ déverrouille avec l'empreinte, le visage ou le code de session : il n'y a ni mo
 Une passkey enregistrée par un navigateur n'est pas toujours visible dans les autres. Pour se connecter avec
 Safari et avec Chrome, l'enregistrer dans le trousseau iCloud ou dans un gestionnaire de mots de passe commun.
 
-Si la passkey est perdue, supprimer le compte puis en créer un autre. Les relevés de la voiture sont gardés.
+Une fois le compte créé, Rétro affiche 10 codes de récupération, une seule fois. Les imprimer, ou les ranger
+ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une seconde passkey et de remplacer
+ses codes.
+
+Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
+nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, supprimer le compte puis en créer un
+autre. Les relevés de la voiture sont gardés.
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker
