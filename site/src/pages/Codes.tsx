@@ -7,8 +7,8 @@ import styles from './Compte.module.css'
 
 /** Montre les codes de récupération, une seule fois : ils ne sont gardés nulle part (EF-48). */
 export function Codes({ creation: { identifiant, codes }, onFini }: { creation: CodesCrees; onFini: () => void }) {
-  // Sans réponse, on continue : le site rappellera seulement de créer des codes
-  const terminer = () => garderCodes().catch(() => undefined).then(onFini)
+  // Après un échec, on continue : la page du compte dit que ces codes ne marchent peut-être plus
+  const terminer = () => garderCodes(codes).catch(() => undefined).then(onFini)
 
   function telecharger() {
     const adresse = URL.createObjectURL(new Blob([feuille(identifiant, codes)], { type: 'application/pdf' }))

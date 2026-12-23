@@ -40,7 +40,7 @@ export type Action = keyof typeof ADRESSES
 /** « modification » : aucune passkey n'est demandée à l'appareil */
 export type Demande = Action | 'modification'
 
-/** Refus de l'API, avec une explication à montrer à l'utilisateur. */
+/** Échec dont le message explique à l'utilisateur ce qui se passe. Il vient le plus souvent de l'API. */
 class Refus extends Error {}
 class ApiInjoignable extends Error {}
 
@@ -89,13 +89,24 @@ export const recupererCompte = async (code: string, annulation: AbortSignal) =>
 export async function creerCodes(): Promise<CodesCrees> {
   const { identifiant } = await lireCompte('', new AbortController().signal)
   const codes = nouveauxCodes()
-  await envoyer('PUT', '/codes', { preuves: await Promise.all(codes.map(prouver)) })
+  try {
+    await envoyer('PUT', '/codes', { preuves: await Promise.all(codes.map(prouver)) })
+  } catch (e) {
+    // La réponse a pu se perdre après l'enregistrement
+    if (e instanceof ApiInjoignable) {
+      throw new Refus('Rétro n\'a pas répondu. Vos codes précédents ne marchent peut-être plus : recommencez pour en avoir de nouveaux.')
+    }
+    throw e
+  }
   return { identifiant, codes }
 }
 
-/** L'utilisateur a mis ses codes en lieu sûr : le site ne lui rappelle plus d'en créer. */
-export async function garderCodes(): Promise<void> {
-  await envoyer('POST', '/codes/gardes')
+/**
+ * L'utilisateur a mis ces codes en lieu sûr : le site ne lui rappelle plus d'en créer.
+ * L'API refuse s'ils ont été remplacés entre-temps, depuis un autre onglet par exemple.
+ */
+export async function garderCodes([code]: string[]): Promise<void> {
+  await envoyer('POST', '/codes/gardes', { preuve: await prouver(code) })
 }
 
 export async function renommerPasskey(id: number, nom: string): Promise<void> {

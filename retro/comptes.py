@@ -406,12 +406,18 @@ class Comptes:
             )
             cnx.execute("UPDATE utilisateurs SET codes_gardes = 0 WHERE id = ?", (session.utilisateur,))
 
-    def garder_codes(self, jeton_session: str | None) -> None:
-        """L'utilisateur a mis ses codes en lieu sûr. D'ici là, le site lui rappelle d'en créer."""
+    def garder_codes(self, jeton_session: str | None, preuve: bytes) -> None:
+        """L'utilisateur a mis en lieu sûr les codes dont celui-ci fait partie. D'ici là, le site lui rappelle d'en créer."""
         with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
+            if not cnx.execute(
+                "SELECT 1 FROM codes_recuperation WHERE empreinte = ? AND utilisateur_id = ?",
+                (empreinte(preuve), session.utilisateur),
+            ).fetchone():
+                raise Refus("Ces codes ont été remplacés par de nouveaux.", 409)
             cnx.execute("UPDATE utilisateurs SET codes_gardes = 1 WHERE id = ?", (session.utilisateur,))
 
     def commencer_recuperation(self, preuve: bytes, adresse: str) -> tuple[str, dict[str, Any]]:
+        self.essais.verifier(adresse)
         with self.ouvrir() as cnx:
             ligne = cnx.execute(
                 "SELECT utilisateur_id FROM codes_recuperation WHERE empreinte = ? AND utilise_le IS NULL", (empreinte(preuve),)

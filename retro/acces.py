@@ -111,7 +111,7 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
     def terminer[T](requete: Request, etape: Callable[[str | None, dict[str, Any]], T], passkey: dict[str, Any]) -> T:
         try:
             return etape(requete.cookies.get(COOKIE_DEFI), passkey)
-        except Refus, sqlite3.DatabaseError:
+        except (Refus, sqlite3.DatabaseError):
             raise  # déjà expliqué, ou panne de la base sans rapport avec la passkey
         except Exception as exc:
             # La bibliothèque laisse passer toutes sortes d'erreurs quand la réponse est malformée
@@ -193,7 +193,7 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
         comptes.remplacer_codes(requete.cookies.get(COOKIE_SESSION), codes.preuves)
 
     @routes.post("/codes/gardes", status_code=204)
-    def garder_codes(requete: Request) -> None:
-        comptes.garder_codes(requete.cookies.get(COOKIE_SESSION))
+    def garder_codes(requete: Request, code: CodePresente) -> None:
+        comptes.garder_codes(requete.cookies.get(COOKIE_SESSION), code.preuve)
 
     api.include_router(routes)

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 DUREE_DEFI = 5 * 60
+# Une connexion se demande sans compte : un robot ne doit pas pouvoir remplir la mémoire
+DEFIS_MAXIMUM = 10_000
 # Freine un robot qui essaie des codes au hasard (ENF-08), même si leur longueur suffit à les protéger
 ESSAIS_MAXIMUM = 10
 DUREE_ESSAIS = 15 * 60
@@ -43,7 +45,11 @@ class Defis:
         """Garde le défi ; le navigateur ne reçoit qu'un jeton, dans un cookie."""
         jeton, maintenant = secrets.token_urlsafe(32), time.time()
         with self.verrou:
-            self.gardes = {j: garde for j, garde in self.gardes.items() if garde[0] > maintenant}
+            while self.gardes:
+                ancien = next(iter(self.gardes))  # le premier gardé est le premier à expirer
+                if self.gardes[ancien][0] > maintenant and len(self.gardes) < DEFIS_MAXIMUM:
+                    break
+                del self.gardes[ancien]
             self.gardes[jeton] = maintenant + DUREE_DEFI, defi
         return jeton
 
@@ -57,18 +63,20 @@ class Defis:
 
 
 class Essais:
-    """Compte les essais ratés de chaque adresse. Un code valable passe toujours : personne ne peut bloquer le propriétaire."""
+    """Compte les essais ratés de chaque adresse, et n'en accepte plus aucun quand il y en a trop."""
 
     def __init__(self) -> None:
         self.verrou = threading.Lock()
         self.dates: dict[str, list[float]] = {}
 
-    def noter(self, adresse: str) -> None:
-        maintenant = time.time()
+    def verifier(self, adresse: str) -> None:
+        """À appeler avant de chercher le code : un bon code est refusé aussi, sinon un robot ne serait pas freiné."""
         with self.verrou:
-            recents = {a: [d for d in dates if d > maintenant - DUREE_ESSAIS] for a, dates in self.dates.items()}
+            recents = {a: [d for d in dates if d > time.time() - DUREE_ESSAIS] for a, dates in self.dates.items()}
             self.dates = {a: dates for a, dates in recents.items() if dates}
-            essais = self.dates.setdefault(adresse, [])
-            if len(essais) >= ESSAIS_MAXIMUM:
+            if len(self.dates.get(adresse, [])) >= ESSAIS_MAXIMUM:
                 raise Refus("Trop d'essais. Réessayez dans un quart d'heure.", 429)
-            essais.append(maintenant)
+
+    def noter(self, adresse: str) -> None:
+        with self.verrou:
+            self.dates.setdefault(adresse, []).append(time.time())

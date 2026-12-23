@@ -1,6 +1,6 @@
 import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { creerCodes, demanderPasskey, expliquer, recupererCompte, type Action } from './acces'
+import { creerCodes, demanderPasskey, expliquer, garderCodes, recupererCompte, type Action } from './acces'
 import { prouver } from './codes'
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -61,6 +61,21 @@ describe('codes de récupération', () => {
     expect([method, adresse]).toEqual(['PUT', '/api/codes'])
     expect(JSON.parse(body).preuves).toEqual(await Promise.all(codes.map(prouver)))
     for (const code of codes) expect(body).not.toContain(code)
+  })
+
+  it('prévient que les anciens codes sont peut-être annulés quand la réponse se perd', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ identifiant: 'retro-abc234' })).mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    const erreur: unknown = await creerCodes().catch((e: unknown) => e)
+    expect(expliquer(erreur, 'modification')).toMatch('Vos codes précédents ne marchent peut-être plus')
+  })
+
+  it('dit lesquels sont en lieu sûr, sans envoyer de code', async () => {
+    const api = vi.fn(async () => vide())
+    vi.stubGlobal('fetch', api)
+    await garderCodes(['0123456789ABCDEFGHJKMNPQR'])
+    expect(api).toHaveBeenCalledWith('/api/codes/gardes', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ preuve: await prouver('0123456789ABCDEFGHJKMNPQR') }),
+    }))
   })
 
   it("n'envoie que la preuve du code tapé", async () => {

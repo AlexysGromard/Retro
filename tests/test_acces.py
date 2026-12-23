@@ -163,7 +163,7 @@ def test_retrouver_son_compte_avec_un_code(navigateur, dossier):
     codes = preuves()
     assert navigateur.put("/api/codes", json={"preuves": codes}).status_code == 204
     assert navigateur.get("/api/session").json()["sansCodes"]  # pas encore mis en lieu sûr
-    assert navigateur.post("/api/codes/gardes").status_code == 204
+    assert navigateur.post("/api/codes/gardes", json={"preuve": codes[0]}).status_code == 204
     assert not navigateur.get("/api/session").json()["sansCodes"]
     session = dict(navigateur.cookies)
     navigateur.cookies.clear()  # un autre appareil, sans passkey

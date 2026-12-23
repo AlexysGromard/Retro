@@ -8,7 +8,7 @@ import pytest
 from appareil import Appareil, b64
 
 from retro.comptes import DUREE_CONFIRMATION, PRECISION_UTILISATION, Comptes, Session
-from retro.defis import DUREE_ESSAIS, ESSAIS_MAXIMUM, Refus
+from retro.defis import DUREE_DEFI, DUREE_ESSAIS, ESSAIS_MAXIMUM, Defi, Defis, Refus
 
 ORIGINE = "http://localhost:8000"
 
@@ -93,11 +93,15 @@ def test_nouveaux_codes_annulent_les_anciens(comptes, compte):
 
 def test_rappel_tant_que_les_codes_ne_sont_pas_en_lieu_sur(comptes, compte):
     # La page a pu être fermée avant de les noter
-    _, session, _ = compte
+    _, session, preuves = compte
     assert not lire(comptes, session)["codesGardes"]
-    comptes.garder_codes(session)
+    comptes.garder_codes(session, preuves[0])
     assert lire(comptes, session)["codesGardes"]
     comptes.remplacer_codes(session, dix())
+    assert not lire(comptes, session)["codesGardes"]
+    # La page des anciens codes est restée ouverte dans un autre onglet
+    with pytest.raises(Refus, match="remplacés"):
+        comptes.garder_codes(session, preuves[0])
     assert not lire(comptes, session)["codesGardes"]
 
 
@@ -106,20 +110,29 @@ def test_preuves_absentes_de_la_base(comptes, compte):
     assert not any(preuve in contenu or b64(preuve).encode() in contenu for preuve in compte[2])
 
 
-def test_essais_rates_limites_sans_bloquer_le_proprietaire(comptes, compte, avancer):
-    # Derrière un serveur intermédiaire, tous les visiteurs peuvent avoir la même adresse
+def test_essais_rates_limites(comptes, compte, avancer):
     for _ in range(ESSAIS_MAXIMUM):
         with pytest.raises(Refus, match="code"):
             comptes.commencer_recuperation(os.urandom(32), "ici")
+    # Même un bon code : sinon, un robot pourrait continuer à chercher aussi vite
     with pytest.raises(Refus, match="Trop d'essais") as refus:
-        comptes.commencer_recuperation(os.urandom(32), "ici")
+        comptes.commencer_recuperation(compte[2][0], "ici")
     assert refus.value.statut == 429
-    with pytest.raises(Refus, match="code"):
-        comptes.commencer_recuperation(os.urandom(32), "ailleurs")
-    assert recuperer(comptes, compte[2][0])
+    assert comptes.commencer_recuperation(compte[2][0], "ailleurs")
     avancer(DUREE_ESSAIS)
-    with pytest.raises(Refus, match="code"):
-        comptes.commencer_recuperation(os.urandom(32), "ici")
+    assert recuperer(comptes, compte[2][0])
+
+
+def test_demandes_en_cours_limitees(monkeypatch, avancer):
+    monkeypatch.setattr("retro.defis.DEFIS_MAXIMUM", 3)
+    defis = Defis()
+    jetons = [defis.garder(Defi("connexion", bytes([i]))) for i in range(4)]
+    with pytest.raises(Refus, match="expiré"):  # la plus ancienne laisse sa place
+        defis.consommer("connexion", jetons[0])
+    assert defis.consommer("connexion", jetons[1]).valeur == b"\x01"
+    avancer(DUREE_DEFI)
+    defis.garder(Defi("connexion", b""))
+    assert len(defis.gardes) == 1
 
 
 def ajouter(comptes, session, appareil):
@@ -165,7 +178,7 @@ def test_changement_refuse_si_la_session_vient_d_etre_fermee(comptes, compte):
         lambda: comptes.renommer_passkey(volee, 1, "x"),
         lambda: comptes.supprimer_passkey(volee, 2),
         lambda: comptes.remplacer_codes(volee, dix()),
-        lambda: comptes.garder_codes(volee),
+        lambda: comptes.garder_codes(volee, preuves[1]),
     ):
         with pytest.raises(Refus) as refus:
             changement()
