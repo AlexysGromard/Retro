@@ -3,10 +3,8 @@
 import os
 
 import pytest
-from fastapi.testclient import TestClient
 
 from retro import api
-from retro.api import creer_api
 
 CARTE = bytes(range(256)) * 400
 
@@ -22,13 +20,12 @@ def dossier(tmp_path):
     return tmp_path
 
 
-def client(dossier):
-    return TestClient(
-        creer_api(dossier / "b.sqlite", site=dossier / "dist", carte=dossier / "carte"), base_url="http://localhost:8000"
-    )
+@pytest.fixture
+def client(connecte):
+    return lambda dossier: connecte(dossier / "b.sqlite", site=dossier / "dist", carte=dossier / "carte")
 
 
-def test_site_et_api_a_la_meme_adresse(dossier):
+def test_site_et_api_a_la_meme_adresse(dossier, client):
     site = client(dossier)
     page = site.get("/")
     assert page.status_code == 200 and "<title>Rétro</title>" in page.text
@@ -36,7 +33,7 @@ def test_site_et_api_a_la_meme_adresse(dossier):
     assert site.get("/api/inconnu").status_code == 404
 
 
-def test_carte_lue_par_morceaux(dossier):
+def test_carte_lue_par_morceaux(dossier, client):
     # Le fond de carte pèse jusqu'à plusieurs Go : le navigateur n'en demande que des extraits
     reponse = client(dossier).get("/carte/fond.pmtiles", headers={"Range": "bytes=300-1299"})
     assert reponse.status_code == 206
@@ -44,7 +41,7 @@ def test_carte_lue_par_morceaux(dossier):
     assert reponse.headers["content-range"] == f"bytes 300-1299/{len(CARTE)}"
 
 
-def test_page_protegee_et_toujours_a_jour(dossier):
+def test_page_protegee_et_toujours_a_jour(dossier, client):
     reponse = client(dossier).get("/")
     politique = reponse.headers["content-security-policy"]
     assert "default-src 'self'" in politique and "frame-ancestors 'none'" in politique
@@ -55,19 +52,20 @@ def test_page_protegee_et_toujours_a_jour(dossier):
     "chemin",
     ["/../renault.json", "/%2e%2e/renault.json", "/carte/%2e%2e/renault.json", "/carte/..%2frenault.json", "/carte//etc/passwd"],
 )
-def test_aucun_fichier_hors_du_site(dossier, chemin):
+def test_aucun_fichier_hors_du_site(dossier, chemin, client):
     reponse = client(dossier).get(chemin)
     assert reponse.status_code == 404 and "secret" not in reponse.text
 
 
-def test_site_refuse_un_autre_nom_d_hote(dossier):
+def test_site_refuse_un_autre_nom_d_hote(dossier, client):
     assert client(dossier).get("/", headers={"Host": "exemple.fr"}).status_code == 400
 
 
-def test_site_pas_encore_construit_explique(tmp_path):
-    reponse = client(tmp_path).get("/")
+def test_site_pas_encore_construit_explique(tmp_path, client):
+    site = client(tmp_path)
+    reponse = site.get("/")
     assert reponse.status_code == 503 and "npm run build" in reponse.text
-    assert client(tmp_path).get("/carte/fond.pmtiles").status_code == 404
+    assert site.get("/carte/fond.pmtiles").status_code == 404
 
 
 def test_site_modifie_depuis_sa_construction_signale(dossier, monkeypatch, caplog):

@@ -28,11 +28,12 @@ services:
     environment:
       RETRO_ADRESSE: 0.0.0.0 # à l'intérieur du conteneur seulement
       RETRO_PORT: ${RETRO_PORT:-8000}
+      RETRO_ORIGINE: ${RETRO_ORIGINE:-} # http://localhost et le port si elle est vide
     ports:
-      # Il n'y a pas encore de comptes : sans 127.0.0.1, tout le réseau verrait la position de la voiture
+      # Sans 127.0.0.1, tout le réseau atteindrait le site, sans HTTPS
       - 127.0.0.1:${RETRO_PORT:-8000}:${RETRO_PORT:-8000}
     volumes:
-      # L'API ne fait que lire la base, mais SQLite doit pouvoir créer un fichier à côté pour l'ouvrir
+      # L'API y écrit les comptes et les sessions, et lit les relevés
       - donnees:/app/donnees
       - ./site/public/carte:/app/site/public/carte:ro
 

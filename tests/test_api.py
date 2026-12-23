@@ -1,7 +1,5 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from retro.api import creer_api
 from retro.base import Base, Etat
 
 VIN = "VF1ATEST000001234"
@@ -15,9 +13,8 @@ def base(tmp_path):
 
 
 @pytest.fixture
-def api(tmp_path):
-    # Même nom d'hôte qu'un navigateur ouvert sur cet ordinateur
-    return TestClient(creer_api(tmp_path / "b.sqlite"), base_url="http://127.0.0.1:8000")
+def api(tmp_path, connecte):
+    return connecte(tmp_path / "b.sqlite")
 
 
 def clio(base):
@@ -125,10 +122,9 @@ def test_date_de_position_inutilisable_ignoree(base, api, date):
     }
 
 
-def test_connexion_manquante_expliquee_sans_creer_la_base(api, tmp_path, caplog):
+def test_connexion_a_renault_manquante_expliquee(api, caplog):
     reponse = api.get("/api/vehicules")
     assert reponse.status_code == 503 and "retro.connexion" in reponse.json()["detail"]
-    assert not (tmp_path / "b.sqlite").exists()
     assert "Base" not in caplog.text  # le site redemande toutes les 10 secondes : rien à répéter dans le terminal
 
 

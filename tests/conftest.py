@@ -1,0 +1,32 @@
+import pytest
+from appareil import Appareil
+from fastapi.testclient import TestClient
+
+from retro.api import creer_api
+
+
+class Navigateur(TestClient):
+    """Client qui se présente comme le site ouvert dans un navigateur, avec ses cookies."""
+
+    def __init__(self, *args, origine="http://localhost:8000", **options):
+        api = creer_api(*args, origine=origine, **options)
+        super().__init__(api, base_url=origine, headers={"Origin": origine}, follow_redirects=False)
+        self.origine = origine
+
+    def inscrire(self, appareil=None):
+        appareil = appareil or Appareil(self.origine)
+        options = self.post("/api/inscription/options").json()
+        assert self.post("/api/inscription", json=appareil.creer(options)).status_code == 204
+        return appareil
+
+
+@pytest.fixture
+def connecte():
+    """Navigateur déjà connecté à un compte neuf."""
+
+    def connecte(*args, **options):
+        navigateur = Navigateur(*args, **options)
+        navigateur.inscrire()
+        return navigateur
+
+    return connecte

@@ -176,7 +176,7 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
     acces = await attendre_acces(reglages.coffre, arret)
     if acces is None:
         return
-    # Créée seulement maintenant : tant qu'elle n'existe pas, l'API sait que la connexion manque
+    # Ses tables sont créées seulement maintenant : tant qu'elles manquent, l'API sait que la connexion manque
     base = Base(reglages.base)
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:

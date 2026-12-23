@@ -13,7 +13,7 @@
 .colonne { display: grid; gap: var(--espace); min-width: 0; }
 
 /* Écran sans voiture : chargement, erreur ou premier lancement */
-.seul { min-height: 100vh; display: grid; place-content: center; padding: var(--marge); }
+.seul { flex: 1; display: grid; place-content: center; padding: var(--marge); }
 
 /* Évite un éclair de texte quand la réponse arrive tout de suite */
 .chargement { color: var(--texte-doux); animation: apparition 0s 0.4s backwards; }

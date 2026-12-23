@@ -56,8 +56,11 @@ def remplir(base: Base, maintenant: datetime) -> None:
 
 
 def main() -> None:
-    CHEMIN.unlink(missing_ok=True)
     base = Base(CHEMIN)
+    # Le compte créé sur le site est gardé, avec sa passkey
+    with base.cnx:
+        base.cnx.execute("DELETE FROM releves")
+        base.cnx.execute("DELETE FROM vehicules")
     remplir(base, datetime.now(UTC))
     base.fermer()
     print(f"Base d'exemple créée. Pour l'utiliser : RETRO_BASE={CHEMIN} uv run python -m retro.api")
