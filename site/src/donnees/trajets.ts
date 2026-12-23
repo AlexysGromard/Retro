@@ -17,7 +17,7 @@ const VITESSE_MAX_KMH = 130
 interface Arret {
   kilometrage: number
   position: Coordonnees
-  /** Date GPS de la dernière position lue */
+  /** Date GPS la plus récente ; null si la voiture ne date pas ses positions */
   positionLe: number | null
   /** Dernier relevé qui a apporté une nouvelle date GPS sans que la voiture ait bougé */
   redateeLe: number | null
@@ -99,7 +99,7 @@ export function detecterTrajets(releves: Releve[]): Trajet[] {
     const avant: Arret | Mouvement = mouvement ?? arret
     const roule = compteur !== null && compteur > avant.kilometrage
     const deplace = lieu !== undefined && metres(lieu, avant.position) > DEPLACEMENT_M
-    const dateChangee = lieuDate !== null && lieuDate !== avant.positionLe
+    const dateChangee = lieuDate !== null && lieuDate > (avant.positionLe ?? -Infinity)
 
     if (roule || deplace) {
       if (mouvement) {
@@ -137,24 +137,28 @@ export function detecterTrajets(releves: Releve[]): Trajet[] {
 
     if (!mouvement) {
       arret.vuLe = fin
-      if (dateChangee) arret.redateeLe = debut
-      if (lieu) arret.positionLe = lieuDate
+      if (dateChangee) {
+        arret.redateeLe = debut
+        arret.positionLe = lieuDate
+      }
       continue
     }
 
     mouvement.vuLe = fin
-    if (lieu) mouvement.positionLe = lieuDate
-    let termine = complet(mouvement) && fin - arriveeDe(mouvement) >= ARRET_MS
-    if (!complet(mouvement)) {
-      // Une position gardée en mémoire par Renault, avec son ancienne date, ne prouve pas que la voiture est revenue
-      // Sa nouvelle date a aussi pu arriver juste avant le compteur
+    if (dateChangee) mouvement.positionLe = lieuDate
+    if (mouvement.compteurLe === null) {
+      if (compteur !== null) mouvement.confirme = true
+    } else if (mouvement.lieuLe === null && lieu) {
+      // Avec son ancienne date, la position ne prouve pas que la voiture est revenue : Renault a pu la garder en mémoire.
+      // La nouvelle date a aussi pu arriver juste avant le compteur.
       const dejaRedatee = arret.redateeLe !== null && mouvement.debutLe - arret.redateeLe <= COUPURE_MS
-      if (mouvement.compteurLe === null ? compteur !== null : lieu && (lieuDate !== arret.positionLe || lieuDate === null || dejaRedatee)) {
-        mouvement.confirme = true
-      }
-      termine = mouvement.confirme && fin - mouvement.changeLe >= COUPURE_MS
+      if (dejaRedatee) mouvement.arriveeGps ??= arret.positionLe
+      if (dejaRedatee || arret.positionLe === null || mouvement.positionLe !== arret.positionLe) mouvement.confirme = true
     }
-    if (termine) {
+    const immobile = complet(mouvement)
+      ? fin - arriveeDe(mouvement) >= ARRET_MS
+      : mouvement.confirme && fin - mouvement.changeLe >= COUPURE_MS
+    if (immobile) {
       arret = terminer(arret, mouvement)
       mouvement = undefined
     }
@@ -182,9 +186,14 @@ function creerTrajet(depart: Arret, m: Mouvement, provisoire: boolean): Trajet {
   const tropRapide = depart.vuLe > fin - dureeMs(km, VITESSE_MAX_KMH)
   let debut = depart.vuLe
   if (tropRapide) debut = Math.max(debutProbable, depart.arriveeLe)
-  else if (m.coupure) debut = Math.min(Math.max(debutProbable, depart.vuLe), m.debutLe)
+  else if (m.coupure) {
+    debut = Math.max(debutProbable, depart.vuLe)
+    // Elle était déjà partie au premier changement, sauf s'il est trop ancien pour venir de ce trajet
+    if (debut - m.debutLe < COUPURE_MS) debut = Math.min(debut, m.debutLe)
+  }
   return {
-    id: new Date(debut).toISOString(),
+    // Ne change pas quand un trajet provisoire s'allonge
+    id: new Date(depart.vuLe).toISOString(),
     debut: new Date(debut),
     fin: new Date(fin),
     depart: depart.position,

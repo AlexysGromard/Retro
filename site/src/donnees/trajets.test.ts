@@ -92,6 +92,20 @@ describe('detecterTrajets', () => {
       .toMatchObject([{ allerRetour: true, distanceKm: 10 }, { allerRetour: false, distanceKm: 12 }])
   })
 
+  it("date cet aller-retour par la position, pas par l'arrivée tardive du compteur", () => {
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 100, MAISON, '8:15'), releve('8:30', '12:00', 110, MAISON, '8:15')]))
+      .toMatchObject([{ debut: a('8:03'), fin: a('8:15'), heuresIncertaines: true }])
+  })
+
+  it("ne fait pas partir un trajet le matin quand le dernier kilomètre du précédent est arrivé en retard", () => {
+    expect(resume([depart, releve('8:20', '8:20', 111, TRAVAIL, '8:12'), releve('8:30', '18:00', 112, TRAVAIL, '8:12'), releve('18:20', '19:00', 122, MAISON, '18:17')]))
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:12', 11], [TRAVAIL, MAISON, '18:03', '18:17', 11]])
+  })
+
+  it("ne prend pas une position sans date pour une position relue, si la voiture les date d'habitude", () => {
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 112, MAISON), releve('8:30', '9:30', 112, MAISON, '5:50')])).toEqual([])
+  })
+
   it("n'annonce pas d'aller-retour tant que Renault donne l'ancienne position", () => {
     expect(detecterTrajets([depart, releve('8:20', '9:30', 112, MAISON, '5:50')])).toEqual([])
     expect(detecterTrajets([depart, releve('8:20', '8:20', 112, MAISON, '8:15')])).toMatchObject([{ allerRetour: true, provisoire: true }])
@@ -124,6 +138,9 @@ describe('detecterTrajets', () => {
   it("garde provisoire le dernier trajet tant que la voiture n'a pas été vue à l'arrêt", () => {
     const enRoute = [depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09')]
     expect(detecterTrajets(enRoute)).toMatchObject([{ distanceKm: 4, provisoire: true }])
+    // Même identifiant, pour que le trajet reste choisi à l'écran quand il s'allonge
+    const plusLoin = releve('8:20', '8:20', 160, TRAVAIL, '8:19')
+    expect(detecterTrajets([...enRoute, plusLoin])[0].id).toBe(detecterTrajets(enRoute)[0].id)
     expect(detecterTrajets([...enRoute, releve('8:20', '8:30', 112, TRAVAIL, '8:17')])).toMatchObject([{ distanceKm: 12, provisoire: false }])
   })
 
