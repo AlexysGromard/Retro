@@ -16,12 +16,14 @@ CHEMIN = Path("donnees/exemple.sqlite")
 LYON = [(45.7485, 4.8467), (45.7835, 4.8722), (45.7317, 4.8857)]
 
 
-def remplir(base: Base, maintenant: datetime) -> None:
+def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
+    """Ajoute les voitures au compte, ou les laisse au premier qui sera créé."""
+
     def date(**ecart: float) -> str:
         return (maintenant - timedelta(**ecart)).isoformat(timespec="seconds")
 
     # Une citadine suivie depuis un an, qui roule matin et soir
-    clio = base.vehicule("EXEMPLE0000000001", "Clio", None, None, date(days=366))
+    clio = base.vehicule(utilisateur, "EXEMPLE0000000001", "Clio", None, None, date(days=366))
     garee = Etat(4000, *LYON[0], date(days=366), 400, 30)
     base.enregistrer(clio, garee, date(days=366))
 
@@ -47,12 +49,12 @@ def remplir(base: Base, maintenant: datetime) -> None:
     base.enregistrer(clio, garee, date(minutes=4))
 
     # Une électrique suivie depuis deux jours, sans position ni carburant
-    zoe = base.vehicule("EXEMPLE0000000002", "Zoé", None, None, date(days=2))
+    zoe = base.vehicule(utilisateur, "EXEMPLE0000000002", "Zoé", None, None, date(days=2))
     for jours, compteur in ((2, 21500), (1.5, 21512), (1, 21512), (0, 21547)):
         base.enregistrer(zoe, Etat(kilometrage=compteur), date(days=jours))
 
     # Une voiture sans services connectés
-    base.vehicule("EXEMPLE0000000003", "Twingo", None, None, date(days=2))
+    base.vehicule(utilisateur, "EXEMPLE0000000003", "Twingo", None, None, date(days=2))
 
 
 def main() -> None:
@@ -61,7 +63,7 @@ def main() -> None:
     with base.cnx:
         base.cnx.execute("DELETE FROM releves")
         base.cnx.execute("DELETE FROM vehicules")
-    remplir(base, datetime.now(UTC))
+    remplir(base, min(base.utilisateurs().values(), default=None), datetime.now(UTC))
     base.fermer()
     print(f"Base d'exemple créée. Pour l'utiliser : RETRO_BASE={CHEMIN} uv run python -m retro.api")
 

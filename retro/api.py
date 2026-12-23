@@ -28,7 +28,7 @@ from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Lifespan
 
-from retro.acces import proteger
+from retro.acces import Connectee, proteger
 from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
 from retro.reglages import Reglages
@@ -98,22 +98,21 @@ def lire_base(requete: Request) -> Iterator[sqlite3.Connection]:
     # Les routes synchrones tournent dans plusieurs fils d'exécution, d'où check_same_thread
     with closing(sqlite3.connect(uri, uri=True, timeout=2, check_same_thread=False)) as cnx:
         cnx.row_factory = sqlite3.Row
-        # Le collecteur ne crée ses tables qu'une fois connecté à My Renault
-        if not cnx.execute("SELECT 1 FROM sqlite_master WHERE name = 'releves'").fetchone():
-            raise HTTPException(503, "Connectez d'abord votre compte My Renault : python -m retro.connexion")
         yield cnx
 
 
 Lecture = Annotated[sqlite3.Connection, Depends(lire_base)]
 
 
-def verifier_vehicule(vehicule_id: Annotated[int, DansAdresse(ge=1, le=ID_MAXIMUM)], cnx: Lecture) -> int:
-    if not cnx.execute("SELECT 1 FROM vehicules WHERE id = ?", (vehicule_id,)).fetchone():
+def verifier_proprietaire(vehicule_id: Annotated[int, DansAdresse(ge=1, le=ID_MAXIMUM)], session: Connectee, cnx: Lecture) -> int:
+    """Même réponse pour la voiture d'un autre et pour une voiture qui n'existe pas (ENF-01)."""
+    if not cnx.execute("SELECT 1 FROM vehicules WHERE id = ? AND utilisateur_id = ?", (vehicule_id, session.utilisateur)).fetchone():
         raise HTTPException(404, "Véhicule inconnu")
     return vehicule_id
 
 
-VehiculeConnu = Annotated[int, Depends(verifier_vehicule)]
+# À utiliser dans toute adresse qui désigne une voiture
+SonVehicule = Annotated[int, Depends(verifier_proprietaire)]
 
 
 def lire_date(texte: str | None) -> datetime | None:
@@ -176,15 +175,16 @@ def creer_api(
         return JSONResponse({"detail": "Base des relevés illisible"}, 500)
 
     @api.get("/api/vehicules")
-    def vehicules(cnx: Lecture) -> list[Vehicule]:
+    def vehicules(session: Connectee, cnx: Lecture) -> list[Vehicule]:
         lignes = cnx.execute(
             "SELECT id, modele, EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id) AS connecte "
-            "FROM vehicules ORDER BY connecte DESC, id"
+            "FROM vehicules WHERE utilisateur_id = ? ORDER BY connecte DESC, id",
+            (session.utilisateur,),
         )
         return [Vehicule(**ligne) for ligne in lignes]
 
     @api.get("/api/vehicules/{vehicule_id}/etat")
-    def etat(vehicule_id: VehiculeConnu, cnx: Lecture) -> Etat | None:
+    def etat(vehicule_id: SonVehicule, cnx: Lecture) -> Etat | None:
         """Dernier état connu, ou null si le véhicule n'a aucun relevé."""
         # Un relevé peut être partiel : le compteur et la position viennent chacun
         # du dernier relevé qui les contient
@@ -209,7 +209,7 @@ def creer_api(
         )
 
     @api.get("/api/vehicules/{vehicule_id}/kilometrage")
-    def kilometrage(vehicule_id: VehiculeConnu, cnx: Lecture) -> list[PalierKilometrage]:
+    def kilometrage(vehicule_id: SonVehicule, cnx: Lecture) -> list[PalierKilometrage]:
         lignes = cnx.execute(
             "SELECT kilometrage, MIN(horodatage) AS depuis, MAX(verifie_le) AS jusqua FROM releves "
             "WHERE vehicule_id = ? AND kilometrage IS NOT NULL GROUP BY kilometrage ORDER BY depuis",
@@ -219,7 +219,7 @@ def creer_api(
 
     @api.get("/api/vehicules/{vehicule_id}/releves")
     def releves(
-        vehicule_id: VehiculeConnu, cnx: Lecture, depuis: AwareDatetime, jusqua: AwareDatetime | None = None
+        vehicule_id: SonVehicule, cnx: Lecture, depuis: AwareDatetime, jusqua: AwareDatetime | None = None
     ) -> list[Releve]:
         """Relevés d'une période, du plus ancien au plus récent.
 

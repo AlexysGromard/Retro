@@ -29,7 +29,7 @@ avec Docker, écrire `RETRO_PORT=8080` dans un fichier `.env` ; sans Docker, l'a
 
 ### 2. Créer son compte Rétro
 
-À la première visite, Rétro propose de créer un compte. L'ordinateur enregistre une passkey, qui se
+À la première visite, choisir « Créer un compte ». L'ordinateur enregistre une passkey, qui se
 déverrouille avec l'empreinte, le visage ou le code de session : il n'y a ni mot de passe ni adresse e-mail.
 
 Une passkey enregistrée par un navigateur n'est pas toujours visible dans les autres. Pour se connecter avec
@@ -40,20 +40,23 @@ ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une s
 ses codes.
 
 Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
-nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, supprimer le compte puis en créer un
-autre. Les relevés de la voiture sont gardés.
+nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, cette commande crée un code de secours
+pour le compte choisi dans la liste :
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker
 uv run python -m retro.comptes                     # sans Docker
 ```
 
-**Ne pas encore mettre Rétro en ligne** : il n'accepte qu'un seul compte, celui du premier qui s'inscrit,
-et ce compte voit toutes les voitures.
+Plusieurs personnes peuvent créer un compte, et chacune ne voit que ses voitures. Si une voiture change de
+propriétaire, le nouveau part d'un historique vide.
+
+**Ne pas encore mettre Rétro en ligne** : tout le monde pourrait s'y inscrire, et l'accès à My Renault n'est pas
+encore chiffré.
 
 ### 3. Connecter son compte My Renault
 
-Une seule fois, dans un autre terminal :
+Une seule fois, après avoir créé son compte Rétro, dans un autre terminal :
 
 ```sh
 docker compose exec collecteur python -m retro.connexion   # avec Docker
@@ -62,7 +65,9 @@ uv run python -m retro.connexion                           # sans Docker
 
 La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregistre que le jeton de
 session, dans un fichier lisible par son seul propriétaire. Le mot de passe n'est jamais écrit.
-La voiture apparaît quelques secondes plus tard, sans rien relancer.
+La voiture apparaît une minute plus tard au maximum, sans rien relancer. Seul le compte Rétro choisi la voit.
+
+Pour l'instant, Rétro ne relève qu'un compte My Renault à la fois.
 
 ### 4. Télécharger le fond de carte
 
@@ -112,11 +117,12 @@ que `RETRO_ORIGINE`.
 
 ### API
 
-Elle lit les relevés sans pouvoir les modifier. Sans être connecté au site, elle répond 401.
+Elle lit les relevés sans pouvoir les modifier. Sans être connecté au site, elle répond 401. Pour la voiture d'un
+autre compte, elle répond 404, comme si elle n'existait pas.
 
 | Adresse | Contenu |
 |---|---|
-| `/api/vehicules` | Véhicules du compte ; `connecte` vaut `false` s'ils ne transmettent rien |
+| `/api/vehicules` | Véhicules du compte connecté ; `connecte` vaut `false` s'ils ne transmettent rien |
 | `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
 | `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
 | `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua` ; le site en déduit les trajets |

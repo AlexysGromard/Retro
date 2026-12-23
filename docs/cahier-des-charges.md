@@ -142,7 +142,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence |
 |---|---|
-| ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. |
+| ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. Pour le véhicule d'un autre, Rétro répond comme s'il n'existait pas. |
 | ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
 | ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Le serveur ne reçoit jamais un code de récupération, seulement une valeur que le navigateur en tire ; il n'en enregistre que l'empreinte et limite la fréquence des tentatives. Ajouter, renommer ou supprimer une passkey et remplacer ses codes demandent une passkey vérifiée depuis moins de 5 minutes. Le PDF est créé dans le navigateur. |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
@@ -239,7 +239,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 | Backend / API | Python, FastAPI | Envisagé |
 | Collecteur | Conteneur dédié, seul à lire l'accès à My Renault ; sans Docker, il tourne avec le site dans un même programme | Décidé |
 | Connecteur Renault | API officielle si disponible, sinon `renault-api` sous réserve de H-4 | À décider |
-| Base de données | SQLite (simple) ou PostgreSQL | À décider |
+| Base de données | SQLite pendant les essais avec quelques testeurs ; PostgreSQL à prévoir si Rétro devient public | Décidé |
 | Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |
 | Itinéraires | OSRM (bonus) | Envisagé |
 | Graphiques | Recharts | Envisagé |
@@ -261,9 +261,11 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
-- `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
+- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+
+Un véhicule appartient à un compte Rétro, et non à une connexion My Renault : son historique reste après une déconnexion ou une reconnexion. Si deux comptes suivent la même voiture, chacun a ses propres relevés. Quand une voiture change de propriétaire, le nouveau part donc d'un historique vide, et l'ancien garde le sien, qui s'arrête quand la voiture quitte son compte My Renault.
 
 Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des relevés. Les positions seront en effet chiffrées avec une clé que seul l'utilisateur détient, et le serveur ne pourra plus les relire.
 
@@ -312,7 +314,7 @@ Le projet est considéré conforme quand :
 - [ ] Mode d'accès aux données Renault : API officielle, Data Act ou `renault-api` (bloquant, voir H-4) ?
 - [ ] Durée de conservation des données de localisation ?
 - [ ] Financement de l'hébergement si le nombre d'utilisateurs augmente ?
-- [ ] SQLite ou PostgreSQL ?
+- [x] Base de données : SQLite pour les essais, PostgreSQL si Rétro devient public.
 - [x] Framework front : React avec TypeScript et Vite.
 - [x] Méthode d'authentification : passkeys uniquement (EF-40).
 - [x] Récupération du compte : codes de récupération imprimables, sans e-mail (EF-48).

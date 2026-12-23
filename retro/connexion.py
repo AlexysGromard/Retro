@@ -4,7 +4,8 @@
 
 Demande l'identifiant et le mot de passe, puis enregistre seulement le jeton de
 session Renault dans le coffre (secrets/renault.json par défaut, droits 600).
-Le mot de passe n'est jamais écrit. Relancer cette commande si le collecteur
+Le mot de passe n'est jamais écrit. Le compte Rétro doit déjà exister : les
+voitures ne seront visibles que par lui. Relancer cette commande si le collecteur
 signale que l'accès a expiré.
 """
 
@@ -14,6 +15,7 @@ import getpass
 import logging
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import aiohttp
 from renault_api.exceptions import RenaultException
@@ -25,6 +27,7 @@ from renault_api.gigya.exceptions import (
 from renault_api.renault_client import RenaultClient
 
 from retro import coffre
+from retro.comptes import choisir_compte
 from retro.reglages import Reglages
 
 
@@ -78,12 +81,30 @@ async def connecter(locale: str) -> dict:
         }
 
 
+def remplacable(chemin: Path, compte: str) -> bool:
+    """Un seul accès est gardé : demande avant de remplacer celui d'un autre compte Rétro."""
+    try:
+        actuel = coffre.lire(chemin).get("compte", compte)
+    except coffre.CoffreError:
+        return True
+    if actuel == compte:
+        return True
+    print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
+    print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
+    return input("Tapez « oui » pour continuer : ").strip().lower() == "oui"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--locale", default="fr_FR", help="pays du compte My Renault (défaut : fr_FR)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
-    chemin = Reglages.depuis_environnement().coffre
+    reglages = Reglages.depuis_environnement()
+    chemin = reglages.coffre
+    compte, _ = choisir_compte(reglages.base)
+    if not remplacable(chemin, compte):
+        print("L'accès enregistré n'a pas changé.")
+        return 1
     try:
         contenu = asyncio.run(connecter(args.locale))
     except InvalidCredentialsException:
@@ -95,8 +116,9 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\nInterrompu.")
         return 130
-    coffre.ecrire(chemin, contenu)
+    coffre.ecrire(chemin, contenu | {"compte": compte})
     print(f"Accès enregistré dans {chemin} (lisible par vous seul, sans le mot de passe).")
+    print(f"Seul le compte {compte} verra ces voitures.")
     return 0
 
 

@@ -18,11 +18,11 @@ def api(tmp_path, connecte):
 
 
 def clio(base):
-    return base.vehicule(VIN, "Clio", "CL61VP", "GASLN", "2026-12-01T08:00:00+00:00")
+    return base.vehicule(1, VIN, "Clio", "CL61VP", "GASLN", "2026-12-01T08:00:00+00:00")
 
 
 def test_vehicules_sans_vin_et_non_connecte_signale(base, api):
-    base.vehicule("VF1BTEST000004321", "Twingo", None, None, "2026-12-01T08:00:00+00:00")
+    base.vehicule(1, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01T08:00:00+00:00")
     identifiant = clio(base)
     base.enregistrer(identifiant, Etat(kilometrage=100), "2026-12-01T08:00:00+00:00")
     reponse = api.get("/api/vehicules")
@@ -72,7 +72,7 @@ def test_kilometrage_regroupe_par_palier(base, api):
 
 def test_releves_d_une_periode_avec_celui_d_avant(base, api):
     identifiant = clio(base)
-    autre = base.vehicule("VF1BTEST000004321", "Zoé", None, None, "2026-12-01T08:00:00+00:00")
+    autre = base.vehicule(1, "VF1BTEST000004321", "Zoé", None, None, "2026-12-01T08:00:00+00:00")
     for jour in (1, 2, 3, 4):
         base.enregistrer(autre, Etat(900 + jour), f"2026-12-0{jour}T07:00:00+00:00")
         base.enregistrer(identifiant, Etat(100 + jour), f"2026-12-0{jour}T08:00:00+00:00")
@@ -122,21 +122,14 @@ def test_date_de_position_inutilisable_ignoree(base, api, date):
     }
 
 
-def test_connexion_a_renault_manquante_expliquee(api, caplog):
-    reponse = api.get("/api/vehicules")
-    assert reponse.status_code == 503 and "retro.connexion" in reponse.json()["detail"]
-    assert "Base" not in caplog.text  # le site redemande toutes les 10 secondes : rien à répéter dans le terminal
+def test_aucune_voiture_avant_la_connexion_a_renault(api):
+    assert api.get("/api/vehicules").json() == []
 
 
 def test_base_corrompue_signalee(api, tmp_path, caplog):
     (tmp_path / "b.sqlite").write_bytes(b"pas une base" * 500)
-    # 500 et pas 503 : se reconnecter à My Renault n'y changerait rien
     assert api.get("/api/vehicules").status_code == 500
     assert "Base illisible" in caplog.text
-
-
-def test_base_vide(base, api):
-    assert api.get("/api/vehicules").json() == []
 
 
 def test_autre_nom_d_hote_refuse(base, api):

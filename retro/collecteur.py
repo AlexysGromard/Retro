@@ -9,6 +9,7 @@ contiennent ni position ni VIN complet.
 import asyncio
 import logging
 import signal
+import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,16 +80,38 @@ async def patienter(arret: asyncio.Event, delai: float) -> None:
         pass
 
 
-async def attendre_acces(chemin: Path, arret: asyncio.Event) -> dict | None:
-    """Accès enregistrés par retro.connexion, dès qu'ils sont utilisables ; None si l'arrêt est demandé avant."""
+def proprietaire(chemin: Path, acces: dict, base: Base) -> int:
+    """Compte Rétro à qui vont les relevés faits avec cet accès. Jamais deviné : ils ne doivent pas aller à un autre."""
+    comptes = base.utilisateurs()
+    if not comptes:
+        raise coffre.CoffreError("Aucun compte Rétro : créez d'abord le vôtre sur le site.")
+    if "compte" not in acces and len(comptes) == 1:  # accès enregistré avant que Rétro accepte plusieurs comptes
+        acces["compte"] = next(iter(comptes))
+        journal.info("Accès My Renault attribué au seul compte Rétro, %s", acces["compte"])
+        try:
+            coffre.ecrire(chemin, acces)
+        except OSError as exc:  # sans gravité : à refaire au prochain lancement
+            journal.warning("Attribution non enregistrée (%s)", exc)
+    if acces.get("compte") not in comptes:
+        raise coffre.CoffreError(
+            "L'accès My Renault enregistré n'appartient à aucun compte Rétro : refaites la connexion (python -m retro.connexion)."
+        )
+    return comptes[acces["compte"]]
+
+
+async def attendre_acces(chemin: Path, base: Base, arret: asyncio.Event) -> tuple[dict, int] | None:
+    """Accès enregistré par retro.connexion et compte Rétro à qui il appartient ; None si l'arrêt est demandé avant."""
     signale = None
     while not arret.is_set():
         try:
-            return coffre.lire(chemin)
-        except coffre.CoffreError as exc:
-            if str(exc) != signale:
-                signale = str(exc)
-                journal.warning("%s La collecte démarrera ensuite toute seule.", exc)
+            acces = coffre.lire(chemin)
+            return acces, proprietaire(chemin, acces, base)
+        except (coffre.CoffreError, OSError, sqlite3.Error) as exc:
+            # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
+            raison = str(exc) if isinstance(exc, coffre.CoffreError) else f"Accès ou base illisible ({exc})."
+            if raison != signale:
+                signale = raison
+                journal.warning("%s La collecte démarrera ensuite toute seule.", raison)
         await patienter(arret, DELAI_CONNEXION)
     return None
 
@@ -99,9 +122,10 @@ def ouvrir_acces(client: RenaultClient, acces: dict) -> None:
 
 
 class Collecteur:
-    def __init__(self, client: RenaultClient, base: Base) -> None:
+    def __init__(self, client: RenaultClient, base: Base, utilisateur: int) -> None:
         self.client = client
         self.base = base
+        self.utilisateur = utilisateur
         self.vehicules: list = []
         self.liste_le = 0.0
         self.sans_donnees: set[str] = set()
@@ -120,7 +144,12 @@ class Collecteur:
 
     def enregistrer_vehicule(self, vehicule, details) -> int:
         return self.base.vehicule(
-            vehicule.vin, details.get_model_label(), details.get_model_code(), details.get_energy_code(), maintenant()
+            self.utilisateur,
+            vehicule.vin,
+            details.get_model_label(),
+            details.get_model_code(),
+            details.get_energy_code(),
+            maintenant(),
         )
 
     async def relever(self, vehicule) -> None:
@@ -173,25 +202,26 @@ class Collecteur:
 
 
 async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
-    acces = await attendre_acces(reglages.coffre, arret)
-    if acces is None:
-        return
-    # Ses tables sont créées seulement maintenant : tant qu'elles manquent, l'API sait que la connexion manque
     base = Base(reglages.base)
     try:
+        trouve = await attendre_acces(reglages.coffre, base, arret)
+        if trouve is None:
+            return
+        acces, utilisateur = trouve
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
             client = RenaultClient(websession=web, locale=acces["locale"])
             ouvrir_acces(client, acces)
-            collecteur = Collecteur(client, base)
+            collecteur = Collecteur(client, base, utilisateur)
             journal.info("Collecteur démarré, un relevé toutes les %d s", reglages.intervalle)
             acces_refuse = False
             while not arret.is_set():
                 attente = reglages.intervalle
                 if acces_refuse:
                     # renault-api a oublié le jeton refusé : on relit le coffre, mis à jour par retro.connexion
-                    acces = await attendre_acces(reglages.coffre, arret)
-                    if acces is None:
+                    trouve = await attendre_acces(reglages.coffre, base, arret)
+                    if trouve is None:
                         break
+                    acces, collecteur.utilisateur = trouve
                     ouvrir_acces(client, acces)
                     collecteur.vehicules = []  # le nouveau compte peut avoir d'autres véhicules
                     acces_refuse = False

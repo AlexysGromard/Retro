@@ -3,7 +3,7 @@
 La base ne garde que la clé publique de chaque passkey et l'empreinte des codes et des sessions :
 une copie de la base ne permet pas de se connecter.
 
-    uv run python -m retro.comptes   # supprime le compte, si les passkeys et les codes sont perdus
+    uv run python -m retro.comptes   # crée un code de secours, si les passkeys et les codes sont perdus
 """
 
 import hashlib
@@ -21,6 +21,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import webauthn
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from webauthn.helpers import options_to_json_dict
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers.structs import (
@@ -31,53 +33,11 @@ from webauthn.helpers.structs import (
 )
 from webauthn.registration.verify_registration_response import VerifiedRegistration
 
-from retro.base import creer
+from retro.base import Base, creer
 from retro.defis import DUREE_DEFI, Defi, Defis, Essais, Refus, Usage
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.comptes")
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS utilisateurs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,      -- jamais réutilisé après une suppression
-    identifiant TEXT NOT NULL UNIQUE,          -- nom affiché par l'appareil à côté de la passkey
-    identifiant_passkey BLOB NOT NULL UNIQUE,  -- « user handle » WebAuthn, tiré au hasard
-    cree_le TEXT NOT NULL,
-    codes_gardes INTEGER NOT NULL DEFAULT 0    -- l'utilisateur a dit avoir mis ses codes en lieu sûr
-);
-CREATE TABLE IF NOT EXISTS passkeys (
-    id INTEGER PRIMARY KEY,
-    utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs (id) ON DELETE CASCADE,
-    identifiant_cle BLOB NOT NULL UNIQUE,
-    cle_publique BLOB NOT NULL,
-    compteur INTEGER NOT NULL,
-    creee_le TEXT NOT NULL,
-    nom TEXT NOT NULL DEFAULT 'Passkey',
-    utilisee_le TEXT                           -- dernière connexion
-);
-CREATE TABLE IF NOT EXISTS codes_recuperation (
-    empreinte BLOB PRIMARY KEY,
-    utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs (id) ON DELETE CASCADE,
-    utilise_le TEXT
-);
-CREATE TABLE IF NOT EXISTS sessions (
-    empreinte BLOB PRIMARY KEY,
-    utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs (id) ON DELETE CASCADE,
-    ouverte_le INTEGER NOT NULL,               -- en secondes, comme utilisee_le
-    utilisee_le INTEGER NOT NULL,
-    passkey_id INTEGER REFERENCES passkeys (id) ON DELETE CASCADE
-);
-"""
-# Reprend une base créée avant les codes de récupération. Il faut se reconnecter une fois :
-# on ne sait pas quelle passkey a ouvert les anciennes sessions.
-MISE_A_JOUR = """
-ALTER TABLE utilisateurs ADD COLUMN codes_gardes INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE passkeys ADD COLUMN nom TEXT NOT NULL DEFAULT 'Passkey';
-ALTER TABLE passkeys ADD COLUMN utilisee_le TEXT;
-ALTER TABLE sessions ADD COLUMN passkey_id INTEGER REFERENCES passkeys (id) ON DELETE CASCADE;
-DELETE FROM sessions;
-DROP TABLE IF EXISTS defis;
-"""
 
 DUREE_SESSION = 30 * 24 * 3600
 DUREE_INACTIVITE = 7 * 24 * 3600
@@ -93,6 +53,7 @@ CODE_REFUSE = "Ce code est inconnu, ou il a déjà servi. Si vous venez de crée
 ALGORITHMES = [COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256]
 # Sans lettres ni chiffres qui se confondent à la lecture
 ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+ALPHABET_CODES = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # le même que dans site/src/donnees/codes.ts
 # Nom proposé pour une nouvelle passkey, d'après l'« AAGUID » donné par le gestionnaire qui la garde
 # (liste : github.com/passkeydeveloper/passkey-authenticator-aaguids)
 GESTIONNAIRES = {
@@ -133,11 +94,7 @@ class Comptes:
         self.chemin, self.origine = chemin, origine
         self.domaine = urlsplit(origine).hostname or ""
         self.defis, self.essais = Defis(), Essais()
-        creer(chemin, SCHEMA)
-        with self.modifier() as cnx:
-            if "nom" not in {colonne[1] for colonne in cnx.execute("PRAGMA table_info(passkeys)")}:
-                for requete in MISE_A_JOUR.split(";"):
-                    cnx.execute(requete)
+        creer(chemin)
 
     @contextmanager
     def ouvrir(self) -> Iterator[sqlite3.Connection]:
@@ -225,14 +182,7 @@ class Comptes:
 
     # Inscription
 
-    def inscription_ouverte(self) -> bool:
-        """Un seul compte tant que les véhicules n'ont pas de propriétaire : un second verrait ceux du premier (#19)."""
-        with self.ouvrir() as cnx:
-            return not cnx.execute("SELECT 1 FROM utilisateurs").fetchone()
-
     def commencer_inscription(self) -> tuple[str, dict[str, Any]]:
-        if not self.inscription_ouverte():
-            raise Refus("Un compte existe déjà : connectez-vous.")
         identifiant = "retro-" + "".join(secrets.choice(ALPHABET) for _ in range(6))
         return self._demander_passkey("inscription", identifiant=identifiant, identifiant_passkey=secrets.token_bytes(64))
 
@@ -241,12 +191,13 @@ class Comptes:
         defi = self.defis.consommer("inscription", jeton)
         cle = self._verifier_nouvelle(defi, reponse)
         with self.modifier() as cnx:
-            if cnx.execute("SELECT 1 FROM utilisateurs").fetchone():
-                raise Refus("Un compte existe déjà : connectez-vous.")
+            premier = not cnx.execute("SELECT 1 FROM utilisateurs").fetchone()
             utilisateur = cnx.execute(
                 "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, ?)",
                 (defi.identifiant, defi.identifiant_passkey, date()),
             ).lastrowid
+            if premier:  # il reprend les voitures suivies avant que les comptes existent
+                cnx.execute("UPDATE vehicules SET utilisateur_id = ? WHERE utilisateur_id IS NULL", (utilisateur,))
             return self._ouvrir_session(cnx, utilisateur, self._ajouter_passkey(cnx, utilisateur, cle))
 
     # Connexion
@@ -440,27 +391,56 @@ class Comptes:
             cnx.execute("DELETE FROM sessions WHERE utilisateur_id = ?", (defi.utilisateur,))
             return self._ouvrir_session(cnx, defi.utilisateur, passkey)
 
-    # Suppression
+    def creer_code_de_secours(self, utilisateur: int) -> str:
+        """Code de plus, créé ici et non dans le navigateur : pour qui a accès à l'ordinateur et a perdu tout le reste."""
+        code = "".join(secrets.choice(ALPHABET_CODES) for _ in range(25))
+        with self.ouvrir() as cnx:
+            cnx.execute(
+                "INSERT INTO codes_recuperation (empreinte, utilisateur_id) VALUES (?, ?)", (empreinte(prouver(code)), utilisateur)
+            )
+        return "-".join(code[i : i + 5] for i in range(0, 25, 5))
 
-    def tout_supprimer(self) -> None:
-        """Supprime le compte, ses passkeys, ses codes et ses sessions. Les relevés sont gardés."""
-        with self.modifier() as cnx:
-            for table in ("sessions", "codes_recuperation", "passkeys", "utilisateurs"):
-                cnx.execute(f"DELETE FROM {table}")
+
+def prouver(code: str) -> bytes:
+    """Valeur que le navigateur tire d'un code (site/src/donnees/codes.ts)."""
+    return HKDF(SHA256(), length=32, salt=None, info=b"retro recuperation preuve v1").derive(code.encode())
+
+
+def choisir_compte(chemin: Path) -> tuple[str, int]:
+    """Compte concerné par une commande tapée dans le terminal : identifiant et numéro.
+
+    Demandé même s'il n'y en a qu'un : la personne qui tape la commande n'a peut-être pas encore le sien.
+    """
+    comptes = []
+    if chemin.exists():  # ne pas créer de base pour une faute de frappe
+        base = Base(chemin)
+        comptes = base.cnx.execute(
+            "SELECT id, identifiant, substr(cree_le, 1, 10), "
+            "(SELECT group_concat(nom, ', ') FROM passkeys WHERE utilisateur_id = utilisateurs.id), "
+            "(SELECT group_concat(modele, ', ') FROM vehicules WHERE utilisateur_id = utilisateurs.id) "
+            "FROM utilisateurs ORDER BY id"
+        ).fetchall()
+        base.fermer()
+    if not comptes:
+        raise SystemExit(f"Aucun compte Rétro dans {chemin} : créez d'abord le vôtre sur le site.")
+    print("Comptes Rétro :")
+    for i, (_, identifiant, cree_le, passkeys, voitures) in enumerate(comptes, 1):
+        ligne = f"{i}. {identifiant}, créé le {cree_le}, passkeys : {passkeys or 'aucune'}, voitures : {voitures or 'aucune'}"
+        # Le nom d'une passkey est libre : il ne doit ni commander le terminal ni imiter une autre ligne
+        print("  " + "".join(c for c in ligne if c.isprintable()))
+    choix = input("Votre compte (numéro) : ").strip()
+    if not (choix.isdecimal() and 1 <= int(choix) <= len(comptes)):
+        raise SystemExit("Aucun compte choisi. Si le vôtre n'est pas dans la liste, créez-le d'abord sur le site.")
+    utilisateur, identifiant, *_ = comptes[int(choix) - 1]
+    return identifiant, utilisateur
 
 
 def main() -> int:
     reglages = Reglages.depuis_environnement()
-    if not reglages.base.exists():
-        print(f"Aucune base dans {reglages.base} : il n'y a pas de compte à supprimer.")
-        return 1
-    print("Le compte Rétro, ses passkeys et ses codes vont être supprimés. Les relevés de la voiture sont gardés.")
-    if input("Tapez « oui » pour confirmer : ").strip().lower() != "oui":
-        print("Rien n'a été supprimé.")
-        return 1
-    Comptes(reglages.base, reglages.origine).tout_supprimer()
-    print("Compte supprimé. Ouvrez Rétro pour en créer un autre tout de suite : il appartient au premier qui s'inscrit.")
-    print("Supprimez aussi l'ancienne passkey « Rétro » de votre appareil, qui continuerait à la proposer.")
+    identifiant, utilisateur = choisir_compte(reglages.base)
+    code = Comptes(reglages.base, reglages.origine).creer_code_de_secours(utilisateur)
+    print(f"Code de récupération du compte {identifiant}, à usage unique :\n\n    {code}\n")
+    print("Sur le site, choisissez « J'ai perdu ma passkey » et tapez ce code pour créer une nouvelle passkey.")
     return 0
 
 

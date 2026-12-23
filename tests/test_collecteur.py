@@ -78,23 +78,34 @@ COCKPIT = SimpleNamespace(totalMileage=5689, fuelAutonomy=176, fuelQuantity=9)
 POSITION = SimpleNamespace(gpsLatitude=47.2, gpsLongitude=-1.5, lastUpdateTime="2026-12-09T08:00:00Z")
 
 
+def ouvrir(tmp_path, *identifiants):
+    """Base avec un compte Rétro, numéro 1, ou avec ceux qui sont indiqués."""
+    base = Base(tmp_path / "b.sqlite")
+    with base.cnx:
+        base.cnx.executemany(
+            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, 't0')",
+            [(i, i.encode()) for i in identifiants or ["retro-abc234"]],
+        )
+    return base
+
+
 def releves(base):
     return base.cnx.execute("SELECT kilometrage, latitude, autonomie FROM releves").fetchall()
 
 
 def test_releve_enregistre_puis_deduplique(tmp_path):
-    base = Base(tmp_path / "b.sqlite")
-    collecteur = Collecteur(FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base)
+    base = ouvrir(tmp_path)
+    collecteur = Collecteur(FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base, 1)
     asyncio.run(collecteur.cycle(0))
     asyncio.run(collecteur.cycle(600))
     assert releves(base) == [(5689, 47.2, 176)]
 
 
 def test_vehicule_sans_donnees_ignore_sans_bloquer_les_autres(tmp_path, caplog):
-    base = Base(tmp_path / "b.sqlite")
+    base = ouvrir(tmp_path)
     twingo = FauxVehicule("VF1BTEST000004321")
     client = FauxClient([twingo, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
-    collecteur = Collecteur(client, base)
+    collecteur = Collecteur(client, base, 1)
     asyncio.run(collecteur.cycle(0))
     asyncio.run(collecteur.cycle(600))
     assert releves(base) == [(5689, 47.2, 176)]
@@ -109,21 +120,21 @@ def test_vehicule_sans_donnees_ignore_sans_bloquer_les_autres(tmp_path, caplog):
 
 
 def test_donnees_partielles_enregistrees(tmp_path):
-    base = Base(tmp_path / "b.sqlite")
-    asyncio.run(Collecteur(FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, None)]), base).cycle(0))
+    base = ouvrir(tmp_path)
+    asyncio.run(Collecteur(FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, None)]), base, 1).cycle(0))
     assert releves(base) == [(5689, None, 176)]
 
 
 def test_acces_refuse_signale(tmp_path):
     client = FauxClient([], erreur=GigyaResponseException(403005, "Unauthorized user"))
     with pytest.raises(AccesExpire):
-        asyncio.run(Collecteur(client, Base(tmp_path / "b.sqlite")).cycle(0))
+        asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).cycle(0))
 
 
 def test_autre_erreur_renault_remontee(tmp_path):
     client = FauxClient([], erreur=RenaultException("panne"))
     with pytest.raises(RenaultException):
-        asyncio.run(Collecteur(client, Base(tmp_path / "b.sqlite")).cycle(0))
+        asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).cycle(0))
 
 
 @pytest.mark.parametrize(
@@ -141,10 +152,10 @@ def test_autre_erreur_renault_remontee(tmp_path):
     ids=lambda exc: type(exc).__name__,
 )
 def test_panne_passagere_reprise_au_cycle_suivant_sans_bloquer_les_autres(tmp_path, panne):
-    base = Base(tmp_path / "b.sqlite")
+    base = ouvrir(tmp_path)
     clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
     autre = FauxVehicule("VF1CTEST000005678", COCKPIT, POSITION)
-    collecteur = Collecteur(FauxClient([clio, autre]), base)
+    collecteur = Collecteur(FauxClient([clio, autre]), base, 1)
     clio.panne = panne
     asyncio.run(collecteur.cycle(0))
     assert len(releves(base)) == 1  # l'autre véhicule est relevé
@@ -156,7 +167,7 @@ def test_panne_passagere_reprise_au_cycle_suivant_sans_bloquer_les_autres(tmp_pa
 def test_vehicule_sans_services_connectes_ignore(tmp_path):
     twingo = FauxVehicule("VF1BTEST000004321")
     twingo.panne = KamereonResponseException("err.func.lkcd-authorization.failure", "refusé")
-    collecteur = Collecteur(FauxClient([twingo]), Base(tmp_path / "b.sqlite"))
+    collecteur = Collecteur(FauxClient([twingo]), ouvrir(tmp_path), 1)
     asyncio.run(collecteur.cycle(0))
     asyncio.run(collecteur.cycle(600))
     assert twingo.appels == 1
@@ -164,7 +175,7 @@ def test_vehicule_sans_services_connectes_ignore(tmp_path):
 
 def test_acces_expire_pendant_un_releve_signale(tmp_path):
     clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
-    collecteur = Collecteur(FauxClient([clio]), Base(tmp_path / "b.sqlite"))
+    collecteur = Collecteur(FauxClient([clio]), ouvrir(tmp_path), 1)
     asyncio.run(collecteur.cycle(0))
     clio.panne = NotAuthenticatedException("Authentication expired.")
     with pytest.raises(AccesExpire):
@@ -175,6 +186,7 @@ def test_acces_expire_pendant_un_releve_signale(tmp_path):
 
 
 def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypatch):
+    ouvrir(tmp_path).fermer()
     chemin = tmp_path / "secrets" / "renault.json"
     coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
@@ -198,18 +210,20 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
     assert jetons == ["ancien", "nouveau"]
 
 
-def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
+def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
+    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
     chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-    listes = []
+    cycles = []
 
     async def scenario():
         arret = asyncio.Event()
 
         async def cycle(self, horloge):
-            listes.append(list(self.vehicules))
-            if len(listes) == 1:
+            cycles.append((self.utilisateur, list(self.vehicules)))
+            if len(cycles) == 1:
+                coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"})
                 self.vehicules = ["véhicule de l'ancien compte"]
                 raise AccesExpire
             arret.set()
@@ -219,10 +233,11 @@ def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
         await asyncio.wait_for(tourner(reglages, arret), timeout=5)
 
     asyncio.run(scenario())
-    assert listes == [[], []]
+    assert cycles == [(1, []), (2, [])]  # ni la voiture ni le propriétaire d'avant
 
 
 def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
+    ouvrir(tmp_path).fermer()
     chemin = tmp_path / "secrets" / "renault.json"
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     jetons = []
@@ -238,8 +253,7 @@ def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch
         reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
         collecte = asyncio.create_task(tourner(reglages, arret))
         await asyncio.sleep(0.2)
-        # La base n'existe pas encore : l'API en déduit que la connexion manque
-        assert not collecte.done() and not reglages.base.exists()
+        assert not collecte.done()
         coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
         await asyncio.wait_for(collecte, timeout=5)
 
@@ -248,7 +262,86 @@ def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch
     assert caplog.text.count("retro.connexion") == 1  # signalé une fois, pas à chaque essai
 
 
+def collecter_un_cycle(tmp_path, monkeypatch, acces, pendant_l_attente=None):
+    """Lance la collecte ; renvoie le compte à qui iraient les relevés, ou None si elle attend toujours."""
+    chemin = tmp_path / "secrets" / "renault.json"
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"} | acces)
+    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
+    proprietaires = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            proprietaires.append(self.utilisateur)
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600), arret))
+        await asyncio.sleep(0.1)
+        if pendant_l_attente:
+            assert not collecte.done()
+            pendant_l_attente()
+            await asyncio.sleep(0.1)
+        arret.set()
+        await asyncio.wait_for(collecte, timeout=5)
+
+    asyncio.run(scenario())
+    return proprietaires[0] if proprietaires else None
+
+
+def test_releves_donnes_au_compte_de_l_acces(tmp_path, monkeypatch):
+    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
+    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-deux"}) == 2
+
+
+def test_acces_d_un_compte_disparu_jamais_donne_a_un_autre(tmp_path, monkeypatch, caplog):
+    # Base recréée ou compte supprimé : le compte suivant ne doit pas recevoir la voiture de l'ancien
+    ouvrir(tmp_path, "retro-nouveau").fermer()
+    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-ancien"}) is None
+    assert "retro.connexion" in caplog.text
+
+
+def test_acces_enregistre_avant_les_comptes_garde_son_proprietaire(tmp_path, monkeypatch, caplog):
+    # Sans compte Rétro, rien n'est collecté : les relevés n'appartiendraient à personne
+    creer = lambda: ouvrir(tmp_path, "retro-un").fermer()  # noqa: E731
+    assert collecter_un_cycle(tmp_path, monkeypatch, {}, pendant_l_attente=creer) == 1
+    assert "créez" in caplog.text
+    chemin = tmp_path / "secrets" / "renault.json"
+    assert coffre.lire(chemin) == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
+
+
+def test_proprietaire_impossible_a_noter_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
+    # Disque plein : le site s'arrête avec la collecte, et l'historique ne serait plus consultable (ENF-11)
+    ouvrir(tmp_path, "retro-un").fermer()
+    ecrire = coffre.ecrire
+
+    def plein(chemin, contenu):
+        if "compte" in contenu:
+            raise OSError("disque plein")
+        ecrire(chemin, contenu)
+
+    monkeypatch.setattr(coffre, "ecrire", plein)
+    assert collecter_un_cycle(tmp_path, monkeypatch, {}) == 1
+    assert "disque plein" in caplog.text
+
+
+def test_base_illisible_pendant_l_attente_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
+    ouvrir(tmp_path, "retro-un").fermer()
+    lire, pannes = Base.utilisateurs, [sqlite3.OperationalError("disk I/O error")]
+    monkeypatch.setattr(Base, "utilisateurs", lambda self: lire(self) if not pannes else (_ for _ in ()).throw(pannes.pop()))
+    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-un"}) == 1
+    assert "disk I/O error" in caplog.text
+
+
+def test_acces_sans_proprietaire_avec_plusieurs_comptes_refuse(tmp_path, monkeypatch, caplog):
+    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
+    assert collecter_un_cycle(tmp_path, monkeypatch, {}) is None
+    assert "retro.connexion" in caplog.text
+
+
 def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_path, monkeypatch):
+    ouvrir(tmp_path).fermer()
     chemin = tmp_path / "secrets" / "renault.json"
     coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
@@ -277,6 +370,7 @@ def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_pa
 )
 def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog, panne):
     # Le site s'arrête avec la collecte : une panne de Renault ne doit pas fermer l'historique (ENF-11)
+    ouvrir(tmp_path).fermer()
     chemin = tmp_path / "secrets" / "renault.json"
     coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
     cycles = []
@@ -308,4 +402,4 @@ def test_acces_expire_pendant_la_liste_signale(tmp_path):
             return [CompteExpire()]
 
     with pytest.raises(AccesExpire):
-        asyncio.run(Collecteur(ClientExpire(), Base(tmp_path / "b.sqlite")).cycle(0))
+        asyncio.run(Collecteur(ClientExpire(), ouvrir(tmp_path), 1).cycle(0))
