@@ -53,8 +53,10 @@ export interface Trajet {
   distanceKm: number
   /** Revenue à son point de départ : on ne sait pas où la voiture est allée */
   allerRetour: boolean
-  /** Heures déduites de la distance ou relevés manquants : l'écart avec la réalité peut être important */
-  heuresIncertaines: boolean
+  /** Heure de départ déduite de la distance : à afficher sous la forme « vers 8 h » */
+  departApproximatif: boolean
+  /** Des données ont manqué : le trajet peut en regrouper plusieurs, à signaler clairement */
+  coupure: boolean
   /** La voiture n'a pas encore été vue à l'arrêt : le trajet peut encore s'allonger */
   provisoire: boolean
 }

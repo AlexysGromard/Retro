@@ -4,8 +4,8 @@ import type { Coordonnees, Releve, Trajet } from './types'
 
 /** En dessous, un changement de position vient de l'imprécision du GPS */
 const DEPLACEMENT_M = 100
-/** Immobile au moins ce temps : le trajet est terminé. Sinon, le relevé a pu être pris en route. */
-const ARRET_MS = 5 * 60_000
+/** Immobile au moins ce temps : le trajet est terminé. Sinon, c'est une courte pause ou un relevé pris en route. */
+const ARRET_MS = 10 * 60_000
 /** Trois relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
 const COUPURE_MS = 30 * 60_000
 /** Vitesse moyenne supposée quand il faut déduire la durée de la distance */
@@ -200,7 +200,8 @@ function creerTrajet(depart: Arret, m: Mouvement, provisoire: boolean): Trajet {
     arrivee: m.position,
     distanceKm: Math.round(km * 10) / 10,
     allerRetour: metres(depart.position, m.position) <= DEPLACEMENT_M,
-    heuresIncertaines: tropRapide || m.coupure,
+    departApproximatif: tropRapide || m.coupure,
+    coupure: m.coupure,
     provisoire,
   }
 }

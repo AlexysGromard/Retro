@@ -92,7 +92,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. Si la voiture est revenue à son point de départ, le trajet est un aller-retour. | M |
+| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. Si la voiture est revenue à son point de départ, le trajet est un aller-retour. Un arrêt d'au moins 10 minutes sépare deux trajets. | M |
 | EF-11 | Un trajet comporte : point de départ, point d'arrivée, heure de départ et d'arrivée estimées, distance (écart de kilométrage). | M |
 | EF-12 | La carte affiche les trajets sous forme de lignes entre départ et arrivée. | M |
 | EF-13 | La carte affiche un itinéraire routier probable calculé avec un moteur de routage (OSRM). | C |
