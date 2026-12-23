@@ -1,0 +1,190 @@
+import type { Coordonnees, Releve, Trajet } from './types'
+
+// Seuils à confirmer avec de vrais trajets (hypothèses H-1 et H-2 du cahier des charges).
+
+/** En dessous, un changement de position vient de l'imprécision du GPS */
+const DEPLACEMENT_M = 100
+/** Immobile au moins ce temps : le trajet est terminé. Sinon, le relevé a pu être pris en route. */
+const ARRET_MS = 5 * 60_000
+/** Trois relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
+const COUPURE_MS = 30 * 60_000
+/** Vitesse moyenne supposée quand il faut déduire la durée de la distance */
+const VITESSE_KMH = 50
+/** Une moyenne supérieure montre que l'heure de départ est fausse */
+const VITESSE_MAX_KMH = 130
+
+/** Dernier endroit où la voiture était garée. */
+interface Arret {
+  kilometrage: number
+  position: Coordonnees
+  /** Date GPS de la dernière position lue */
+  positionLe: number | null
+  arriveeLe: number
+  vuLe: number
+}
+
+/** Ce qui a changé depuis le dernier arrêt. Le compteur et la position peuvent arriver l'un après l'autre. */
+interface Mouvement {
+  kilometrage: number
+  position: Coordonnees
+  positionLe: number | null
+  /** Premier et dernier relevés qui ont montré un changement */
+  debutLe: number
+  changeLe: number
+  /** Dernier relevé où le compteur a augmenté, puis où la position a changé ; null si ce n'est pas arrivé */
+  compteurLe: number | null
+  lieuLe: number | null
+  /** Date GPS d'arrivée à la position actuelle, si elle est utilisable */
+  arriveeGps: number | null
+  /** Un seul des deux a changé, et l'autre a bien été relu depuis : ce n'est pas un simple retard */
+  confirme: boolean
+  coupure: boolean
+  vuLe: number
+}
+
+/**
+ * Trajets reconstitués à partir de relevés triés par date (EF-10, EF-11).
+ * Le résultat ne dépend que des relevés : les mêmes donnent toujours les mêmes trajets.
+ */
+export function detecterTrajets(releves: Releve[]): Trajet[] {
+  const trajets: Trajet[] = []
+  let arret: Arret | undefined
+  let mouvement: Mouvement | undefined
+  // Tant que l'un des deux est inconnu, il n'y a pas de point de départ
+  let compteurInitial: number | null = null
+  let lieuInitial: Pick<Arret, 'position' | 'positionLe'> | undefined
+  let dernierReleve = 0
+
+  /** Nouvel arrêt à la fin d'un mouvement : trajet, simple manœuvre ou aller-retour. */
+  function terminer(depart: Arret, m: Mouvement): Arret {
+    if (complet(m)) trajets.push(creerTrajet(depart, m, false))
+    return { kilometrage: m.kilometrage, position: m.position, positionLe: m.positionLe, arriveeLe: arriveeDe(m), vuLe: m.vuLe }
+  }
+
+  for (const r of releves) {
+    const debut = r.depuis.getTime(), fin = r.jusqua.getTime()
+    const ecart = debut - dernierReleve
+    dernierReleve = fin
+    // Un compteur à zéro est une valeur manquante
+    const compteur = r.kilometrage || null
+    const lieu = r.position?.coordonnees
+    const lieuDate = r.position?.transmiseLe?.getTime() ?? null
+
+    // Le compteur ne recule jamais : l'une des deux valeurs est fausse, on repart de la nouvelle
+    if (arret && compteur !== null && compteur < (mouvement ?? arret).kilometrage) {
+      if (mouvement && complet(mouvement)) trajets.push(creerTrajet(arret, mouvement, false))
+      compteurInitial = null
+      lieuInitial = mouvement ?? arret
+      arret = mouvement = undefined
+    }
+
+    if (!arret) {
+      compteurInitial = compteur ?? compteurInitial
+      if (lieu) lieuInitial = { position: lieu, positionLe: lieuDate }
+      if (compteurInitial !== null && lieuInitial) {
+        const { position, positionLe } = lieuInitial
+        arret = { kilometrage: compteurInitial, position, positionLe, arriveeLe: Math.min(positionLe ?? debut, debut), vuLe: fin }
+      }
+      continue
+    }
+
+    const avant: Arret | Mouvement = mouvement ?? arret
+    const roule = compteur !== null && compteur > avant.kilometrage
+    const deplace = lieu !== undefined && metres(lieu, avant.position) > DEPLACEMENT_M
+    const dateChangee = lieuDate !== null && lieuDate !== avant.positionLe
+
+    if (roule || deplace) {
+      if (mouvement) {
+        // Trop de temps entre les deux changements : la voiture s'est forcément arrêtée
+        const arrivee = dateChangee ? Math.min(lieuDate, debut) : debut
+        const route = dureeMs(roule ? compteur - avant.kilometrage : 0, VITESSE_KMH)
+        const pause = arrivee - route - (complet(mouvement) ? arriveeDe(mouvement) : mouvement.changeLe)
+        if (pause >= COUPURE_MS && (complet(mouvement) || mouvement.confirme)) {
+          arret = terminer(arret, mouvement)
+          mouvement = undefined
+        }
+      }
+      const m: Mouvement = mouvement ?? {
+        kilometrage: arret.kilometrage, position: arret.position, positionLe: arret.positionLe,
+        debutLe: debut, changeLe: debut, compteurLe: null, lieuLe: null, arriveeGps: null,
+        confirme: false, coupure: false, vuLe: fin,
+      }
+      mouvement = m
+      const dejaComplet = complet(m)
+      if (roule) {
+        m.kilometrage = compteur
+        m.compteurLe = debut
+      }
+      if (deplace) {
+        m.position = lieu
+        m.lieuLe = debut
+      }
+      // Date absente, ou antérieure au départ : inutilisable
+      const gps = lieuDate !== null && lieuDate > arret.arriveeLe ? Math.min(lieuDate, debut) : null
+      if (deplace || (gps !== null && dateChangee)) m.arriveeGps = gps
+      m.changeLe = debut
+      m.confirme = false
+      if (ecart > COUPURE_MS || (!dejaComplet && complet(m) && debut - m.debutLe > COUPURE_MS)) m.coupure = true
+    }
+
+    if (!mouvement) {
+      arret.vuLe = fin
+      if (lieu) arret.positionLe = lieuDate
+      continue
+    }
+
+    mouvement.vuLe = fin
+    if (lieu) mouvement.positionLe = lieuDate
+    let termine = complet(mouvement) && fin - arriveeDe(mouvement) >= ARRET_MS
+    if (!complet(mouvement)) {
+      // Une position gardée en mémoire par Renault, avec son ancienne date, ne prouve pas que la voiture est revenue
+      if (mouvement.compteurLe === null ? compteur !== null : lieu && (lieuDate === null || lieuDate !== arret.positionLe)) {
+        mouvement.confirme = true
+      }
+      termine = mouvement.confirme && fin - mouvement.changeLe >= COUPURE_MS
+    }
+    if (termine) {
+      arret = terminer(arret, mouvement)
+      mouvement = undefined
+    }
+  }
+
+  if (arret && mouvement && complet(mouvement)) trajets.push(creerTrajet(arret, mouvement, true))
+  return trajets
+}
+
+const complet = (m: Mouvement) => m.compteurLe !== null && m.lieuLe !== null
+
+const dureeMs = (km: number, kmh: number) => (km / kmh) * 3_600_000
+
+/** Date GPS de l'arrivée ou, à défaut, premier relevé qui l'a montrée. */
+const arriveeDe = (m: Mouvement) => m.arriveeGps ?? Math.min(m.compteurLe ?? Infinity, m.lieuLe ?? Infinity)
+
+function creerTrajet(depart: Arret, m: Mouvement, provisoire: boolean): Trajet {
+  const km = m.kilometrage - depart.kilometrage
+  const fin = arriveeDe(m)
+  const debutProbable = fin - dureeMs(km, VITESSE_KMH)
+  // La voiture était déjà partie quand Renault donnait encore son ancienne position
+  const tropRapide = depart.vuLe > fin - dureeMs(km, VITESSE_MAX_KMH)
+  let debut = depart.vuLe
+  if (tropRapide) debut = Math.max(debutProbable, depart.arriveeLe)
+  else if (m.coupure) debut = Math.min(Math.max(debutProbable, depart.vuLe), m.debutLe)
+  return {
+    id: new Date(debut).toISOString(),
+    debut: new Date(debut),
+    fin: new Date(fin),
+    depart: depart.position,
+    arrivee: m.position,
+    distanceKm: Math.round(km * 10) / 10,
+    heuresIncertaines: tropRapide || m.coupure,
+    provisoire,
+  }
+}
+
+/** Distance à vol d'oiseau (formule de haversine). */
+function metres([lon1, lat1]: Coordonnees, [lon2, lat2]: Coordonnees): number {
+  const rad = Math.PI / 180
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(a))
+}

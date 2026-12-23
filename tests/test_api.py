@@ -73,7 +73,42 @@ def test_kilometrage_regroupe_par_palier(base, api):
     ]
 
 
-@pytest.mark.parametrize("donnee", ["etat", "kilometrage"])
+def test_releves_d_une_periode_avec_celui_d_avant(base, api):
+    identifiant = clio(base)
+    autre = base.vehicule("VF1BTEST000004321", "Zoé", None, None, "2026-12-01T08:00:00+00:00")
+    for jour in (1, 2, 3, 4):
+        base.enregistrer(autre, Etat(900 + jour), f"2026-12-0{jour}T07:00:00+00:00")
+        base.enregistrer(identifiant, Etat(100 + jour), f"2026-12-0{jour}T08:00:00+00:00")
+    base.enregistrer(identifiant, Etat(latitude=47.2, longitude=-1.5, position_le="2026-12-05T07:55:00Z"), "2026-12-05T08:00:00+00:00")
+    base.enregistrer(identifiant, Etat(latitude=47.2, longitude=-1.5, position_le="2026-12-05T07:55:00Z"), "2026-12-05T09:00:00+00:00")
+
+    def lire(**periode):
+        reponse = api.get(f"/api/vehicules/{identifiant}/releves", params=periode)
+        assert reponse.status_code == 200 and VIN not in reponse.text
+        return reponse.json()
+
+    # Le relevé du 2 est antérieur à la période : il donne le point de départ du premier trajet
+    assert [r["kilometrage"] for r in lire(depuis="2026-12-03T00:00:00Z")] == [102, 103, 104, None]
+    # Bornes incluses, quel que soit leur fuseau horaire
+    assert [r["kilometrage"] for r in lire(depuis="2026-12-03T09:00:00+01:00", jusqua="2026-12-04T09:00:00+01:00")] == [103, 104]
+    assert len(lire(depuis="2020-01-01T00:00:00Z")) == 5
+    assert lire(depuis="2027-01-01T00:00:00Z") == [
+        {
+            "depuis": "2026-12-05T08:00:00Z",
+            "jusqua": "2026-12-05T09:00:00Z",
+            "kilometrage": None,
+            "position": {"latitude": 47.2, "longitude": -1.5, "transmiseLe": "2026-12-05T07:55:00Z"},
+        }
+    ]
+
+
+@pytest.mark.parametrize("depuis", ["", "hier", "2026-12-01T00:00:00", "0001-01-01T00:00:00+05:00", "' OR 1=1 --"])
+def test_releves_refuse_une_date_inutilisable(base, api, depuis):
+    identifiant = clio(base)
+    assert api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": depuis}).status_code == 422
+
+
+@pytest.mark.parametrize("donnee", ["etat", "kilometrage", "releves?depuis=2026-12-01T00:00:00Z"])
 def test_vehicule_inconnu(base, api, donnee):
     assert api.get(f"/api/vehicules/99/{donnee}").status_code == 404
     assert api.get(f"/api/vehicules/{2**63}/{donnee}").status_code == 422  # trop grand pour SQLite

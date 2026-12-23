@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -19,7 +19,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as DansAdresse
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -69,6 +69,15 @@ class PalierKilometrage(Modele):
     jusqua: datetime
 
 
+class Releve(Modele):
+    """Ce que le véhicule a transmis pendant une période ; None pour ce qui n'a pas pu être lu."""
+
+    depuis: datetime
+    jusqua: datetime
+    kilometrage: float | None
+    position: Position | None
+
+
 def lire_base(requete: Request) -> Iterator[sqlite3.Connection]:
     chemin: Path = requete.app.state.base
     uri = f"{chemin.resolve().as_uri()}?mode=ro"
@@ -97,6 +106,22 @@ def lire_date(texte: str | None) -> datetime | None:
     except ValueError:
         return None
     return date if date.tzinfo else None
+
+
+def lire_position(ligne: sqlite3.Row) -> Position | None:
+    if ligne["latitude"] is None or ligne["longitude"] is None:
+        return None
+    return Position(
+        latitude=ligne["latitude"], longitude=ligne["longitude"], transmise_le=lire_date(ligne["position_le"])
+    )
+
+
+def en_utc(date: datetime) -> str:
+    """Même écriture que le collecteur, pour comparer les dates dans la base."""
+    try:
+        return date.astimezone(UTC).isoformat(timespec="seconds")
+    except OverflowError:
+        raise HTTPException(422, "Date hors limites") from None
 
 
 def creer_api(base: Path) -> FastAPI:
@@ -148,12 +173,7 @@ def creer_api(base: Path) -> FastAPI:
             kilometrage=compteur["kilometrage"],
             autonomie_km=compteur["autonomie"],
             carburant_l=compteur["carburant"],
-            position=position
-            and Position(
-                latitude=position["latitude"],
-                longitude=position["longitude"],
-                transmise_le=lire_date(position["position_le"]),
-            ),
+            position=position and lire_position(position),
         )
 
     @api.get("/api/vehicules/{vehicule_id}/kilometrage")
@@ -164,6 +184,33 @@ def creer_api(base: Path) -> FastAPI:
             (vehicule_id,),
         )
         return [PalierKilometrage(**ligne) for ligne in lignes]
+
+    @api.get("/api/vehicules/{vehicule_id}/releves")
+    def releves(
+        vehicule_id: VehiculeConnu, cnx: Lecture, depuis: AwareDatetime, jusqua: AwareDatetime | None = None
+    ) -> list[Releve]:
+        """Relevés d'une période, du plus ancien au plus récent.
+
+        Le dernier relevé d'avant la période est inclus : il indique d'où part le premier trajet.
+        """
+        debut = en_utc(depuis)
+        fin = en_utc(jusqua) if jusqua else "9999"
+        lignes = cnx.execute(
+            "SELECT horodatage, verifie_le, kilometrage, latitude, longitude, position_le FROM releves "
+            "WHERE vehicule_id = :vehicule AND horodatage <= :fin AND horodatage >= COALESCE("
+            "(SELECT MAX(horodatage) FROM releves WHERE vehicule_id = :vehicule AND horodatage <= :debut), :debut) "
+            "ORDER BY horodatage, id",
+            {"vehicule": vehicule_id, "debut": debut, "fin": fin},
+        )
+        return [
+            Releve(
+                depuis=ligne["horodatage"],
+                jusqua=ligne["verifie_le"],
+                kilometrage=ligne["kilometrage"],
+                position=lire_position(ligne),
+            )
+            for ligne in lignes
+        ]
 
     return api
 

@@ -1,6 +1,6 @@
 // Lecture de l'API de Rétro (retro/api.py), toujours à la même adresse que le site.
 import { parJour } from './kilometrage'
-import type { EtatVehicule, PointKilometrage, Vehicule } from './types'
+import type { EtatVehicule, PointKilometrage, Releve, Vehicule } from './types'
 
 /** « base » : l'API répond, mais le collecteur n'a encore rien enregistré. « api » : elle ne répond pas correctement. */
 export type CauseErreur = 'api' | 'base'
@@ -28,15 +28,24 @@ async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
 
 interface VehiculeApi { id: number; modele: string | null; connecte: boolean }
 
+interface PositionApi { latitude: number; longitude: number; transmiseLe: string | null }
+
 interface EtatApi {
   releveLe: string
   kilometrage: number | null
   autonomieKm: number | null
   carburantL: number | null
-  position: { latitude: number; longitude: number; transmiseLe: string | null } | null
+  position: PositionApi | null
 }
 
 interface PalierApi { kilometrage: number; depuis: string; jusqua: string }
+
+interface ReleveApi { depuis: string; jusqua: string; kilometrage: number | null; position: PositionApi | null }
+
+const lirePosition = (p: PositionApi | null): Releve['position'] => p && {
+  coordonnees: [p.longitude, p.latitude],
+  transmiseLe: p.transmiseLe ? new Date(p.transmiseLe) : null,
+}
 
 export async function chargerVehicules(_cle: string, signal: AbortSignal): Promise<Vehicule[]> {
   const vehicules = await lire<VehiculeApi[]>('/vehicules', signal)
@@ -58,11 +67,16 @@ export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Pro
     etat: etat && {
       ...etat,
       releveLe: new Date(etat.releveLe),
-      position: etat.position && {
-        coordonnees: [etat.position.longitude, etat.position.latitude],
-        transmiseLe: etat.position.transmiseLe ? new Date(etat.position.transmiseLe) : null,
-      },
+      position: lirePosition(etat.position),
     },
     historique: parJour(paliers.map((p) => ({ ...p, depuis: new Date(p.depuis), jusqua: new Date(p.jusqua) }))),
   }
+}
+
+/** Relevés depuis une date, du plus ancien au plus récent, pour y détecter les trajets (trajets.ts). */
+export async function chargerReleves(vehiculeId: number, depuis: Date, signal: AbortSignal): Promise<Releve[]> {
+  const releves = await lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}`, signal)
+  return releves.map((r) => ({
+    depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), kilometrage: r.kilometrage, position: lirePosition(r.position),
+  }))
 }

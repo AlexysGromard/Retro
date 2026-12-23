@@ -262,8 +262,9 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
-- `trajets` : `id`, `vehicule_id`, `debut`, `fin`, `depart_lat`, `depart_lon`, `arrivee_lat`, `arrivee_lon`, `distance_km`, `releve_debut_id`, `releve_fin_id`.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+
+Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des relevés. Les positions seront en effet chiffrées avec une clé que seul l'utilisateur détient, et le serveur ne pourra plus les relire.
 
 ## 9. Risques
 
