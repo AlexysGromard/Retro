@@ -4,6 +4,8 @@ import type { Coordonnees, Releve, Trajet } from './types'
 
 /** En dessous, un changement de position vient de l'imprécision du GPS */
 const DEPLACEMENT_M = 100
+/** Au-delà, le compteur a forcément augmenté : s'il n'a pas changé, c'est qu'il est en retard */
+const MANOEUVRE_M = 1000
 /** Immobile au moins ce temps : le trajet est terminé. Sinon, c'est une courte pause ou un relevé pris en route. */
 const ARRET_MS = 10 * 60_000
 /** Trois relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
@@ -65,6 +67,8 @@ export function reconstituer(releves: Releve[]): Parcours {
   let compteurInitial: number | null = null
   let lieuInitial: Pick<Arret, 'position' | 'positionLe'> | undefined
   let dernierReleve = 0
+  /** Premier relevé où le compteur est passé sous la valeur connue */
+  let reculLe: number | null = null
 
   /** Nouvel arrêt à la fin d'un mouvement : trajet, ou manœuvre trop courte pour le compteur. */
   function terminer(depart: Arret, m: Mouvement): Arret {
@@ -79,16 +83,27 @@ export function reconstituer(releves: Releve[]): Parcours {
     const debut = r.depuis.getTime(), fin = r.jusqua.getTime()
     const ecart = debut - dernierReleve
     dernierReleve = fin
-    // Un compteur à zéro est une valeur manquante
-    const compteur = r.kilometrage || null
-    const lieu = r.position?.coordonnees
-    const lieuDate = r.position?.transmiseLe?.getTime() ?? null
+    const connu = mouvement ?? arret
 
-    // Le compteur ne recule jamais : l'une des deux valeurs est fausse, on repart de la nouvelle
-    if (arret && compteur !== null && compteur < (mouvement ?? arret).kilometrage) {
-      if (mouvement && complet(mouvement)) trajets.push(creerTrajet(arret, mouvement, false))
-      compteurInitial = null
-      lieuInitial = mouvement ?? arret
+    // Une date dans le futur est inutilisable. Plus ancienne que la dernière connue, c'est une ancienne réponse de Renault.
+    const gpsLu = r.position?.transmiseLe?.getTime() ?? null
+    const dateLue = gpsLu !== null && gpsLu <= fin + COUPURE_MS ? gpsLu : null
+    const perimee = dateLue !== null && dateLue < (connu?.positionLe ?? -Infinity)
+    const lieu = perimee ? undefined : r.position?.coordonnees
+    const lieuDate = perimee ? null : dateLue
+
+    // Un compteur à zéro est une valeur manquante. Il ne recule pas non plus : on ignore une valeur plus basse,
+    // sauf si elle dure, car c'est alors l'ancienne qui était fausse.
+    const compteurLu = r.kilometrage || null
+    const recule = compteurLu !== null && connu !== undefined && compteurLu < connu.kilometrage
+    if (recule) reculLe ??= debut
+    else if (compteurLu !== null) reculLe = null
+    const repart = recule && reculLe !== null && fin - reculLe >= COUPURE_MS
+    const compteur = recule && !repart ? null : compteurLu
+    if (repart) {
+      if (arret && mouvement && complet(mouvement)) trajets.push(creerTrajet(arret, mouvement, false))
+      compteurInitial = reculLe = null
+      lieuInitial = connu
       arret = mouvement = undefined
     }
 
@@ -141,7 +156,10 @@ export function reconstituer(releves: Releve[]): Parcours {
       if (deplace || (gps !== null && dateChangee)) m.arriveeGps = gps
       m.changeLe = debut
       m.confirme = false
-      if (ecart > COUPURE_MS || (!dejaComplet && complet(m) && debut - m.debutLe > COUPURE_MS)) m.coupure = true
+      // La seconde donnée arrive longtemps après la première : il a pu se passer autre chose entre-temps,
+      // sauf si seul le compteur était en retard, car la voiture n'a pas quitté son lieu d'arrivée
+      const tardif = !dejaComplet && complet(m) && deplace && debut - m.debutLe > COUPURE_MS
+      if (ecart > COUPURE_MS || tardif) m.coupure = true
     }
 
     if (!mouvement) {
@@ -156,7 +174,7 @@ export function reconstituer(releves: Releve[]): Parcours {
     mouvement.vuLe = fin
     if (dateChangee) mouvement.positionLe = lieuDate
     if (mouvement.compteurLe === null) {
-      if (compteur !== null) mouvement.confirme = true
+      if (compteur !== null && metres(arret.position, mouvement.position) <= MANOEUVRE_M) mouvement.confirme = true
     } else if (mouvement.lieuLe === null && lieu) {
       // Avec son ancienne date, la position ne prouve pas que la voiture est revenue : Renault a pu la garder en mémoire.
       // La nouvelle date a aussi pu arriver juste avant le compteur.
