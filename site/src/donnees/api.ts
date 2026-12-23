@@ -1,5 +1,6 @@
 // Lecture de l'API de Rétro (retro/api.py), toujours à la même adresse que le site.
 import { parJour } from './kilometrage'
+import { reconstituer, type Parcours } from './trajets'
 import type { EtatVehicule, PointKilometrage, Releve, Vehicule } from './types'
 
 /** « base » : l'API répond, mais le collecteur n'a encore rien enregistré. « api » : elle ne répond pas correctement. */
@@ -14,6 +15,8 @@ export class ErreurApi extends Error {
 }
 
 const DELAI_MS = 10_000
+/** Période dans laquelle on cherche les derniers trajets */
+const JOURS_TRAJETS = 30
 
 async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
   let reponse: Response
@@ -52,16 +55,18 @@ export async function chargerVehicules(_cle: string, signal: AbortSignal): Promi
   return vehicules.map((v) => ({ ...v, modele: v.modele ?? `Voiture ${v.id}` }))
 }
 
-export interface Fiche {
+export interface Fiche extends Parcours {
   /** null si le véhicule n'a aucun relevé */
   etat: EtatVehicule | null
   historique: PointKilometrage[]
 }
 
 export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Promise<Fiche> {
-  const [etat, paliers] = await Promise.all([
+  const depuis = new Date(Date.now() - JOURS_TRAJETS * 86_400_000)
+  const [etat, paliers, releves] = await Promise.all([
     lire<EtatApi | null>(`/vehicules/${vehiculeId}/etat`, signal),
     lire<PalierApi[]>(`/vehicules/${vehiculeId}/kilometrage`, signal),
+    chargerReleves(vehiculeId, depuis, signal),
   ])
   return {
     etat: etat && {
@@ -70,11 +75,12 @@ export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Pro
       position: lirePosition(etat.position),
     },
     historique: parJour(paliers.map((p) => ({ ...p, depuis: new Date(p.depuis), jusqua: new Date(p.jusqua) }))),
+    ...reconstituer(releves),
   }
 }
 
 /** Relevés depuis une date, du plus ancien au plus récent, pour y détecter les trajets (trajets.ts). */
-export async function chargerReleves(vehiculeId: number, depuis: Date, signal: AbortSignal): Promise<Releve[]> {
+async function chargerReleves(vehiculeId: number, depuis: Date, signal: AbortSignal): Promise<Releve[]> {
   const releves = await lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}`, signal)
   return releves.map((r) => ({
     depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), kilometrage: r.kilometrage, position: lirePosition(r.position),

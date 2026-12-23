@@ -41,7 +41,7 @@ export function Vehicule() {
         etat={etat} erreur={!fiche && erreur !== undefined} maintenant={maintenant} />
       <div className={styles.contenu}>
         {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
-        {etat && <CartePosition key={vehicule.id} etat={etat} maintenant={maintenant} />}
+        {etat && <CartePosition key={vehicule.id} etat={etat} trajets={fiche.trajets} gareeDepuis={fiche.gareeDepuis} maintenant={maintenant} />}
         {etat && (
           <div className={styles.colonne}>
             {fiche.historique.length > 0 && <GraphiqueKilometrage historique={fiche.historique} />}

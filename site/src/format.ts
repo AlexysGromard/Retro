@@ -2,7 +2,14 @@ const nombres = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 
 export const nombre = (n: number) => nombres.format(n)
 
+const distances = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+
+export const distance = (km: number) => `${distances.format(km)} km`
+
 export const heure = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+
+/** « vers 08:05 », arrondi à 5 minutes en dessous pour ne pas dépasser l'heure d'arrivée */
+export const heureApproximative = (d: Date) => `vers ${heure(new Date(Math.floor(d.getTime() / 300_000) * 300_000))}`
 
 /** « il y a 4 min », « il y a 2 h », « il y a 3 j » (ENF-21) */
 export function ilYa(d: Date, maintenant: Date): string {

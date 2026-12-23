@@ -1,10 +1,8 @@
+import { releveAncien } from '../donnees/fraicheur'
 import type { EtatVehicule, Vehicule } from '../donnees/types'
 import { ilYa, nombre } from '../format'
 import styles from './Heros.module.css'
 import { Silhouette } from './Silhouette'
-
-/** Au-delà d'une heure, plusieurs relevés ont été manqués : le collecteur en fait un toutes les 10 minutes */
-const ANCIEN_MS = 3_600_000
 
 /** Haut de l'écran : choix du véhicule, kilométrage et silhouette de la voiture. */
 export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant }: {
@@ -50,7 +48,7 @@ function Fraicheur({ vehicule, etat, erreur, maintenant }: {
   else if (etat === undefined) texte = 'Chargement…'
   else if (etat === null) texte = 'Aucun relevé pour cette voiture.'
   else texte = `${etat.kilometrage == null ? 'Kilométrage non transmis. ' : ''}Relevé ${ilYa(etat.releveLe, maintenant)}`
-  const ancien = etat != null && maintenant.getTime() - etat.releveLe.getTime() > ANCIEN_MS
+  const ancien = etat != null && releveAncien(etat, maintenant)
 
   return (
     <>

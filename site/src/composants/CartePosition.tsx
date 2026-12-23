@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { releveAncien } from '../donnees/fraicheur'
 import type { EtatVehicule, Trajet } from '../donnees/types'
-import { duree, heure, ilYa, jourRelatif } from '../format'
+import { distance, duree, heure, heureApproximative, ilYa, jourRelatif, momentRelatif } from '../format'
 import styles from './CartePosition.module.css'
 import { Panneau } from './Panneau'
 
@@ -12,39 +13,49 @@ function CarteIndisponible() {
   return <p className={styles.vide}>La carte n'a pas pu être chargée. Rechargez la page.</p>
 }
 
-const AUCUN_TRAJET: Trajet[] = []
+const TRAJETS_AFFICHES = 5
 
-/** Position de la voiture (EF-16) et, s'il y en a, derniers trajets tracés en ligne droite (EF-12, EF-15). */
-export function CartePosition({ etat, trajets = AUCUN_TRAJET, maintenant }: { etat: EtatVehicule; trajets?: Trajet[]; maintenant: Date }) {
-  const [choisi, setChoisi] = useState(trajets[0]?.id)
+/** Position de la voiture (EF-16) et derniers trajets, tracés en ligne droite (EF-12). */
+export function CartePosition({ etat, trajets, gareeDepuis, maintenant }: {
+  etat: EtatVehicule
+  /** Du plus ancien au plus récent */
+  trajets: Trajet[]
+  gareeDepuis: Date | null
+  maintenant: Date
+}) {
+  const [choisiId, setChoisiId] = useState<string>()
+  const derniers = useMemo(() => trajets.slice(-TRAJETS_AFFICHES).reverse(), [trajets])
+  // Sans choix de l'utilisateur, le dernier trajet est mis en avant, même s'il vient d'arriver
+  const choisi = derniers.find((t) => t.id === choisiId) ?? derniers[0]
   const position = etat.position
 
+  let precision: string | undefined
+  if (position && gareeDepuis && !releveAncien(etat, maintenant)) precision = `Garée depuis ${momentRelatif(gareeDepuis, maintenant)}`
+  else if (position) precision = position.transmiseLe ? `Transmise ${ilYa(position.transmiseLe, maintenant)}` : 'Date inconnue'
+
   return (
-    <Panneau titre="Position"
-      precision={position && (position.transmiseLe ? `Transmise ${ilYa(position.transmiseLe, maintenant)}` : 'Date inconnue')}>
+    <Panneau titre="Position" precision={precision}>
       <div className={styles.carte}>
         {position ? (
           <Suspense>
-            <CarteInteractive voiture={position.coordonnees} trajets={trajets} choisi={trajets.find((t) => t.id === choisi)} />
+            <CarteInteractive voiture={position.coordonnees} trajets={derniers} choisi={choisi} />
           </Suspense>
         ) : (
           <p className={styles.vide}>Cette voiture ne transmet pas sa position.</p>
         )}
       </div>
 
-      {trajets.length > 0 && (
+      {position && (
         <div className={styles.trajets}>
           <h3 className={styles.sousTitre}>Derniers trajets</h3>
+          {derniers.length === 0 && (
+            <p className={styles.aucun}>Aucun trajet pour l'instant. Le prochain s'affichera ici après l'arrivée de la voiture.</p>
+          )}
           <ul className={styles.liste}>
-            {trajets.map((t) => (
+            {derniers.map((t) => (
               <li key={t.id}>
-                <button type="button" aria-pressed={t.id === choisi} className={styles.trajet} onClick={() => setChoisi(t.id)}>
-                  <span aria-hidden="true" className={styles.pastille} />
-                  <span className={styles.heures}>
-                    <span>{heure(t.debut)} → {heure(t.fin)}</span>
-                    <span className={styles.detail}>{jourRelatif(t.debut, maintenant)} · {duree(t.debut, t.fin)}</span>
-                  </span>
-                  <span className={styles.distance}>{t.distanceKm} km</span>
+                <button type="button" aria-pressed={t === choisi} className={styles.trajet} onClick={() => setChoisiId(t.id)}>
+                  <LigneTrajet trajet={t} maintenant={maintenant} />
                 </button>
               </li>
             ))}
@@ -52,5 +63,24 @@ export function CartePosition({ etat, trajets = AUCUN_TRAJET, maintenant }: { et
         </div>
       )}
     </Panneau>
+  )
+}
+
+function LigneTrajet({ trajet: t, maintenant }: { trajet: Trajet; maintenant: Date }) {
+  const details = [jourRelatif(t.debut, maintenant)]
+  // Une durée déduite de la distance n'apprendrait rien
+  if (!t.departApproximatif) details.push(duree(t.debut, t.fin))
+  if (t.allerRetour) details.push('aller-retour')
+  if (t.provisoire) details.push("peut encore s'allonger")
+  return (
+    <>
+      <span aria-hidden="true" className={styles.pastille} />
+      <span className={styles.heures}>
+        <span>{t.departApproximatif ? heureApproximative(t.debut) : heure(t.debut)} → {heure(t.fin)}</span>
+        <span className={styles.detail}>{details.join(' · ')}</span>
+        {t.coupure && <span className={styles.alerte}>Des relevés ont manqué : il y a peut-être eu plusieurs trajets.</span>}
+      </span>
+      <span className={styles.distance}>{distance(t.distanceKm)}</span>
+    </>
   )
 }

@@ -25,7 +25,7 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
   /** Zone du fond de carte : undefined pendant le chargement, null s'il est absent */
   const [zone, setZone] = useState<Zone | null>()
   const carte = useRef<MapRef>(null)
-  const premierChoix = useRef(choisi?.id)
+  const cadre = useRef(choisi?.id)
   const style = useMemo(() => styleCarte(), [])
 
   useEffect(() => {
@@ -44,10 +44,11 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
   }, [longitude, latitude])
 
-  // Cadre le trajet choisi dans la liste. Le trajet choisi au départ est déjà visible dans la vue de départ.
+  // Cadre un trajet quand il devient le trajet choisi, mais pas à chaque relecture des données.
+  // Celui du départ est déjà visible dans la vue de départ.
   useEffect(() => {
-    if (!choisi || choisi.id === premierChoix.current) return
-    premierChoix.current = undefined
+    if (!choisi || choisi.id === cadre.current) return
+    cadre.current = choisi.id
     const [lon1, lat1] = choisi.depart, [lon2, lat2] = choisi.arrivee
     carte.current?.fitBounds(
       [[Math.min(lon1, lon2), Math.min(lat1, lat2)], [Math.max(lon1, lon2), Math.max(lat1, lat2)]],
@@ -57,7 +58,8 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
 
   const lignes = useMemo(() => ({
     type: 'FeatureCollection' as const,
-    features: trajets.map((t) => ({
+    // On ne sait pas où la voiture est allée pendant un aller-retour : pas de tracé
+    features: trajets.filter((t) => !t.allerRetour).map((t) => ({
       type: 'Feature' as const,
       properties: { choisi: t.id === choisi?.id },
       geometry: { type: 'LineString' as const, coordinates: [t.depart, t.arrivee] },
