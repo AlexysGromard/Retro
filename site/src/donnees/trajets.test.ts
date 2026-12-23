@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detecterTrajets } from './trajets'
+import { reconstituer } from './trajets'
 import type { Coordonnees, Releve } from './types'
 
 // Lieux inventés, à plusieurs kilomètres les uns des autres
@@ -21,6 +21,8 @@ const releve = (depuis: string, jusqua: string, kilometrage: number | null, lieu
 })
 
 const depart = releve('6:00', '8:00', 100, MAISON, '5:50')
+
+const detecterTrajets = (releves: Releve[]) => reconstituer(releves).trajets
 
 /** Résumé court d'un trajet : de, vers, début, fin, distance */
 const resume = (releves: Releve[]) => detecterTrajets(releves).map((t) => [
@@ -165,5 +167,28 @@ describe('detecterTrajets', () => {
   it('donne exactement les mêmes trajets quand on relance le calcul', () => {
     const releves = [depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'), releve('8:20', '12:00', 112, TRAVAIL, '8:17')]
     expect(detecterTrajets(releves)).toEqual(detecterTrajets(structuredClone(releves)))
+  })
+})
+
+describe('gareeDepuis', () => {
+  const garee = (...releves: Releve[]) => reconstituer(releves).gareeDepuis
+  const arrivee = releve('8:20', '12:00', 112, TRAVAIL, '8:17')
+
+  it("donne l'heure d'arrivée du dernier trajet, ou de la dernière manœuvre", () => {
+    expect(garee(depart, arrivee)).toEqual(a('8:17'))
+    expect(garee(depart, releve('18:00', '19:00', 125, TRAVAIL, '12:30'))).toEqual(a('12:30'))
+    expect(garee(depart, releve('8:20', '9:00', 100, TRAVAIL, '8:17'))).toEqual(a('8:17'))
+  })
+
+  it("ne dit rien si la voiture roule peut-être", () => {
+    expect(garee(depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'))).toBeNull()
+    // Le compteur a augmenté, mais Renault donne encore l'ancienne position
+    expect(garee(depart, arrivee, releve('12:10', '12:10', 115, TRAVAIL, '8:17'))).toBeNull()
+  })
+
+  it("ne dit rien si l'arrivée n'a pas été vue", () => {
+    expect(garee()).toBeNull()
+    expect(garee(depart)).toBeNull()
+    expect(garee(depart, releve('18:00', '19:00', 125, TRAVAIL))).toBeNull()
   })
 })

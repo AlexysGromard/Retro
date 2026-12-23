@@ -22,6 +22,8 @@ interface Arret {
   /** Dernier relevé qui a apporté une nouvelle date GPS sans que la voiture ait bougé */
   redateeLe: number | null
   arriveeLe: number
+  /** Heure d'arrivée à afficher ; null si on ne l'a pas vue arriver ou si l'heure est trop incertaine */
+  gareeLe: number | null
   vuLe: number
 }
 
@@ -44,11 +46,18 @@ interface Mouvement {
   vuLe: number
 }
 
+export interface Parcours {
+  /** Du plus ancien au plus récent */
+  trajets: Trajet[]
+  /** null si la voiture roule peut-être, ou si son heure d'arrivée n'est pas connue */
+  gareeDepuis: Date | null
+}
+
 /**
  * Trajets reconstitués à partir de relevés triés par date (EF-10, EF-11).
  * Le résultat ne dépend que des relevés : les mêmes donnent toujours les mêmes trajets.
  */
-export function detecterTrajets(releves: Releve[]): Trajet[] {
+export function reconstituer(releves: Releve[]): Parcours {
   const trajets: Trajet[] = []
   let arret: Arret | undefined
   let mouvement: Mouvement | undefined
@@ -62,7 +71,7 @@ export function detecterTrajets(releves: Releve[]): Trajet[] {
     if (estTrajet(m)) trajets.push(creerTrajet(depart, m, false))
     return {
       kilometrage: m.kilometrage, position: m.position, positionLe: m.positionLe, redateeLe: null,
-      arriveeLe: arriveeDe(m), vuLe: m.vuLe,
+      arriveeLe: arriveeDe(m), gareeLe: m.coupure && m.arriveeGps === null ? null : arriveeDe(m), vuLe: m.vuLe,
     }
   }
 
@@ -90,7 +99,7 @@ export function detecterTrajets(releves: Releve[]): Trajet[] {
         const { position, positionLe } = lieuInitial
         arret = {
           kilometrage: compteurInitial, position, positionLe, redateeLe: null,
-          arriveeLe: Math.min(positionLe ?? debut, debut), vuLe: fin,
+          arriveeLe: Math.min(positionLe ?? debut, debut), gareeLe: null, vuLe: fin,
         }
       }
       continue
@@ -165,7 +174,7 @@ export function detecterTrajets(releves: Releve[]): Trajet[] {
   }
 
   if (arret && mouvement && estTrajet(mouvement)) trajets.push(creerTrajet(arret, mouvement, true))
-  return trajets
+  return { trajets, gareeDepuis: !mouvement && arret?.gareeLe ? new Date(arret.gareeLe) : null }
 }
 
 const complet = (m: Mouvement) => m.compteurLe !== null && m.lieuLe !== null
