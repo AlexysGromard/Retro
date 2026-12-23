@@ -76,7 +76,15 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
   annulation.addEventListener('abort', () => WebAuthnAbortService.cancelCeremony())
   const passkey = action === 'connexion' ? await startAuthentication({ optionsJSON }) : await startRegistration({ optionsJSON })
   annulation.throwIfAborted()
-  await envoyer('POST', adresse, passkey)
+  try {
+    await envoyer('POST', adresse, passkey)
+  } catch (e) {
+    // La réponse a pu se perdre après la création du compte : réessayer en créerait un second, vide
+    if (e instanceof ApiInjoignable && action === 'inscription') {
+      throw new Refus('Rétro n\'a pas répondu. Votre compte est peut-être créé : choisissez « J\'ai déjà un compte » et connectez-vous avant d\'en créer un autre.')
+    }
+    throw e
+  }
 }
 
 /** Échange un code de récupération contre une nouvelle passkey. Seule la preuve du code est envoyée. */

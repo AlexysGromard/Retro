@@ -32,6 +32,12 @@ describe('demanderPasskey', () => {
       ])
     })
 
+  it('conseille de se connecter si la réponse à une inscription se perd, au lieu de créer un second compte', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({})).mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    const erreur: unknown = await demanderPasskey('inscription', new AbortController().signal).catch((e: unknown) => e)
+    expect(expliquer(erreur, 'inscription')).toMatch(/peut-être créé.*connectez-vous/)
+  })
+
   it("n'ouvre pas la fenêtre de l'appareil si l'on annule pendant que l'API répond", async () => {
     const essai = new AbortController()
     vi.stubGlobal('fetch', async () => { essai.abort(); return Response.json({}) })
