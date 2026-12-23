@@ -125,15 +125,18 @@ def test_date_de_position_inutilisable_ignoree(base, api, date):
     }
 
 
-def test_base_absente_expliquee_et_non_creee(api, tmp_path):
+def test_connexion_manquante_expliquee_sans_creer_la_base(api, tmp_path, caplog):
     reponse = api.get("/api/vehicules")
-    assert reponse.status_code == 503 and "collecteur" in reponse.json()["detail"]
+    assert reponse.status_code == 503 and "retro.connexion" in reponse.json()["detail"]
     assert not (tmp_path / "b.sqlite").exists()
+    assert "Base" not in caplog.text  # le site redemande toutes les 10 secondes : rien à répéter dans le terminal
 
 
-def test_base_corrompue_signalee(api, tmp_path):
+def test_base_corrompue_signalee(api, tmp_path, caplog):
     (tmp_path / "b.sqlite").write_bytes(b"pas une base" * 500)
-    assert api.get("/api/vehicules").status_code == 503
+    # 500 et pas 503 : se reconnecter à My Renault n'y changerait rien
+    assert api.get("/api/vehicules").status_code == 500
+    assert "Base illisible" in caplog.text
 
 
 def test_base_vide(base, api):

@@ -35,9 +35,10 @@ journal = logging.getLogger("retro.collecteur")
 DELAI_LISTE = 24 * 3600
 # Après un accès refusé, on patiente une heure avant de réessayer
 DELAI_ACCES_REFUSE = 3600
+# Tant que la connexion n'est pas faite, on relit seulement le coffre : Renault n'est pas sollicité
+DELAI_CONNEXION = 5
 
 ACCES_REFUSE = (GigyaException, NotAuthenticatedException)
-ERREURS = (RenaultException, aiohttp.ClientError, TimeoutError)
 # Le véhicule ne fournit pas cette donnée : inutile de réessayer à chaque cycle.
 # Toute autre erreur est considérée comme passagère (EF-04).
 INDISPONIBLE = (
@@ -71,8 +72,28 @@ def indisponible(exc: Exception) -> bool:
     return isinstance(exc, INDISPONIBLE) or CODE_NON_CONNECTE in code(exc)
 
 
-def ouvrir_acces(client: RenaultClient, chemin: Path) -> None:
-    acces = coffre.lire(chemin)
+async def patienter(arret: asyncio.Event, delai: float) -> None:
+    try:
+        await asyncio.wait_for(arret.wait(), timeout=delai)
+    except TimeoutError:
+        pass
+
+
+async def attendre_acces(chemin: Path, arret: asyncio.Event) -> dict | None:
+    """Accès enregistrés par retro.connexion, dès qu'ils sont utilisables ; None si l'arrêt est demandé avant."""
+    signale = None
+    while not arret.is_set():
+        try:
+            return coffre.lire(chemin)
+        except coffre.CoffreError as exc:
+            if str(exc) != signale:
+                signale = str(exc)
+                journal.warning("%s La collecte démarrera ensuite toute seule.", exc)
+        await patienter(arret, DELAI_CONNEXION)
+    return None
+
+
+def ouvrir_acces(client: RenaultClient, acces: dict) -> None:
     client.session.set_login_token(acces["login_token"])
     client.session.set_device_ids(acces.get("device_ids") or {})
 
@@ -110,14 +131,14 @@ class Collecteur:
             valeurs |= {"kilometrage": c.totalMileage, "autonomie": c.fuelAutonomy, "carburant": c.fuelQuantity}
         except ACCES_REFUSE:
             raise
-        except ERREURS as exc:
+        except Exception as exc:
             erreurs.append(exc)
         try:
             p = await vehicule.get_location()
             valeurs |= {"latitude": p.gpsLatitude, "longitude": p.gpsLongitude, "position_le": p.lastUpdateTime}
         except ACCES_REFUSE:
             raise
-        except ERREURS as exc:
+        except Exception as exc:
             erreurs.append(exc)
         if len(erreurs) == 2:
             definitif = all(indisponible(exc) for exc in erreurs)
@@ -145,19 +166,22 @@ class Collecteur:
                     await self.relever(vehicule)
                 except ACCES_REFUSE:
                     raise
-                except ERREURS as exc:
+                except Exception as exc:
                     journal.warning("Relevé impossible (%s), nouvel essai au prochain cycle", code(exc))
         except ACCES_REFUSE as exc:
             raise AccesExpire from exc
 
 
 async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
-    acces = coffre.lire(reglages.coffre)
+    acces = await attendre_acces(reglages.coffre, arret)
+    if acces is None:
+        return
+    # Créée seulement maintenant : tant qu'elle n'existe pas, l'API sait que la connexion manque
     base = Base(reglages.base)
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
             client = RenaultClient(websession=web, locale=acces["locale"])
-            ouvrir_acces(client, reglages.coffre)
+            ouvrir_acces(client, acces)
             collecteur = Collecteur(client, base)
             journal.info("Collecteur démarré, un relevé toutes les %d s", reglages.intervalle)
             acces_refuse = False
@@ -165,7 +189,10 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
                 attente = reglages.intervalle
                 if acces_refuse:
                     # renault-api a oublié le jeton refusé : on relit le coffre, mis à jour par retro.connexion
-                    ouvrir_acces(client, reglages.coffre)
+                    acces = await attendre_acces(reglages.coffre, arret)
+                    if acces is None:
+                        break
+                    ouvrir_acces(client, acces)
                     collecteur.vehicules = []  # le nouveau compte peut avoir d'autres véhicules
                     acces_refuse = False
                 try:
@@ -181,19 +208,24 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
                     journal.warning("Réseau indisponible (%s), nouvel essai au prochain cycle", type(exc).__name__)
                 except RenaultException as exc:
                     journal.warning("Erreur Renault (%s), nouvel essai au prochain cycle", type(exc).__name__)
-                try:
-                    await asyncio.wait_for(arret.wait(), timeout=attente)
-                except TimeoutError:
-                    pass
+                except Exception as exc:
+                    # Réponse illisible, que renault-api ne transforme pas en RenaultException, disque plein…
+                    # Le site s'arrête avec la collecte : elle continue, pour que l'historique reste consultable (ENF-11)
+                    journal.warning("Erreur imprévue (%s), nouvel essai au prochain cycle", type(exc).__name__)
+                await patienter(arret, attente)
     finally:
         base.fermer()
         journal.info("Collecteur arrêté")
 
 
-def main() -> int:
+def preparer_journal() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # Au niveau DEBUG, renault-api journalise les réponses complètes (VIN, position)
     logging.getLogger("renault_api").setLevel(logging.ERROR)
+
+
+def main() -> int:
+    preparer_journal()
     try:
         reglages = Reglages.depuis_environnement()
     except ValueError as exc:
@@ -207,11 +239,7 @@ def main() -> int:
             boucle.add_signal_handler(sig, arret.set)
         await tourner(reglages, arret)
 
-    try:
-        asyncio.run(lancer())
-    except coffre.CoffreError as exc:
-        journal.error("%s", exc)
-        return 1
+    asyncio.run(lancer())
     return 0
 
 

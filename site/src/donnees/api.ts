@@ -3,8 +3,8 @@ import { parJour } from './kilometrage'
 import { reconstituer, type Parcours } from './trajets'
 import type { EtatVehicule, PointKilometrage, Releve, Vehicule } from './types'
 
-/** « base » : l'API répond, mais le collecteur n'a encore rien enregistré. « api » : elle ne répond pas correctement. */
-export type CauseErreur = 'api' | 'base'
+/** « connexion » : l'API répond, mais aucun compte My Renault n'a encore été connecté. « api » : elle ne répond pas correctement. */
+export type CauseErreur = 'api' | 'connexion'
 
 export class ErreurApi extends Error {
   readonly cause: CauseErreur
@@ -26,7 +26,7 @@ async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
   } catch {
     throw new ErreurApi('api')
   }
-  throw new ErreurApi(reponse.status === 503 ? 'base' : 'api')
+  throw new ErreurApi(reponse.status === 503 ? 'connexion' : 'api')
 }
 
 interface VehiculeApi { id: number; modele: string | null; connecte: boolean }

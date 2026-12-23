@@ -3,32 +3,91 @@
 Historique des trajets et du kilométrage des voitures connectées à My Renault.
 Le cahier des charges est dans [docs/cahier-des-charges.md](docs/cahier-des-charges.md).
 
-## Collecteur
+## Lancer Rétro
 
-Le collecteur relève l'état des véhicules du compte toutes les 10 minutes
-(`RETRO_INTERVALLE`, 300 secondes au minimum) : kilométrage, position, carburant
-et autonomie. Il n'envoie aucune commande aux véhicules.
+Toutes les commandes se lancent depuis le dossier du projet.
+
+### 1. Démarrer
+
+Avec Docker, version 28 ou plus récente :
 
 ```sh
-docker compose run --rm collecteur python -m retro.connexion   # une seule fois
 docker compose up -d
 ```
 
-La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregistre
-que le jeton de session, dans un fichier lisible par son seul propriétaire. Le mot
-de passe n'est jamais écrit. Si le collecteur signale un accès expiré, relancez la
-connexion.
-
-Sans Docker : `uv run python -m retro.connexion` puis `uv run python -m retro.collecteur`.
-
-## API
-
-L'API lit les relevés du collecteur, sans pouvoir les modifier. Il n'y a pas encore de comptes :
-elle n'est accessible que depuis cet ordinateur, sur le port 8000 (`RETRO_PORT` pour en changer).
+Ou sans Docker, avec [uv](https://docs.astral.sh/uv/getting-started/installation/) et [Node.js 26](https://nodejs.org) :
 
 ```sh
-uv run python -m retro.api
+(cd site && npm ci && npm run build)   # construit le site
+uv run python -m retro                 # lance la collecte et le site, jusqu'à Ctrl+C
 ```
+
+Le site s'ouvre sur <http://localhost:8000>. Il n'y a pas encore de comptes : il n'est accessible que
+depuis cet ordinateur.
+
+Si le port 8000 est déjà pris, vérifier d'abord que Rétro n'est pas déjà lancé. Sinon, en choisir un autre :
+avec Docker, écrire `RETRO_PORT=8080` dans un fichier `.env` ; sans Docker, l'ajouter devant la commande.
+
+### 2. Connecter son compte My Renault
+
+Une seule fois, dans un autre terminal :
+
+```sh
+docker compose exec collecteur python -m retro.connexion   # avec Docker
+uv run python -m retro.connexion                           # sans Docker
+```
+
+La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregistre que le jeton de
+session, dans un fichier lisible par son seul propriétaire. Le mot de passe n'est jamais écrit.
+La voiture apparaît quelques secondes plus tard, sans rien relancer.
+
+### 3. Télécharger le fond de carte
+
+Une seule fois, avec `pmtiles` (`brew install pmtiles`, ou [un autre système](https://docs.protomaps.com/pmtiles/cli)),
+pour la zone où roule la voiture. Recharger ensuite la page.
+
+```sh
+outils/carte.sh 3.6,44.1,7.2,46.5     # une zone : ouest,sud,est,nord en degrés
+outils/carte.sh france                # toute la France métropolitaine (plusieurs Go)
+```
+
+Le fournisseur du fond de carte voit la zone demandée : mieux vaut une région entière que les
+alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
+
+## Au quotidien
+
+| | Avec Docker | Sans Docker |
+|---|---|---|
+| Arrêter | `docker compose down` | Ctrl+C |
+| Relancer | `docker compose up -d` | `uv run python -m retro` |
+| Mettre à jour, après `git pull` | `docker compose up -d --build` | reconstruire le site, puis relancer |
+| Lire les messages | `docker compose logs` | dans le terminal |
+
+- Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 10 minutes
+  (`RETRO_INTERVALLE`, 300 secondes au minimum). Il n'envoie aucune commande aux véhicules.
+- **Rien n'est relevé quand l'ordinateur est éteint ou en veille.** Les trajets faits pendant ce temps
+  sont regroupés en un seul, avec des heures approximatives.
+- Si Rétro signale un accès expiré, refaire la connexion : la collecte reprend dans l'heure.
+- Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
+
+## Développer
+
+### Essayer sans voiture
+
+`retro.api` lance le site sans la collecte, ici avec des données inventées, autour de Lyon :
+
+```sh
+outils/carte.sh exemple
+uv run python -m outils.exemple
+RETRO_BASE=donnees/exemple.sqlite uv run python -m retro.api
+```
+
+Pour voir ses modifications du site sans le reconstruire, lancer en plus `npm run dev` dans le dossier
+`site` et ouvrir <http://localhost:5173>.
+
+### API
+
+Elle lit les relevés sans pouvoir les modifier.
 
 | Adresse | Contenu |
 |---|---|
@@ -37,38 +96,7 @@ uv run python -m retro.api
 | `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
 | `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua` ; le site en déduit les trajets |
 
-## Site
-
-Le site affiche les relevés que lui donne l'API, qui doit être lancée. Le fond de carte, les polices
-et les bibliothèques sont servis par Rétro : le navigateur ne contacte aucun service tiers.
-
-```sh
-cd site && npm install && npm run dev
-```
-
-Le site s'ouvre ensuite sur <http://localhost:5173>. Il n'y a pas encore de comptes : ne pas l'ouvrir au réseau.
-
-### Fond de carte
-
-À télécharger une seule fois, avec `pmtiles` (`brew install pmtiles`), pour la zone où roule la voiture :
-
-```sh
-outils/carte.sh exemple               # Lyon
-outils/carte.sh 3.6,44.1,7.2,46.5     # une autre zone : ouest,sud,est,nord en degrés
-outils/carte.sh france                # France métropolitaine, pour le serveur (plusieurs Go)
-```
-
-Le fournisseur du fond de carte voit la zone demandée : mieux vaut une région entière que les
-alentours de son domicile.
-
-### Essayer sans voiture
-
-```sh
-uv run python -m outils.exemple                              # crée une base de données inventées
-RETRO_BASE=donnees/exemple.sqlite uv run python -m retro.api
-```
-
-## Tests
+### Tests
 
 ```sh
 uv run pytest

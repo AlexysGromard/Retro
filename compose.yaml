@@ -1,18 +1,40 @@
-# Première fois : docker compose run --rm collecteur python -m retro.connexion
-# Ensuite      : docker compose up -d
+# docker compose up -d, puis ouvrir http://localhost:8000 (voir le README)
+name: retro
+
+x-commun: &commun
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   collecteur:
-    build: .
-    restart: unless-stopped
+    <<: *commun
+    # Si le port du site est pris, Rétro tourne sans doute déjà : une seconde collecte
+    # doublerait les appels à Renault (ENF-10), donc le collecteur ne démarre pas non plus
+    depends_on: [site]
     environment:
       RETRO_INTERVALLE: "600"
     volumes:
       - donnees:/app/donnees
       - secrets:/app/secrets
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+
+  # Le site et l'API, sans le volume secrets : seul le collecteur lit le jeton My Renault
+  site:
+    <<: *commun
+    command: python -m retro.api
+    environment:
+      RETRO_ADRESSE: 0.0.0.0 # à l'intérieur du conteneur seulement
+      RETRO_PORT: ${RETRO_PORT:-8000}
+    ports:
+      # Il n'y a pas encore de comptes : sans 127.0.0.1, tout le réseau verrait la position de la voiture
+      - 127.0.0.1:${RETRO_PORT:-8000}:${RETRO_PORT:-8000}
+    volumes:
+      # L'API ne fait que lire la base, mais SQLite doit pouvoir créer un fichier à côté pour l'ouvrir
+      - donnees:/app/donnees
+      - ./site/public/carte:/app/site/public/carte:ro
 
 volumes:
   donnees:

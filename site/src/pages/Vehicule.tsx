@@ -21,9 +21,16 @@ export function Vehicule() {
     return (
       <main className={styles.seul}>
         {liste.erreur === 'api' && <ApiMuette onReessayer={liste.reessayer} />}
-        {(liste.erreur === 'base' || (liste.donnees && !liste.erreur)) && (
+        {liste.erreur === 'connexion' && (
+          <Message titre="Connectez votre compte My Renault" onReessayer={liste.reessayer}>
+            Dans un autre terminal, lancez <code>uv run python -m retro.connexion</code>, ou avec
+            Docker <code>docker compose exec collecteur python -m retro.connexion</code>.
+            Votre voiture apparaîtra ici toute seule.
+          </Message>
+        )}
+        {liste.donnees && !liste.erreur && (
           <Message titre="Aucune voiture pour l'instant" onReessayer={liste.reessayer}>
-            Elle apparaîtra ici après le premier relevé du collecteur. S'il n'est pas lancé, le fichier README explique comment faire.
+            Elle apparaîtra ici après le premier relevé. Si rien ne vient, les messages de Rétro dans le terminal disent pourquoi.
           </Message>
         )}
         {!liste.donnees && !liste.erreur && <p role="status" className={styles.chargement}>Chargement…</p>}
@@ -56,7 +63,8 @@ export function Vehicule() {
 function ApiMuette({ niveau, onReessayer }: { niveau?: 'h2'; onReessayer: () => void }) {
   return (
     <Message titre="Rétro ne répond pas" niveau={niveau} onReessayer={onReessayer}>
-      Vérifiez que l'API est lancée avec <code>uv run python -m retro.api</code>. L'écran se mettra à jour tout seul.
+      Vérifiez qu'il est toujours lancé, avec <code>uv run python -m retro</code> ou <code>docker compose up -d</code>.
+      L'écran se mettra à jour tout seul.
     </Message>
   )
 }

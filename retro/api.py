@@ -1,38 +1,51 @@
-"""API de lecture des relevés, réservée à cet ordinateur (jalon J1).
+"""Site et API de lecture des relevés, réservés à cet ordinateur (jalon J1).
 
-    uv run python -m retro.api
+    uv run python -m retro.api   # sans la collecte ; « python -m retro » lance tout
 
 Il n'y a pas encore de comptes : l'API n'écoute que sur 127.0.0.1. Elle ouvre
 la base en lecture seule et ne renvoie ni VIN ni accès My Renault.
 """
 
+import asyncio
 import logging
+import socket
 import sqlite3
 import sys
-from collections.abc import Iterator
-from contextlib import closing
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from contextlib import asynccontextmanager, closing
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as DansAdresse
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import Lifespan
 
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.api")
 
-ADRESSE = "127.0.0.1"
+DOSSIER_SITE = Path(__file__).resolve().parent.parent / "site"
+PAGES = DOSSIER_SITE / "dist"  # site construit par « npm run build »
+CARTE = DOSSIER_SITE / "public" / "carte"  # fond de carte téléchargé par outils/carte.sh
+CONSTRUIRE = "lancez « npm ci && npm run build » dans le dossier site"
+
 # Refuser les autres noms empêche un site malveillant d'atteindre l'API
 # en faisant pointer son propre domaine vers cet ordinateur (DNS rebinding)
-HOTES = [ADRESSE, "localhost"]
+HOTES = ["127.0.0.1", "localhost"]
+# Le navigateur ne charge que les fichiers de Rétro (ENF-36), et aucun autre site ne peut afficher la page
+# Les images « data: » et « blob: » sont les icônes de MapLibre
+POLITIQUE = "default-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 # Plus grand entier que SQLite sait stocker
 ID_MAXIMUM = 2**63 - 1
+# Temps laissé au relevé et aux réponses en cours quand on arrête Rétro
+DELAI_ARRET = 5
 
 
 class Modele(BaseModel):
@@ -124,24 +137,29 @@ def en_utc(date: datetime) -> str:
         raise HTTPException(422, "Date hors limites") from None
 
 
-def creer_api(base: Path) -> FastAPI:
+def creer_api(base: Path, site: Path = PAGES, carte: Path = CARTE, vie: Lifespan[FastAPI] | None = None) -> FastAPI:
     # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
-    api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None)
+    api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
     api.state.base = base
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=HOTES)
 
     @api.middleware("http")
     async def proteger_reponse(requete: Request, suite) -> Response:
         reponse = await suite(requete)
-        reponse.headers["Cache-Control"] = "no-store"
+        # Les données ne sont jamais gardées par le navigateur ; le site est revérifié à chaque visite
+        reponse.headers["Cache-Control"] = "no-store" if requete.url.path.startswith("/api/") else "no-cache"
+        reponse.headers["Content-Security-Policy"] = POLITIQUE
         reponse.headers["X-Content-Type-Options"] = "nosniff"
         reponse.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         return reponse
 
     @api.exception_handler(sqlite3.DatabaseError)
     async def base_illisible(requete: Request, exc: sqlite3.DatabaseError) -> JSONResponse:
+        # Le collecteur ne crée la base qu'une fois connecté à My Renault
+        if not base.exists():
+            return JSONResponse({"detail": "Connectez d'abord votre compte My Renault : python -m retro.connexion"}, 503)
         journal.warning("Base illisible : %s", exc)
-        return JSONResponse({"detail": "Base des relevés absente ou illisible : le collecteur a-t-il déjà été lancé ?"}, 503)
+        return JSONResponse({"detail": "Base des relevés illisible"}, 500)
 
     @api.get("/api/vehicules")
     def vehicules(cnx: Lecture) -> list[Vehicule]:
@@ -212,7 +230,79 @@ def creer_api(base: Path) -> FastAPI:
             for ligne in lignes
         ]
 
+    if carte.is_dir():
+        api.mount("/carte", StaticFiles(directory=carte))
+    if (site / "index.html").exists():
+        api.mount("/", StaticFiles(directory=site, html=True))
+    else:
+
+        @api.get("/")
+        def site_absent() -> PlainTextResponse:
+            return PlainTextResponse(f"Le site n'est pas construit : {CONSTRUIRE}, puis relancez Rétro.", 503)
+
     return api
+
+
+def signaler_les_manques() -> None:
+    """Prévient au lancement si le site ou le fond de carte n'est pas prêt."""
+    page = PAGES / "index.html"
+    if not page.exists():
+        journal.warning("Le site n'est pas construit : %s, puis relancez Rétro.", CONSTRUIRE)
+    elif any(f.exists() and f.stat().st_mtime > page.stat().st_mtime for f in (DOSSIER_SITE / "src").rglob("*")):
+        journal.warning("Le site a changé depuis sa construction : pour voir la dernière version, %s.", CONSTRUIRE)
+    if not (CARTE / "fond.pmtiles").exists():
+        journal.warning("Fond de carte absent : le README explique comment le télécharger avec outils/carte.sh.")
+
+
+def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any, Any, None]] | None = None) -> int:
+    """Ouvre le site et l'API jusqu'à Ctrl+C, avec la collecte si elle est fournie : l'un ne tourne pas sans l'autre."""
+    # Port réservé avant tout : si Rétro est déjà lancé, une seconde collecte doublerait les appels à Renault (ENF-10)
+    try:
+        prise = socket.create_server((reglages.adresse, reglages.port))
+    except OSError:
+        journal.error(
+            "Le port %d n'est pas disponible : Rétro est peut-être déjà lancé. Sinon, choisissez-en un autre avec RETRO_PORT.",
+            reglages.port,
+        )
+        return 1
+    tache: asyncio.Task[None] | None = None
+
+    @asynccontextmanager
+    async def vie(_: FastAPI) -> AsyncIterator[None]:
+        nonlocal tache
+        arret = asyncio.Event()
+        if collecte:
+            tache = asyncio.create_task(collecte(arret))
+            # En cas de panne, le site s'arrête aussi, au lieu d'afficher des données qui ne bougent plus
+            tache.add_done_callback(lambda _: setattr(serveur, "should_exit", True))
+        yield
+        arret.set()
+        if tache:
+            await asyncio.wait({tache}, timeout=DELAI_ARRET)
+            tache.cancel()  # sans effet si elle est terminée
+            await asyncio.wait({tache})
+        journal.info("Rétro est arrêté")
+
+    serveur = uvicorn.Server(
+        uvicorn.Config(
+            creer_api(reglages.base, vie=vie),
+            log_config=None,
+            log_level="warning",
+            access_log=False,
+            server_header=False,
+            timeout_graceful_shutdown=DELAI_ARRET,
+        )
+    )
+    journal.info("Rétro est ouvert sur http://localhost:%d (Ctrl+C pour l'arrêter)", reglages.port)
+    signaler_les_manques()
+    try:
+        serveur.run(sockets=[prise])
+    except KeyboardInterrupt:
+        pass  # Ctrl+C : uvicorn a déjà tout fermé
+    if tache and not tache.cancelled() and (panne := tache.exception()):
+        journal.error("La collecte s'est arrêtée sur une erreur imprévue", exc_info=panne)
+        return 1
+    return 0
 
 
 def main() -> int:
@@ -222,8 +312,7 @@ def main() -> int:
     except ValueError as exc:
         journal.error("%s", exc)
         return 1
-    uvicorn.run(creer_api(reglages.base), host=ADRESSE, port=reglages.port, server_header=False)
-    return 0
+    return servir(reglages)
 
 
 if __name__ == "__main__":
