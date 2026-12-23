@@ -92,7 +92,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. | M |
+| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. Si la voiture est revenue à son point de départ, le trajet est un aller-retour. Un arrêt d'au moins 10 minutes sépare deux trajets. | M |
 | EF-11 | Un trajet comporte : point de départ, point d'arrivée, heure de départ et d'arrivée estimées, distance (écart de kilométrage). | M |
 | EF-12 | La carte affiche les trajets sous forme de lignes entre départ et arrivée. | M |
 | EF-13 | La carte affiche un itinéraire routier probable calculé avec un moteur de routage (OSRM). | C |
@@ -262,8 +262,9 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
 - `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
-- `trajets` : `id`, `vehicule_id`, `debut`, `fin`, `depart_lat`, `depart_lon`, `arrivee_lat`, `arrivee_lon`, `distance_km`, `releve_debut_id`, `releve_fin_id`.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+
+Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des relevés. Les positions seront en effet chiffrées avec une clé que seul l'utilisateur détient, et le serveur ne pourra plus les relire.
 
 ## 9. Risques
 
@@ -333,7 +334,7 @@ Le projet est considéré conforme quand :
 | **Gigya** | Service d'identité utilisé par My Renault pour l'authentification. |
 | **Kamereon** | Plateforme cloud de Renault qui expose les données du véhicule. |
 | **Relevé** | Photographie horodatée de l'état du véhicule collectée par Rétro. |
-| **Trajet** | Déplacement reconstitué entre deux relevés (kilométrage en hausse et position modifiée). |
+| **Trajet** | Déplacement reconstitué entre deux relevés (kilométrage en hausse et position modifiée, ou retour au point de départ). |
 | **OSRM** | Moteur de calcul d'itinéraires open source basé sur OpenStreetMap. |
 | **MVP** | Première version minimale utilisable. |
 

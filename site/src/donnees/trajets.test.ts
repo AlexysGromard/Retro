@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest'
+import { detecterTrajets } from './trajets'
+import type { Coordonnees, Releve } from './types'
+
+// Lieux inventés, à plusieurs kilomètres les uns des autres
+const MAISON: Coordonnees = [4.80, 45.70]
+const TRAVAIL: Coordonnees = [4.90, 45.75]
+const MARCHE: Coordonnees = [4.85, 45.80]
+const EN_ROUTE: Coordonnees = [4.84, 45.72]
+
+/** « 8:10 », ou « 32:10 » pour 8 h 10 le lendemain */
+const a = (heure: string) => {
+  const [h, m] = heure.split(':').map(Number)
+  return new Date(Date.UTC(2026, 11, 1, h, m))
+}
+
+/** Relevé vu de `depuis` à `jusqua`, avec la date GPS donnée par la voiture */
+const releve = (depuis: string, jusqua: string, kilometrage: number | null, lieu: Coordonnees | null, gps?: string): Releve => ({
+  depuis: a(depuis), jusqua: a(jusqua), kilometrage,
+  position: lieu && { coordonnees: lieu, transmiseLe: gps ? a(gps) : null },
+})
+
+const depart = releve('6:00', '8:00', 100, MAISON, '5:50')
+
+/** Résumé court d'un trajet : de, vers, début, fin, distance */
+const resume = (releves: Releve[]) => detecterTrajets(releves).map((t) => [
+  t.depart, t.arrivee, t.debut.toISOString().slice(11, 16), t.fin.toISOString().slice(11, 16), t.distanceKm,
+])
+
+describe('detecterTrajets', () => {
+  it('trouve un trajet, daté par la position GPS plutôt que par le relevé', () => {
+    expect(detecterTrajets([depart, releve('8:20', '12:00', 112, TRAVAIL, '8:17')])).toEqual([{
+      id: '2026-12-01T08:00:00.000Z', debut: a('8:00'), fin: a('8:17'), depart: MAISON, arrivee: TRAVAIL,
+      distanceKm: 12, allerRetour: false, departApproximatif: false, coupure: false, provisoire: false,
+    }])
+  })
+
+  it('sépare deux trajets quand la voiture est restée garée entre les deux', () => {
+    expect(resume([depart, releve('8:20', '8:20', 112, TRAVAIL, '8:08'), releve('8:40', '9:00', 120, MARCHE, '8:36')])).toEqual([
+      [MAISON, TRAVAIL, '08:00', '08:08', 12],
+      [TRAVAIL, MARCHE, '08:20', '08:36', 8],
+    ])
+  })
+
+  it('ne coupe un trajet que pour un arrêt de 10 minutes', () => {
+    const pause = (gps: string) => detecterTrajets([depart, releve('8:20', '8:20', 112, TRAVAIL, gps), releve('8:40', '9:00', 120, MARCHE, '8:36')])
+    expect(pause('8:11')).toMatchObject([{ distanceKm: 20, arrivee: MARCHE }])
+    expect(pause('8:10')).toMatchObject([{ distanceKm: 12 }, { distanceKm: 8 }])
+  })
+
+  it('ne coupe pas un trajet quand un relevé est pris en route', () => {
+    expect(resume([depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'), releve('8:20', '12:00', 112, TRAVAIL, '8:17')]))
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:17', 12]])
+  })
+
+  it('attend la seconde donnée quand compteur et position arrivent séparément', () => {
+    const attendu = [[MAISON, TRAVAIL, '08:00', '08:17', 12]]
+    expect(resume([depart, releve('8:20', '8:20', 112, MAISON, '5:50'), releve('8:30', '9:00', 112, TRAVAIL, '8:17')])).toEqual(attendu)
+    expect(resume([depart, releve('8:20', '8:20', 100, TRAVAIL, '8:17'), releve('8:30', '9:00', 112, TRAVAIL, '8:17')])).toEqual(attendu)
+  })
+
+  it('retrouve le trajet après des relevés sans position', () => {
+    expect(resume([depart, releve('8:20', '8:20', 112, null), releve('8:30', '9:00', 112, TRAVAIL, '8:17')]))
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:17', 12]])
+    const longtemps = [depart, releve('8:20', '12:00', 112, null), releve('12:10', '13:00', 112, TRAVAIL, '8:17')]
+    expect(detecterTrajets(longtemps)).toMatchObject([{ distanceKm: 12, fin: a('8:17'), departApproximatif: true, coupure: true }])
+  })
+
+  it('retrouve le trajet après des relevés sans kilométrage', () => {
+    expect(resume([depart, releve('8:20', '12:00', null, TRAVAIL, '8:17'), releve('12:10', '13:00', 112, TRAVAIL, '8:17')]))
+      .toMatchObject([[MAISON, TRAVAIL, expect.any(String), '08:17', 12]])
+  })
+
+  it('se passe de la date GPS quand elle manque', () => {
+    expect(resume([depart, releve('8:20', '12:00', 112, TRAVAIL)])).toEqual([[MAISON, TRAVAIL, '08:00', '08:20', 12]])
+  })
+
+  it("ignore l'imprécision du GPS à l'arrêt", () => {
+    const aCote: Coordonnees = [4.8005, 45.7003]
+    expect(detecterTrajets([depart, releve('8:10', '9:00', 100, aCote, '8:05'), releve('9:10', '9:50', 100, MAISON, '9:05')])).toEqual([])
+  })
+
+  it("compte un aller-retour comme un trajet, sans reporter ses kilomètres sur le suivant", () => {
+    const releves = [depart, releve('8:20', '12:00', 110, MAISON, '8:15'), releve('12:20', '13:00', 122, TRAVAIL, '12:17')]
+    expect(resume(releves)).toEqual([[MAISON, MAISON, '08:00', '08:15', 10], [MAISON, TRAVAIL, '12:00', '12:17', 12]])
+    expect(detecterTrajets(releves).map((t) => t.allerRetour)).toEqual([true, false])
+  })
+
+  it('reconnaît un aller-retour relevé en route, ou fait pendant une coupure de la collecte', () => {
+    expect(detecterTrajets([depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'), releve('8:20', '9:00', 110, MAISON, '8:18')]))
+      .toMatchObject([{ allerRetour: true, distanceKm: 10, departApproximatif: false }])
+    expect(detecterTrajets([depart, releve('18:00', '19:00', 125, MAISON, '17:30')]))
+      .toMatchObject([{ allerRetour: true, distanceKm: 25, debut: a('17:00'), fin: a('17:30'), departApproximatif: true, coupure: true }])
+  })
+
+  it("reconnaît un aller-retour quand la position est transmise avant le compteur", () => {
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 100, MAISON, '8:15'), releve('8:30', '12:00', 110, MAISON, '8:15'), releve('12:20', '13:00', 122, TRAVAIL, '12:17')]))
+      .toMatchObject([{ allerRetour: true, distanceKm: 10 }, { allerRetour: false, distanceKm: 12 }])
+  })
+
+  it("date cet aller-retour par la position, pas par l'arrivée tardive du compteur", () => {
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 100, MAISON, '8:15'), releve('8:30', '12:00', 110, MAISON, '8:15')]))
+      .toMatchObject([{ debut: a('8:03'), fin: a('8:15'), departApproximatif: true, coupure: false }])
+  })
+
+  it("ne fait pas partir un trajet le matin quand le dernier kilomètre du précédent est arrivé en retard", () => {
+    expect(resume([depart, releve('8:20', '8:30', 111, TRAVAIL, '8:12'), releve('8:40', '18:00', 112, TRAVAIL, '8:12'), releve('18:20', '19:00', 122, MAISON, '18:17')]))
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:12', 11], [TRAVAIL, MAISON, '18:03', '18:17', 11]])
+  })
+
+  it("ne prend pas une position sans date pour une position relue, si la voiture les date d'habitude", () => {
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 112, MAISON), releve('8:30', '9:30', 112, MAISON, '5:50')])).toEqual([])
+  })
+
+  it("n'annonce pas d'aller-retour tant que Renault donne l'ancienne position", () => {
+    expect(detecterTrajets([depart, releve('8:20', '9:30', 112, MAISON, '5:50')])).toEqual([])
+    expect(detecterTrajets([depart, releve('8:20', '8:20', 112, MAISON, '8:15')])).toMatchObject([{ allerRetour: true, provisoire: true }])
+  })
+
+  it('part du nouvel endroit après une manœuvre trop courte pour le compteur', () => {
+    expect(resume([depart, releve('8:10', '12:00', 100, EN_ROUTE, '8:05'), releve('12:20', '13:00', 110, TRAVAIL, '12:17')]))
+      .toEqual([[EN_ROUTE, TRAVAIL, '12:00', '12:17', 10]])
+  })
+
+  it("enregistre un seul trajet aux heures incertaines après une coupure de la collecte", () => {
+    expect(detecterTrajets([depart, releve('18:00', '19:00', 125, TRAVAIL, '12:30')])).toMatchObject([
+      { distanceKm: 25, debut: a('12:00'), fin: a('12:30'), departApproximatif: true, coupure: true, provisoire: false },
+    ])
+  })
+
+  it("sépare le trajet d'avant la coupure de celui d'après", () => {
+    expect(resume([depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), releve('32:00', '33:00', 137, MARCHE, '31:30')])).toEqual([
+      [MAISON, TRAVAIL, '08:00', '08:17', 12],
+      [TRAVAIL, MARCHE, '07:00', '07:30', 25],
+    ])
+  })
+
+  it("déduit l'heure de départ de la distance quand Renault donnait encore l'ancienne position en route", () => {
+    expect(detecterTrajets([depart, releve('8:10', '9:00', 150, TRAVAIL, '8:05')])).toMatchObject([
+      { debut: a('7:05'), fin: a('8:05'), departApproximatif: true, coupure: false },
+    ])
+  })
+
+  it("garde provisoire le dernier trajet tant que la voiture n'a pas été vue à l'arrêt", () => {
+    const enRoute = [depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09')]
+    expect(detecterTrajets(enRoute)).toMatchObject([{ distanceKm: 4, provisoire: true }])
+    // Même identifiant, pour que le trajet reste choisi à l'écran quand il s'allonge
+    const plusLoin = releve('8:20', '8:20', 160, TRAVAIL, '8:19')
+    expect(detecterTrajets([...enRoute, plusLoin])[0].id).toBe(detecterTrajets(enRoute)[0].id)
+    expect(detecterTrajets([...enRoute, releve('8:20', '8:30', 112, TRAVAIL, '8:17')])).toMatchObject([{ distanceKm: 12, provisoire: false }])
+  })
+
+  it('repart de la nouvelle valeur si le compteur recule, et ignore un compteur à zéro', () => {
+    expect(resume([depart, releve('8:10', '8:20', 0, MAISON, '5:50'), releve('8:30', '9:00', 112, TRAVAIL, '8:27')]))
+      .toEqual([[MAISON, TRAVAIL, '08:20', '08:27', 12]])
+    expect(resume([depart, releve('8:10', '9:00', 50, MAISON, '5:50'), releve('9:20', '10:00', 60, TRAVAIL, '9:17')]))
+      .toEqual([[MAISON, TRAVAIL, '09:00', '09:17', 10]])
+  })
+
+  it('ne trouve rien sans relevé ou sans aucune position', () => {
+    expect(detecterTrajets([])).toEqual([])
+    expect(detecterTrajets([releve('6:00', '8:00', 100, null), releve('8:20', '9:00', 112, null)])).toEqual([])
+  })
+
+  it('donne exactement les mêmes trajets quand on relance le calcul', () => {
+    const releves = [depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'), releve('8:20', '12:00', 112, TRAVAIL, '8:17')]
+    expect(detecterTrajets(releves)).toEqual(detecterTrajets(structuredClone(releves)))
+  })
+})

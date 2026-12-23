@@ -35,6 +35,15 @@ export interface PointKilometrage {
   premierReleve?: boolean
 }
 
+/** Ce que la voiture a transmis pendant une période ; null pour ce qui n'a pas pu être lu */
+export interface Releve {
+  depuis: Date
+  jusqua: Date
+  kilometrage: number | null
+  position: { coordonnees: Coordonnees; transmiseLe: Date | null } | null
+}
+
+/** Trajet reconstitué par src/donnees/trajets.ts : ses heures sont toujours estimées */
 export interface Trajet {
   id: string
   debut: Date
@@ -42,6 +51,14 @@ export interface Trajet {
   depart: Coordonnees
   arrivee: Coordonnees
   distanceKm: number
+  /** Revenue à son point de départ : on ne sait pas où la voiture est allée */
+  allerRetour: boolean
+  /** Heure de départ déduite de la distance : à afficher sous la forme « vers 8 h » */
+  departApproximatif: boolean
+  /** Des données ont manqué : le trajet peut en regrouper plusieurs, à signaler clairement */
+  coupure: boolean
+  /** La voiture n'a pas encore été vue à l'arrêt : le trajet peut encore s'allonger */
+  provisoire: boolean
 }
 
 export type Commande = 'phares' | 'klaxon'
