@@ -5,6 +5,9 @@ from contextlib import closing
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
+# Plus grand entier que SQLite sait stocker
+ID_MAXIMUM = 2**63 - 1
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicules (
     id INTEGER PRIMARY KEY,

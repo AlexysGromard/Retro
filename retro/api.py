@@ -29,6 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Lifespan
 
 from retro.acces import proteger
+from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
 from retro.reglages import Reglages
 
@@ -42,8 +43,6 @@ CONSTRUIRE = "lancez « npm ci && npm run build » dans le dossier site"
 # Le navigateur ne charge que les fichiers de Rétro (ENF-36), et aucun autre site ne peut afficher la page
 # Les images « data: » et « blob: » sont les icônes de MapLibre
 POLITIQUE = "default-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-# Plus grand entier que SQLite sait stocker
-ID_MAXIMUM = 2**63 - 1
 # Une passkey tient en quelques Ko, et rien d'autre n'est envoyé à l'API
 TAILLE_MAXIMALE = 64 * 1024
 # Temps laissé au relevé et aux réponses en cours quand on arrête Rétro

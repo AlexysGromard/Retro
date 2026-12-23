@@ -1,0 +1,137 @@
+import { useState, type FormEvent } from 'react'
+import { ApiMuette } from '../composants/ApiMuette'
+import { Bouton } from '../composants/Bouton'
+import { Panneau } from '../composants/Panneau'
+import {
+  creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerPasskey, type CodesCrees, type Demande, type Passkey,
+} from '../donnees/acces'
+import { useActualisation } from '../donnees/useActualisation'
+import { useDemande } from '../donnees/useDemande'
+import styles from './Compte.module.css'
+
+const jour = (date: string) => new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** Passkeys et codes de récupération. Les modifier demande une passkey vérifiée il y a peu (EF-47, EF-48). */
+export function Compte({ onCodes }: { onCodes: (codes: CodesCrees) => void }) {
+  const { donnees: compte, erreur: coupure, reessayer } = useActualisation('compte', lireCompte)
+  const { enCours, erreur, lancer, annuler } = useDemande()
+  const [ouverte, setOuverte] = useState<{ id: number; pour: 'renommer' | 'supprimer' }>()
+
+  const occupe = enCours !== undefined
+
+  async function modifier(demande: Demande, agir: (annulation: AbortSignal) => Promise<void>) {
+    if (await lancer(demande, agir)) setOuverte(undefined)
+    reessayer()
+  }
+
+  if (!compte) {
+    return <main className={styles.page}>{coupure && <ApiMuette onReessayer={reessayer} />}</main>
+  }
+  const { identifiant, confirme, passkeys, codesRestants, codesGardes } = compte
+  return (
+    <main className={styles.page}>
+      <a className={styles.retour} href="#">← Ma voiture</a>
+      <h1 className={styles.titre}>Mon compte</h1>
+      <p className={styles.doux}>{identifiant}</p>
+      {!confirme && (
+        <section className={styles.confirmation}>
+          <p>Pour modifier votre compte, confirmez que c'est bien vous.</p>
+          <Bouton disabled={occupe} onClick={() => void modifier('connexion', (a) => demanderPasskey('connexion', a))}>
+            Confirmer avec ma passkey
+          </Bouton>
+          <a className={styles.lien} href="#recuperation">J'ai perdu ma passkey</a>
+        </section>
+      )}
+      {occupe && enCours !== 'modification' && (
+        <section className={styles.confirmation}>
+          <p role="status">En attente de votre appareil…</p>
+          <Bouton discret onClick={annuler}>Annuler</Bouton>
+        </section>
+      )}
+      <p role="alert" className={styles.erreur}>{erreur}</p>
+
+      <Panneau titre="Passkeys" precision={passkeys.length > 1 && `${passkeys.length} passkeys`}>
+        <p className={styles.doux}>
+          {passkeys.length === 1
+            ? 'Ajoutez-en une seconde, par exemple sur votre téléphone : vous garderez votre compte si vous perdez cet appareil.'
+            : 'Supprimez celles que vous n\'avez plus. Les autres appareils connectés seront alors déconnectés.'}
+        </p>
+        <ul className={styles.liste}>
+          {passkeys.map((passkey) => (
+            <li key={passkey.id} className={styles.passkey}>
+              {ouverte?.id === passkey.id && ouverte.pour === 'renommer' ? (
+                <Renommer passkey={passkey} occupe={occupe} onAnnuler={() => setOuverte(undefined)}
+                  onNom={(nom) => void modifier('modification', () => renommerPasskey(passkey.id, nom))} />
+              ) : (
+                <>
+                  <div className={styles.description}>
+                    <p className={styles.nom}>
+                      {passkey.nom} {passkey.actuelle && <span className={styles.actuelle}>Cette connexion</span>}
+                    </p>
+                    <p className={styles.doux}>
+                      Créée le {jour(passkey.creeeLe)}{passkey.utiliseeLe && `, dernière connexion le ${jour(passkey.utiliseeLe)}`}
+                    </p>
+                  </div>
+                  {confirme && ouverte?.id !== passkey.id && (
+                    <div className={styles.boutons}>
+                      <Bouton discret disabled={occupe} onClick={() => setOuverte({ id: passkey.id, pour: 'renommer' })}>Renommer</Bouton>
+                      {!passkey.actuelle && (
+                        <Bouton discret disabled={occupe} onClick={() => setOuverte({ id: passkey.id, pour: 'supprimer' })}>Supprimer</Bouton>
+                      )}
+                    </div>
+                  )}
+                  {confirme && ouverte?.id === passkey.id && (
+                    <div className={styles.boutons}>
+                      <p className={styles.question}>Elle n'ouvrira plus votre compte.</p>
+                      <Bouton disabled={occupe} onClick={() => void modifier('modification', () => supprimerPasskey(passkey.id))}>Supprimer</Bouton>
+                      <Bouton discret disabled={occupe} onClick={() => setOuverte(undefined)}>Garder</Bouton>
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {confirme && (
+          <div className={styles.boutons}>
+            <Bouton disabled={occupe} onClick={() => void modifier('ajout', (a) => demanderPasskey('ajout', a))}>Ajouter une passkey</Bouton>
+          </div>
+        )}
+      </Panneau>
+
+      <Panneau titre="Codes de récupération" precision={codesRestants > 0 && `${codesRestants} encore valable${codesRestants > 1 ? 's' : ''}`}>
+        <p className={styles.doux}>
+          {codesRestants === 0 && 'Vous n\'avez aucun code : si vous perdez vos passkeys, vous perdez votre compte et l\'historique de vos positions.'}
+          {codesRestants > 0 && codesGardes && 'Un code rouvre votre compte si vous perdez vos passkeys. En créer de nouveaux annule les précédents.'}
+          {codesRestants > 0 && !codesGardes && 'Vous n\'avez pas confirmé avoir mis vos derniers codes en lieu sûr. Dans le doute, remplacez-les : les précédents ne marchent plus.'}
+        </p>
+        {confirme && (
+          <div className={styles.boutons}>
+            <Bouton discret={codesRestants > 0 && codesGardes} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
+              {codesRestants > 0 ? 'Remplacer mes codes' : 'Créer mes codes'}
+            </Bouton>
+          </div>
+        )}
+      </Panneau>
+    </main>
+  )
+}
+
+function Renommer({ passkey, occupe, onNom, onAnnuler }: {
+  passkey: Passkey; occupe: boolean; onNom: (nom: string) => void; onAnnuler: () => void
+}) {
+  const [nom, setNom] = useState(passkey.nom)
+  function valider(evenement: FormEvent) {
+    evenement.preventDefault()
+    onNom(nom)
+  }
+  return (
+    <form className={styles.renommer} onSubmit={valider}>
+      <input aria-label="Nom de la passkey" value={nom} onChange={(e) => setNom(e.target.value)} required maxLength={50} autoFocus />
+      <div className={styles.boutons}>
+        <Bouton type="submit" disabled={occupe || !nom.trim()}>Enregistrer</Bouton>
+        <Bouton discret onClick={onAnnuler}>Annuler</Bouton>
+      </div>
+    </form>
+  )
+}

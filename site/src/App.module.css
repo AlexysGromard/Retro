@@ -4,6 +4,17 @@
 .chargement { color: var(--texte-doux); animation: apparition 0s 0.4s backwards; }
 @keyframes apparition { from { visibility: hidden; } }
 
-.pied { width: 100%; max-width: var(--largeur); margin: 0 auto; padding: 0 var(--marge) 32px; color: var(--erreur); }
-.deconnexion { min-height: 44px; padding: 0; border: 0; background: none; color: var(--texte-doux); text-decoration: underline; }
-.deconnexion:hover { color: var(--texte); }
+.rappel { padding: 12px var(--marge); background: var(--panneau-fort); text-align: center; }
+
+.pied {
+  width: 100%;
+  max-width: var(--largeur);
+  margin: 0 auto;
+  padding: 0 var(--marge) 32px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+.pied p { width: 100%; color: var(--erreur); }
+.lien { min-height: 44px; padding: 0; border: 0; display: flex; align-items: center; background: none; color: var(--texte-doux); text-decoration: underline; }
+.lien:hover { color: var(--texte); }

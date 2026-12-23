@@ -1,6 +1,7 @@
 import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { expliquer, ouvrirSession, type Action } from './acces'
+import { creerCodes, demanderPasskey, expliquer, recupererCompte, type Action } from './acces'
+import { prouver } from './codes'
 
 vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: vi.fn(), startRegistration: vi.fn(), WebAuthnAbortService: { cancelCeremony: vi.fn() },
@@ -14,24 +15,27 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-describe('ouvrirSession', () => {
-  it.each([['inscription', startRegistration], ['connexion', startAuthentication]] as const)(
-    "%s : transmet les options de l'API à l'appareil, puis sa passkey à l'API", async (action, appareil) => {
+describe('demanderPasskey', () => {
+  it.each([
+    ['inscription', '/api/inscription', startRegistration], ['connexion', '/api/connexion', startAuthentication],
+    ['ajout', '/api/passkeys', startRegistration],
+  ] as const)(
+    "%s : transmet les options de l'API à l'appareil, puis sa passkey à l'API", async (action, chemin, appareil) => {
       const api = vi.fn().mockResolvedValueOnce(Response.json({ challenge: 'abc' })).mockResolvedValueOnce(vide())
       vi.stubGlobal('fetch', api)
       vi.mocked(appareil as () => Promise<unknown>).mockResolvedValue({ id: 'passkey' })
-      await ouvrirSession(action, new AbortController().signal)
+      await demanderPasskey(action, new AbortController().signal)
       expect(appareil).toHaveBeenCalledWith({ optionsJSON: { challenge: 'abc' } })
       expect(api.mock.calls.map(([adresse, { method, body }]) => [method, adresse, body])).toEqual([
-        ['POST', `/api/${action}/options`, undefined],
-        ['POST', `/api/${action}`, '{"id":"passkey"}'],
+        ['POST', `${chemin}/options`, undefined],
+        ['POST', chemin, '{"id":"passkey"}'],
       ])
     })
 
   it("n'ouvre pas la fenêtre de l'appareil si l'on annule pendant que l'API répond", async () => {
     const essai = new AbortController()
     vi.stubGlobal('fetch', async () => { essai.abort(); return Response.json({}) })
-    await expect(ouvrirSession('inscription', essai.signal)).rejects.toThrow()
+    await expect(demanderPasskey('inscription', essai.signal)).rejects.toThrow()
     expect(startRegistration).not.toHaveBeenCalled()
   })
 
@@ -40,16 +44,38 @@ describe('ouvrirSession', () => {
     const api = vi.fn(async () => Response.json({}))
     vi.stubGlobal('fetch', api)
     vi.mocked(startRegistration).mockImplementation(async () => { essai.abort(); return {} as never })
-    await expect(ouvrirSession('inscription', essai.signal)).rejects.toThrow()
+    await expect(demanderPasskey('inscription', essai.signal)).rejects.toThrow()
     expect(WebAuthnAbortService.cancelCeremony).toHaveBeenCalledOnce()
     expect(api).toHaveBeenCalledOnce()
+  })
+})
+
+describe('codes de récupération', () => {
+  it("n'envoie que des preuves, jamais les codes", async () => {
+    const api = vi.fn().mockResolvedValueOnce(Response.json({ identifiant: 'retro-abc234' })).mockResolvedValueOnce(vide())
+    vi.stubGlobal('fetch', api)
+    const { identifiant, codes } = await creerCodes()
+    expect(identifiant).toBe('retro-abc234')
+    expect(codes).toHaveLength(10)
+    const [adresse, { method, body }] = api.mock.calls[1]
+    expect([method, adresse]).toEqual(['PUT', '/api/codes'])
+    expect(JSON.parse(body).preuves).toEqual(await Promise.all(codes.map(prouver)))
+    for (const code of codes) expect(body).not.toContain(code)
+  })
+
+  it("n'envoie que la preuve du code tapé", async () => {
+    const api = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(vide())
+    vi.stubGlobal('fetch', api)
+    await recupererCompte('0123456789ABCDEFGHJKMNPQR', new AbortController().signal)
+    expect(JSON.stringify(api.mock.calls)).not.toContain('ABCDE')
+    expect(api.mock.calls[0][1].body).toBe(JSON.stringify({ preuve: await prouver('0123456789ABCDEFGHJKMNPQR') }))
   })
 })
 
 /** Message montré quand l'API donne cette réponse. */
 async function apresReponse(reponse: () => Promise<Response>, action: Action = 'connexion') {
   vi.stubGlobal('fetch', vi.fn(reponse))
-  return ouvrirSession(action, new AbortController().signal).then(() => 'aucune erreur', (e: unknown) => expliquer(e, action))
+  return demanderPasskey(action, new AbortController().signal).then(() => 'aucune erreur', (e: unknown) => expliquer(e, action))
 }
 
 describe('expliquer', () => {
@@ -69,6 +95,8 @@ describe('expliquer', () => {
   it.each([
     ['inscription', 'NotAllowedError', "Aucun compte n'a été créé"],
     ['connexion', 'NotAllowedError', "La connexion n'a pas abouti"],
+    ['recuperation', 'NotAllowedError', 'Votre code est toujours valable'],
+    ['ajout', 'InvalidStateError', 'Cet appareil a déjà une passkey'],
     ['connexion', 'NotSupportedError', "n'a pas pu utiliser de passkey"],
   ] as const)('%s : traduit %s', (action, nom, message) => {
     expect(expliquer(erreur(nom), action)).toMatch(message)

@@ -5,6 +5,7 @@ import json
 import os
 import struct
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from uuid import UUID
 
 import cbor2
 from cryptography.hazmat.primitives import hashes
@@ -18,8 +19,9 @@ def b64(octets):
 
 
 class Appareil:
-    def __init__(self, origine="http://localhost:8000"):
+    def __init__(self, origine="http://localhost:8000", modele="00000000-0000-0000-0000-000000000000"):
         self.origine = origine
+        self.modele = UUID(modele).bytes  # « AAGUID » : le gestionnaire qui garde la passkey
         self.cle = ec.generate_private_key(ec.SECP256R1())
         self.identifiant = os.urandom(32)
         self.compte = None
@@ -43,7 +45,7 @@ class Appareil:
     def creer(self, options, verifie=True):
         n = self.cle.public_key().public_numbers()
         cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
-        jointe = bytes(16) + struct.pack(">H", len(self.identifiant)) + self.identifiant + cose
+        jointe = self.modele + struct.pack(">H", len(self.identifiant)) + self.identifiant + cose
         donnees = self._donnees(options["rp"]["id"], verifie, jointe, CLE_JOINTE)
         self.compte = urlsafe_b64decode(options["user"]["id"] + "==")
         return self._reponse(

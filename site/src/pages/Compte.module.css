@@ -1,0 +1,60 @@
+.page { width: 100%; max-width: 760px; margin: 0 auto; padding: 32px var(--marge) 48px; display: grid; gap: 16px; }
+.retour { width: fit-content; min-height: 44px; display: flex; align-items: center; color: var(--texte-doux); }
+.titre { font-size: 32px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
+.doux { color: var(--texte-doux); }
+.doux strong { color: var(--texte); font-weight: 600; }
+/* Toujours présente, pour être lue à voix haute quand le message arrive */
+.erreur { color: var(--erreur); }
+.erreur:empty { position: absolute; }
+
+.confirmation {
+  padding: 16px var(--espace);
+  border-radius: var(--rayon);
+  background: var(--panneau-fort);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.boutons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.liste { margin: 0; padding: 0; list-style: none; }
+.passkey {
+  padding: 16px 0;
+  border-top: 1px solid var(--trait);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.description { min-width: 0; }
+.nom { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.question { margin-right: 8px; }
+.actuelle { margin-left: 4px; padding: 2px 10px; border-radius: 12px; background: var(--panneau-fort); color: var(--texte-doux); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.lien { min-height: 44px; display: flex; align-items: center; color: var(--texte-doux); }
+.renommer { width: 100%; display: flex; flex-wrap: wrap; gap: 12px; }
+.renommer input {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: var(--fond);
+  color: var(--texte);
+  font: inherit;
+}
+
+.codes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px 32px;
+  font: 600 16px/1.6 ui-monospace, monospace;
+}
+@media (min-width: 700px) {
+  .codes { grid-template-columns: repeat(2, max-content); }
+}

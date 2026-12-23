@@ -1,15 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
-import { lireAcces, seDeconnecter } from './donnees/acces'
+import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
 import { useActualisation } from './donnees/useActualisation'
 import { Accueil } from './pages/Accueil'
+import { Codes } from './pages/Codes'
+import { Compte } from './pages/Compte'
 import { Vehicule } from './pages/Vehicule'
 
-/** Montre l'accueil ou la voiture, selon que l'on est connecté. Relu chaque minute : une session fermée ramène à l'accueil. */
+/** Montre l'accueil, la voiture ou le compte. L'accès est relu chaque minute : une session fermée ramène à l'accueil. */
 export function App() {
   const { donnees: acces, erreur, reessayer } = useActualisation('acces', lireAcces)
+  const [codes, setCodes] = useState<CodesCrees>()
+  const ancre = useAncre()
+  // Chaque page s'ouvre en haut
+  useEffect(() => { scrollTo(0, 0) }, [ancre, codes])
 
+  // Avant tout le reste : ces codes ne pourront plus être affichés
+  if (codes) return <Codes creation={codes} onFini={() => { setCodes(undefined); reessayer() }} />
   if (!acces) {
     return (
       <main className={styles.seul}>
@@ -17,23 +25,41 @@ export function App() {
       </main>
     )
   }
-  if (!acces.connecte) return <Accueil action={acces.inscriptionOuverte ? 'inscription' : 'connexion'} onFini={reessayer} />
+  if (acces.inscriptionOuverte) return <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
+  // Aussi avec une session ouverte, quand sa passkey est perdue
+  if (ancre === '#recuperation') return <Accueil etape="recuperation" onFini={reessayer} />
+  if (!acces.connecte) return <Accueil etape="connexion" onFini={reessayer} />
+  if (ancre === '#compte') return <Compte onCodes={setCodes} />
   return (
     <>
+      {acces.sansCodes && (
+        <p className={styles.rappel}>
+          Sans codes de récupération en lieu sûr, perdre votre passkey vous ferait perdre votre compte. <a href="#compte">Créer mes codes</a>
+        </p>
+      )}
       <Vehicule />
-      <Deconnexion />
+      <Pied />
     </>
   )
 }
 
-function Deconnexion() {
+/** Partie de l'adresse après « # », qui choisit la page : le bouton « précédent » du navigateur marche. */
+function useAncre() {
+  return useSyncExternalStore((prevenir) => {
+    addEventListener('hashchange', prevenir)
+    return () => removeEventListener('hashchange', prevenir)
+  }, () => location.hash)
+}
+
+function Pied() {
   const [echec, setEchec] = useState(false)
   // Recharger la page efface aussi les données gardées en mémoire
   const deconnecter = () => seDeconnecter().then(() => location.reload(), () => setEchec(true))
   return (
     <footer className={styles.pied}>
       {echec && <p role="alert">Vous êtes toujours connecté : Rétro ne répond pas. Réessayez.</p>}
-      <button type="button" className={styles.deconnexion} onClick={() => void deconnecter()}>Se déconnecter</button>
+      <a className={styles.lien} href="#compte">Mon compte</a>
+      <button type="button" className={styles.lien} onClick={() => void deconnecter()}>Se déconnecter</button>
     </footer>
   )
 }

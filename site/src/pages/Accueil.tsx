@@ -1,72 +1,122 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Bouton } from '../composants/Bouton'
 import { Silhouette } from '../composants/Silhouette'
-import { expliquer, ouvrirSession, type Action } from '../donnees/acces'
+import { creerCodes, demanderPasskey, recupererCompte, type CodesCrees } from '../donnees/acces'
+import { lireCode } from '../donnees/codes'
+import { useDemande } from '../donnees/useDemande'
 import styles from './Accueil.module.css'
 
-const TEXTES = {
-  inscription: {
-    titre: 'Créez votre compte',
-    explication: 'Votre appareil va enregistrer une passkey. Vous l\'ouvrirez avec votre empreinte, votre visage ou le code de l\'appareil : Rétro ne demande ni mot de passe ni adresse e-mail.',
-    bouton: 'Créer mon compte',
-  },
-  connexion: {
-    titre: 'Content de vous revoir',
-    explication: 'Connectez-vous avec la passkey enregistrée sur votre appareil.',
-    bouton: 'Se connecter',
-  },
-}
+interface Inscrire { onFini: () => void; onCodes: (codes: CodesCrees) => void }
 
-/** Seul écran visible sans être connecté. */
-export function Accueil({ action, onFini }: { action: Action; onFini: () => void }) {
-  const [essai, setEssai] = useState<AbortController>()
-  const [erreur, setErreur] = useState<string>()
-  const textes = TEXTES[action]
-
-  async function continuer() {
-    const nouvel = new AbortController()
-    setEssai(nouvel)
-    setErreur(undefined)
-    let echec: string | undefined
-    try {
-      await ouvrirSession(action, nouvel.signal)
-    } catch (e) {
-      echec = expliquer(e, action)
-    }
-    // Un essai annulé ne change plus rien à l'écran : un autre a pu commencer
-    if (!nouvel.signal.aborted) {
-      setEssai(undefined)
-      setErreur(echec)
-    }
-    // Même après un échec : le compte a pu être créé juste avant une coupure du réseau
-    onFini()
-  }
-
-  // L'écran redevient libre tout de suite, même si l'appareil ne répond pas à l'annulation
-  function annuler() {
-    essai?.abort()
-    setEssai(undefined)
-  }
-
+/**
+ * Seul écran visible sans être connecté.
+ * `onFini` est appelé après chaque essai, même raté : le compte a pu être créé juste avant une coupure du réseau.
+ */
+export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 'connexion' | 'recuperation'; onFini: () => void }) {
   return (
     <main className={styles.accueil}>
       <div className={styles.contenu}>
         <p className={styles.marque}>Rétro</p>
         <Silhouette effet={null} className={styles.voiture} />
         <div className={styles.texte}>
-          <h1 className={styles.titre}>{textes.titre}</h1>
-          <p className={styles.explication}>{textes.explication}</p>
-          {action === 'inscription' && (
-            <p className={styles.explication}>Gardez-la précieusement : on ne peut pas encore retrouver un compte sans sa passkey.</p>
-          )}
-          <div className={styles.actions}>
-            <button type="button" className={styles.bouton} disabled={essai !== undefined} onClick={() => void continuer()}>
-              {essai ? 'En attente de votre appareil…' : textes.bouton}
-            </button>
-            {essai && <button type="button" className={styles.annuler} onClick={annuler}>Annuler</button>}
-          </div>
-          <p role="alert" className={styles.erreur}>{erreur}</p>
+          {props.etape === 'inscription' && <Inscription onFini={props.onFini} onCodes={props.onCodes} />}
+          {props.etape === 'connexion' && <Connexion onFini={props.onFini} />}
+          {props.etape === 'recuperation' && <Recuperation onFini={props.onFini} />}
         </div>
       </div>
     </main>
+  )
+}
+
+function Inscription({ onFini, onCodes }: Inscrire) {
+  const { enCours, erreur, lancer, annuler } = useDemande()
+
+  async function inscrire() {
+    await lancer('inscription', async (annulation) => {
+      await demanderPasskey('inscription', annulation)
+      location.hash = 'compte'
+      // En cas d'échec, l'écran principal propose de les créer
+      await creerCodes().then(onCodes, () => undefined)
+    })
+    onFini()
+  }
+
+  return (
+    <>
+      <h1 className={styles.titre}>Créez votre compte</h1>
+      <p className={styles.explication}>
+        Votre appareil va enregistrer une passkey. Vous l'ouvrirez avec votre empreinte, votre visage ou le code de
+        l'appareil : Rétro ne demande ni mot de passe ni adresse e-mail.
+      </p>
+      <p className={styles.explication}>
+        Rétro vous donnera ensuite des codes de récupération. Si vous perdez à la fois vos passkeys et ces codes, vous
+        perdez votre compte et l'historique de vos positions.
+      </p>
+      <div className={styles.actions}>
+        <Bouton disabled={enCours !== undefined} onClick={() => void inscrire()}>{enCours ? 'En attente de votre appareil…' : 'Créer mon compte'}</Bouton>
+        {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
+      </div>
+      <p role="alert" className={styles.erreur}>{erreur}</p>
+    </>
+  )
+}
+
+function Connexion({ onFini }: { onFini: () => void }) {
+  const { enCours, erreur, lancer, annuler } = useDemande()
+
+  async function connecter() {
+    await lancer('connexion', (annulation) => demanderPasskey('connexion', annulation))
+    onFini()
+  }
+
+  return (
+    <>
+      <h1 className={styles.titre}>Content de vous revoir</h1>
+      <p className={styles.explication}>Connectez-vous avec la passkey enregistrée sur votre appareil.</p>
+      <div className={styles.actions}>
+        <Bouton disabled={enCours !== undefined} onClick={() => void connecter()}>{enCours ? 'En attente de votre appareil…' : 'Se connecter'}</Bouton>
+        {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
+      </div>
+      <p role="alert" className={styles.erreur}>{erreur}</p>
+      {!enCours && <a className={styles.lien} href="#recuperation">J'ai perdu ma passkey</a>}
+    </>
+  )
+}
+
+function Recuperation({ onFini }: { onFini: () => void }) {
+  const { enCours, erreur, lancer, annuler } = useDemande()
+  const [saisie, setSaisie] = useState('')
+  const [incomplet, setIncomplet] = useState(false)
+
+  async function recuperer(evenement: FormEvent) {
+    evenement.preventDefault()
+    const code = lireCode(saisie)
+    setIncomplet(!code)
+    if (!code) return
+    if (await lancer('recuperation', (annulation) => recupererCompte(code, annulation))) location.hash = 'compte'
+    onFini()
+  }
+
+  return (
+    <form onSubmit={(e) => void recuperer(e)}>
+      <h1 className={styles.titre}>Retrouvez votre compte</h1>
+      <p className={styles.explication}>
+        Tapez un de vos codes de récupération, puis créez une nouvelle passkey. Le code ne pourra plus servir, et vos
+        autres appareils seront déconnectés.
+      </p>
+      <label className={styles.etiquette} htmlFor="code">Code de récupération</label>
+      {/* Sans correction : certains navigateurs envoient le texte à un service en ligne pour le vérifier */}
+      <input id="code" className={styles.code} value={saisie} onChange={(e) => setSaisie(e.target.value)} disabled={enCours !== undefined}
+        placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+        aria-invalid={incomplet} aria-describedby="erreur" autoFocus />
+      <div className={styles.actions}>
+        <Bouton type="submit" disabled={enCours !== undefined}>{enCours ? 'En attente de votre appareil…' : 'Créer une passkey'}</Bouton>
+        {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
+      </div>
+      <p id="erreur" role="alert" className={styles.erreur}>
+        {incomplet ? 'Ce code n\'est pas complet : il compte 25 lettres et chiffres.' : erreur}
+      </p>
+      {!enCours && <a className={styles.lien} href="#">Retour</a>}
+    </form>
   )
 }

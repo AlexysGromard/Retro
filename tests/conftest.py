@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from appareil import Appareil
 from fastapi.testclient import TestClient
@@ -18,6 +20,18 @@ class Navigateur(TestClient):
         options = self.post("/api/inscription/options").json()
         assert self.post("/api/inscription", json=appareil.creer(options)).status_code == 204
         return appareil
+
+
+@pytest.fixture
+def avancer(monkeypatch):
+    """Avance l'horloge de quelques secondes."""
+    vrai, decalage = time.time, [0]
+    monkeypatch.setattr(time, "time", lambda: vrai() + decalage[0])
+
+    def avancer(secondes):
+        decalage[0] += secondes
+
+    return avancer
 
 
 @pytest.fixture
