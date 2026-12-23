@@ -30,9 +30,9 @@ def navigateur(dossier):
 
 
 def test_inscription_deconnexion_puis_reconnexion(navigateur):
-    assert navigateur.get("/api/session").json() == {"connecte": False, "inscriptionOuverte": True, "sansCodes": False}
+    assert navigateur.get("/api/session").json() == {"connecte": False, "sansCodes": False}
     appareil = navigateur.inscrire()
-    assert navigateur.get("/api/session").json() == {"connecte": True, "inscriptionOuverte": False, "sansCodes": True}
+    assert navigateur.get("/api/session").json() == {"connecte": True, "sansCodes": True}
     assert navigateur.get("/api/vehicules").status_code == 200
     ancienne = dict(navigateur.cookies)
     assert navigateur.delete("/api/session").status_code == 204
@@ -111,8 +111,6 @@ def test_reponse_malformee_refusee_sans_detail(navigateur, corps, caplog):
 
 
 def test_refus_explique(navigateur):
-    navigateur.inscrire()
-    assert navigateur.post("/api/inscription/options").status_code == 403
     inconnu = Appareil()
     inconnu.compte = b"x"
     options = navigateur.post("/api/connexion/options").json()

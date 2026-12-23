@@ -57,6 +57,7 @@ function Inscription({ onFini, onCodes }: Inscrire) {
         {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
       </div>
       <p role="alert" className={styles.erreur}>{erreur}</p>
+      {!enCours && <a className={styles.lien} href="#">J'ai déjà un compte</a>}
     </>
   )
 }
@@ -71,11 +72,16 @@ function Connexion({ onFini }: { onFini: () => void }) {
 
   return (
     <>
-      <h1 className={styles.titre}>Content de vous revoir</h1>
-      <p className={styles.explication}>Connectez-vous avec la passkey enregistrée sur votre appareil.</p>
+      <h1 className={styles.titre}>Bienvenue</h1>
+      <p className={styles.explication}>
+        Retrouvez les trajets et le kilométrage de votre voiture. Pour votre première visite, créez un compte : les
+        autres comptes ne verront pas vos voitures.
+      </p>
       <div className={styles.actions}>
         <Bouton disabled={enCours !== undefined} onClick={() => void connecter()}>{enCours ? 'En attente de votre appareil…' : 'Se connecter'}</Bouton>
-        {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
+        {enCours
+          ? <Bouton discret onClick={annuler}>Annuler</Bouton>
+          : <Bouton discret onClick={() => { location.hash = 'inscription' }}>Créer un compte</Bouton>}
       </div>
       <p role="alert" className={styles.erreur}>{erreur}</p>
       {!enCours && <a className={styles.lien} href="#recuperation">J'ai perdu ma passkey</a>}

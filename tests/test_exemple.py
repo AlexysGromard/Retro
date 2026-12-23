@@ -7,7 +7,7 @@ from retro.base import Base
 
 def test_la_base_d_exemple_couvre_les_cas_du_site(tmp_path, connecte):
     base = Base(tmp_path / "b.sqlite")
-    remplir(base, datetime.now(UTC))
+    remplir(base, None, datetime.now(UTC))
     api = connecte(tmp_path / "b.sqlite")
     clio, zoe, twingo = api.get("/api/vehicules").json()
     assert (clio["connecte"], zoe["connecte"], twingo["connecte"]) == (True, True, False)

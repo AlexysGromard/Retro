@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chargerFiche, chargerVehicules } from './api'
+import { chargerFiche, chargerVehicules, ErreurApi } from './api'
 
 const signal = new AbortController().signal
 
@@ -17,13 +17,12 @@ describe('chargerVehicules', () => {
   })
 
   it.each([
-    ['connexion', 'aucun compte My Renault n\'est connecté', () => new Response('{}', { status: 503 })],
-    ['api', 'le proxy ne joint pas l\'API', () => new Response('', { status: 500 })],
-    ['api', 'une page répond à la place de l\'API', () => new Response('<!doctype html>')],
-    ['api', 'le réseau est coupé', () => Promise.reject(new TypeError('Failed to fetch'))],
-  ])('erreur « %s » quand %s', async (cause, _cas, reponse) => {
+    ['le proxy ne joint pas l\'API', () => new Response('', { status: 500 })],
+    ['une page répond à la place de l\'API', () => new Response('<!doctype html>')],
+    ['le réseau est coupé', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('erreur quand %s', async (_cas, reponse) => {
     simuler({ '/api/vehicules': reponse })
-    await expect(chargerVehicules('', signal)).rejects.toMatchObject({ cause })
+    await expect(chargerVehicules('', signal)).rejects.toBeInstanceOf(ErreurApi)
   })
 })
 

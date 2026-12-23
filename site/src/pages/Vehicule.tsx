@@ -21,17 +21,13 @@ export function Vehicule() {
   if (!vehicule) {
     return (
       <main className={styles.seul}>
-        {liste.erreur === 'api' && <ApiMuette onReessayer={liste.reessayer} />}
-        {liste.erreur === 'connexion' && (
+        {liste.erreur && <ApiMuette onReessayer={liste.reessayer} />}
+        {liste.donnees && !liste.erreur && (
           <Message titre="Connectez votre compte My Renault" onReessayer={liste.reessayer}>
             Dans un autre terminal, lancez <code>uv run python -m retro.connexion</code>, ou avec
             Docker <code>docker compose exec collecteur python -m retro.connexion</code>.
-            Votre voiture apparaîtra ici toute seule.
-          </Message>
-        )}
-        {liste.donnees && !liste.erreur && (
-          <Message titre="Aucune voiture pour l'instant" onReessayer={liste.reessayer}>
-            Elle apparaîtra ici après le premier relevé. Si rien ne vient, les messages de Rétro dans le terminal disent pourquoi.
+            Votre voiture apparaîtra ici après le premier relevé. Si rien ne vient, les messages de Rétro dans le terminal
+            disent pourquoi.
           </Message>
         )}
         {!liste.donnees && !liste.erreur && <p role="status" className={styles.chargement}>Chargement…</p>}
@@ -42,11 +38,11 @@ export function Vehicule() {
   const etat = fiche?.etat
   return (
     <main>
-      {(fiche || !vehicule.connecte) && (erreur ?? liste.erreur) && (
+      {(fiche || !vehicule.connecte) && (erreur || liste.erreur) && (
         <p role="status" className={styles.coupure}>Rétro ne répond plus. L'écran affiche les dernières données reçues.</p>
       )}
       <Heros vehicules={liste.donnees ?? []} vehicule={vehicule} onChoisir={setChoisi}
-        etat={etat} erreur={!fiche && erreur !== undefined} maintenant={maintenant} />
+        etat={etat} erreur={!fiche && erreur} maintenant={maintenant} />
       <div className={styles.contenu}>
         {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
         {etat && <CartePosition key={vehicule.id} etat={etat} trajets={fiche.trajets} gareeDepuis={fiche.gareeDepuis} maintenant={maintenant} />}

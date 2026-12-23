@@ -3,16 +3,8 @@ import { parJour } from './kilometrage'
 import { reconstituer, type Parcours } from './trajets'
 import type { EtatVehicule, PointKilometrage, Releve, Vehicule } from './types'
 
-/** « connexion » : l'API répond, mais aucun compte My Renault n'a encore été connecté. « api » : elle ne répond pas correctement. */
-export type CauseErreur = 'api' | 'connexion'
-
-export class ErreurApi extends Error {
-  readonly cause: CauseErreur
-  constructor(cause: CauseErreur) {
-    super(`Lecture impossible (${cause})`)
-    this.cause = cause
-  }
-}
+/** L'API ne répond pas, ou pas correctement. */
+export class ErreurApi extends Error {}
 
 const DELAI_MS = 10_000
 /** Période dans laquelle on cherche les derniers trajets */
@@ -24,9 +16,9 @@ export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
     reponse = await fetch(`/api${chemin}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(DELAI_MS)]) })
     if (reponse.ok) return await reponse.json() as T
   } catch {
-    throw new ErreurApi('api')
+    throw new ErreurApi()
   }
-  throw new ErreurApi(reponse.status === 503 ? 'connexion' : 'api')
+  throw new ErreurApi()
 }
 
 interface VehiculeApi { id: number; modele: string | null; connecte: boolean }

@@ -5,8 +5,6 @@ import { nouveauxCodes, prouver } from './codes'
 
 export interface Acces {
   connecte: boolean
-  /** Faux dès qu'un compte existe : il n'y en a qu'un pour l'instant */
-  inscriptionOuverte: boolean
   /** Connecté, mais sans code encore valable et mis en lieu sûr */
   sansCodes: boolean
 }

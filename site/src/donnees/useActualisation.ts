@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ErreurApi, type CauseErreur } from './api'
 
 /** Le collecteur relève la voiture toutes les 10 minutes : relire chaque minute suffit */
 const INTERVALLE_MS = 60_000
 /** Après une erreur, on réessaie plus vite, par exemple le temps que l'API démarre */
 const APRES_ERREUR_MS = 10_000
 
-interface Lecture<C, T> { cle: C; donnees?: T; erreur?: CauseErreur }
+interface Lecture<C, T> { cle: C; donnees?: T; erreur?: boolean }
 
 /**
  * Charge des données puis les relit régulièrement tant que la page est visible.
@@ -33,10 +32,9 @@ export function useActualisation<C extends string | number, T>(
       try {
         const donnees = await charger(cle, arret.signal)
         if (!arret.signal.aborted) setLecture({ cle, donnees })
-      } catch (e) {
+      } catch {
         delai = APRES_ERREUR_MS
-        const erreur = e instanceof ErreurApi ? e.cause : 'api'
-        if (!arret.signal.aborted) setLecture((avant) => ({ cle, donnees: avant?.cle === cle ? avant.donnees : undefined, erreur }))
+        if (!arret.signal.aborted) setLecture((avant) => ({ cle, donnees: avant?.cle === cle ? avant.donnees : undefined, erreur: true }))
       }
       enCours = false
       if (!arret.signal.aborted) minuteur = setTimeout(() => void actualiser(cle), delai)
@@ -55,5 +53,5 @@ export function useActualisation<C extends string | number, T>(
   const reessayer = useCallback(() => setEssai((n) => n + 1), [])
   // La réponse d'une clé précédente ne doit jamais s'afficher pour la nouvelle (changement de véhicule)
   const actuelle = lecture?.cle === cle ? lecture : undefined
-  return { donnees: actuelle?.donnees, erreur: actuelle?.erreur, reessayer }
+  return { donnees: actuelle?.donnees, erreur: actuelle?.erreur === true, reessayer }
 }

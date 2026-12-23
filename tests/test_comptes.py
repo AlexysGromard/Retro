@@ -1,12 +1,12 @@
+import re
 import stat
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from appareil import Appareil
+from appareil import Appareil, b64
 
 from retro import comptes as module
-from retro.base import Base
 from retro.comptes import DUREE_INACTIVITE, DUREE_SESSION, PRECISION_UTILISATION, Comptes
 from retro.defis import DUREE_DEFI, Refus
 
@@ -148,15 +148,11 @@ def test_passkey_copiee_detectee_meme_en_meme_temps(comptes, monkeypatch):
     assert sorted(e is None for e in erreurs) == [False, True]
 
 
-def test_un_seul_compte_meme_si_deux_inscriptions_sont_en_cours(comptes):
-    assert comptes.inscription_ouverte()
-    premiere, seconde = comptes.commencer_inscription(), comptes.commencer_inscription()
-    comptes.terminer_inscription(premiere[0], Appareil().creer(premiere[1]))
-    with pytest.raises(Refus, match="existe déjà"):
-        comptes.terminer_inscription(seconde[0], Appareil().creer(seconde[1]))
-    with pytest.raises(Refus, match="existe déjà"):
-        comptes.commencer_inscription()
-    assert len(lignes(comptes, "utilisateurs")) == 1 and not comptes.inscription_ouverte()
+def test_plusieurs_comptes(comptes):
+    premiere, seconde = inscrire(comptes)[1], inscrire(comptes)[1]
+    assert comptes.session(premiere).utilisateur != comptes.session(seconde).utilisateur
+    noms = {comptes.compte(comptes.session(s))["identifiant"] for s in (premiere, seconde)}
+    assert len(noms) == 2
 
 
 def test_session_fermee_apres_inactivite(comptes, avancer):
@@ -195,38 +191,51 @@ def test_base_reservee_a_son_proprietaire_et_sans_jeton_utilisable(comptes):
     assert session.encode() not in contenu and jeton.encode() not in contenu
 
 
-def test_supprimer_le_compte_ferme_tout_et_garde_les_releves(comptes, monkeypatch, capsys):
-    base = Base(comptes.chemin)
-    base.vehicule("VIN1", "Clio", None, None, "2026-12-01T00:00:00+00:00")
-    appareil, session = inscrire(comptes)
-    comptes.remplacer_codes(session, [b"preuve"])
-    en_cours, options = comptes.commencer_connexion()
-    monkeypatch.setenv("RETRO_BASE", str(comptes.chemin))
-    monkeypatch.setattr("builtins.input", lambda _: "non")
-    assert module.main() == 1 and comptes.session(session)
-    monkeypatch.setattr("builtins.input", lambda _: "oui")
-    assert module.main() == 0 and "Rétro" in capsys.readouterr().out
-    # Le compte suivant n'hérite de rien : ni session, ni connexion en cours, ni passkey, ni code
-    _, nouvelle = inscrire(comptes)
-    assert comptes.session(session) is None and comptes.session(nouvelle)
-    with pytest.raises(Refus, match="aucun compte"):
-        comptes.terminer_connexion(en_cours, appareil.signer(options))
+def secourir(monkeypatch, chemin, *reponses):
+    """Lance « python -m retro.comptes » en tapant ces réponses."""
+    reponses = iter(reponses)
+    monkeypatch.setenv("RETRO_BASE", str(chemin))
+    monkeypatch.setattr("builtins.input", lambda _: next(reponses))
+    return module.main()
+
+
+def test_code_de_secours_quand_tout_est_perdu(comptes, monkeypatch, capsys):
+    _, session = inscrire(comptes)
+    utilisateur = comptes.session(session).utilisateur
+    assert secourir(monkeypatch, comptes.chemin) == 0
+    sortie = capsys.readouterr().out
+    (code,) = re.findall(r"(?:[0-9A-Z]{5}-){4}[0-9A-Z]{5}", sortie)
+    preuve = module.prouver(code.replace("-", ""))
+    jeton, options = comptes.commencer_recuperation(preuve, "ici")
+    nouvelle = comptes.terminer_recuperation(jeton, Appareil().creer(options))
+    assert comptes.session(nouvelle).utilisateur == utilisateur
+    with pytest.raises(Refus, match="code"):
+        comptes.commencer_recuperation(preuve, "ici")
+    contenu = b"".join(f.read_bytes() for f in comptes.chemin.parent.glob("b.sqlite*"))
+    assert code.encode() not in contenu and code.replace("-", "").encode() not in contenu and preuve not in contenu
+
+
+def test_preuve_identique_a_celle_du_navigateur():
+    # Même valeur dans site/src/donnees/codes.test.ts
+    assert b64(module.prouver("0123456789ABCDEFGHJKMNPQR")) == "EZr95AYwxIwsXg52t53apdJR5upOV-Oz3Wv0gBD6V5c"
+
+
+def test_code_de_secours_pour_le_compte_demande(comptes, monkeypatch, capsys):
+    sessions = [inscrire(comptes)[1] for _ in range(2)]
+    noms = [comptes.compte(comptes.session(s))["identifiant"] for s in sessions]
+    with pytest.raises(SystemExit, match="retro-inconnu"):
+        secourir(monkeypatch, comptes.chemin, "retro-inconnu")
     assert lignes(comptes, "codes_recuperation") == []
-    jeton, options = comptes.commencer_connexion()
-    with pytest.raises(Refus, match="aucun compte"):
-        comptes.terminer_connexion(jeton, appareil.signer(options))
-    assert base.cnx.execute("SELECT vin FROM vehicules").fetchall() == [("VIN1",)]
-    base.fermer()
+    assert secourir(monkeypatch, comptes.chemin, f" {noms[1]} ") == 0
+    assert noms[1] in capsys.readouterr().out
+    assert [comptes.compte(comptes.session(s))["codesRestants"] for s in sessions] == [0, 1]
 
 
-def test_numero_de_compte_jamais_reutilise(comptes):
-    # Sinon, une ligne oubliée d'un ancien compte appartiendrait au suivant
-    premier = comptes.session(inscrire(comptes)[1]).utilisateur
-    comptes.tout_supprimer()
-    assert comptes.session(inscrire(comptes)[1]).utilisateur != premier
-
-
-def test_supprimer_sans_base_ne_cree_rien(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("RETRO_BASE", str(tmp_path / "absente.sqlite"))
-    assert module.main() == 1 and "absente.sqlite" in capsys.readouterr().out
-    assert not list(tmp_path.iterdir())
+@pytest.mark.parametrize("existe", [True, False], ids=["base sans compte", "base absente"])
+def test_code_de_secours_sans_compte(tmp_path, monkeypatch, existe):
+    chemin = tmp_path / "b.sqlite"
+    if existe:
+        Comptes(chemin, ORIGINE)
+    with pytest.raises(SystemExit, match="créez"):
+        secourir(monkeypatch, chemin)
+    assert chemin.exists() == existe  # une faute de frappe dans RETRO_BASE ne crée rien

@@ -35,6 +35,7 @@ SANS_EFFET = {"GET", "HEAD", "OPTIONS"}
 
 
 def connectee(requete: Request) -> Session:
+    """Session vérifiée par `garder`, avec le compte à qui répondre."""
     return requete.state.session
 
 
@@ -131,7 +132,6 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
         compte = comptes.compte(ouverte) if ouverte else None
         return {
             "connecte": compte is not None,
-            "inscriptionOuverte": comptes.inscription_ouverte(),
             "sansCodes": compte is not None and not (compte["codesRestants"] and compte["codesGardes"]),
         }
 

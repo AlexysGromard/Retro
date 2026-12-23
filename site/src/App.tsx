@@ -25,10 +25,13 @@ export function App() {
       </main>
     )
   }
-  if (acces.inscriptionOuverte) return <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
   // Aussi avec une session ouverte, quand sa passkey est perdue
   if (ancre === '#recuperation') return <Accueil etape="recuperation" onFini={reessayer} />
-  if (!acces.connecte) return <Accueil etape="connexion" onFini={reessayer} />
+  if (!acces.connecte) {
+    return ancre === '#inscription'
+      ? <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
+      : <Accueil etape="connexion" onFini={reessayer} />
+  }
   if (ancre === '#compte') return <Compte onCodes={setCodes} />
   return (
     <>
