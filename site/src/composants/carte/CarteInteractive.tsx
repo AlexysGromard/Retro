@@ -34,15 +34,16 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     return () => { actif = false }
   }, [])
 
-  // Suit la voiture quand un nouveau relevé la déplace
+  // Suit la voiture quand un nouveau relevé la déplace, sauf si l'utilisateur regarde un trajet plus ancien
   const [longitude, latitude] = voiture
+  const dernierChoisi = choisi === trajets[0]
   const centre = useRef(`${longitude},${latitude}`)
   useEffect(() => {
     const nouveau = `${longitude},${latitude}`
     if (nouveau === centre.current) return
     centre.current = nouveau
-    carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
-  }, [longitude, latitude])
+    if (dernierChoisi) carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
+  }, [longitude, latitude, dernierChoisi])
 
   // Cadre un trajet quand il devient le trajet choisi, mais pas à chaque relecture des données.
   // Celui du départ est déjà visible dans la vue de départ.
