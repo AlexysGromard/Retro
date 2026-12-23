@@ -210,19 +210,20 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
     assert jetons == ["ancien", "nouveau"]
 
 
-def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
-    ouvrir(tmp_path).fermer()
+def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
+    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
     chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-    listes = []
+    cycles = []
 
     async def scenario():
         arret = asyncio.Event()
 
         async def cycle(self, horloge):
-            listes.append(list(self.vehicules))
-            if len(listes) == 1:
+            cycles.append((self.utilisateur, list(self.vehicules)))
+            if len(cycles) == 1:
+                coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"})
                 self.vehicules = ["véhicule de l'ancien compte"]
                 raise AccesExpire
             arret.set()
@@ -232,7 +233,7 @@ def test_reconnexion_avec_un_autre_compte_relit_la_liste(tmp_path, monkeypatch):
         await asyncio.wait_for(tourner(reglages, arret), timeout=5)
 
     asyncio.run(scenario())
-    assert listes == [[], []]
+    assert cycles == [(1, []), (2, [])]  # ni la voiture ni le propriétaire d'avant
 
 
 def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
