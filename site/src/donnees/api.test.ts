@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chargerFiche, chargerReleves, chargerVehicules } from './api'
+import { chargerFiche, chargerVehicules } from './api'
 
 const signal = new AbortController().signal
 
-/** Remplace le réseau : une réponse par adresse. */
+/** Remplace le réseau : une réponse par adresse, sans compter ses paramètres. */
 function simuler(reponses: Record<string, () => Response | Promise<Response>>) {
-  vi.stubGlobal('fetch', vi.fn(async (adresse: string) => reponses[adresse]()))
+  vi.stubGlobal('fetch', vi.fn(async (adresse: string) => reponses[adresse.split('?')[0]]()))
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -28,7 +28,9 @@ describe('chargerVehicules', () => {
 })
 
 describe('chargerFiche', () => {
-  it('convertit les dates et place la longitude en premier', async () => {
+  it("convertit les dates, place la longitude en premier et reconstitue les trajets", async () => {
+    const releve = (depuis: string, jusqua: string, kilometrage: number | null, latitude: number | null, transmiseLe: string | null) =>
+      ({ depuis, jusqua, kilometrage, position: latitude && { latitude, longitude: 4.8, transmiseLe } })
     simuler({
       '/api/vehicules/1/etat': () => Response.json({
         releveLe: '2026-12-21T09:00:00Z', kilometrage: 112, autonomieKm: null, carburantL: 28,
@@ -37,34 +39,31 @@ describe('chargerFiche', () => {
       '/api/vehicules/1/kilometrage': () => Response.json([
         { kilometrage: 112, depuis: '2026-12-21T09:00:00Z', jusqua: '2026-12-21T09:00:00Z' },
       ]),
+      '/api/vehicules/1/releves': () => Response.json([
+        releve('2026-12-21T07:00:00Z', '2026-12-21T08:00:00Z', 100, 45.8, null),
+        releve('2026-12-21T08:20:00Z', '2026-12-21T08:20:00Z', 112, null, null),
+        releve('2026-12-21T08:30:00Z', '2026-12-21T09:00:00Z', 112, 45.7, '2026-12-21T08:17:00Z'),
+      ]),
     })
+    vi.useFakeTimers({ now: new Date('2026-12-21T09:05:00Z') })
     const fiche = await chargerFiche(1, signal)
+    vi.useRealTimers()
     expect(fiche.etat).toEqual({
       releveLe: new Date('2026-12-21T09:00:00Z'), kilometrage: 112, autonomieKm: null, carburantL: 28,
       position: { coordonnees: [4.8, 45.7], transmiseLe: null },
     })
     expect(fiche.historique.at(-1)?.kilometrage).toBe(112)
+    expect(fiche.trajets).toMatchObject([{ depart: [4.8, 45.8], arrivee: [4.8, 45.7], distanceKm: 12 }])
+    expect(fiche.gareeDepuis).toEqual(new Date('2026-12-21T08:17:00Z'))
+    expect(fetch).toHaveBeenCalledWith('/api/vehicules/1/releves?depuis=2026-11-21T09:05:00.000Z', expect.anything())
   })
 
   it('accepte une voiture sans relevé', async () => {
-    simuler({ '/api/vehicules/2/etat': () => Response.json(null), '/api/vehicules/2/kilometrage': () => Response.json([]) })
-    expect(await chargerFiche(2, signal)).toEqual({ etat: null, historique: [] })
-  })
-})
-
-describe('chargerReleves', () => {
-  it('demande la période et garde les relevés partiels', async () => {
-    const depuis = '2026-12-01T08:00:00Z', jusqua = '2026-12-01T09:00:00Z'
     simuler({
-      '/api/vehicules/1/releves?depuis=2026-12-01T00:00:00.000Z': () => Response.json([
-        { depuis, jusqua, kilometrage: 112, position: null },
-        { depuis, jusqua, kilometrage: null, position: { latitude: 45.7, longitude: 4.8, transmiseLe: depuis } },
-      ]),
+      '/api/vehicules/2/etat': () => Response.json(null),
+      '/api/vehicules/2/kilometrage': () => Response.json([]),
+      '/api/vehicules/2/releves': () => Response.json([]),
     })
-    const dates = { depuis: new Date(depuis), jusqua: new Date(jusqua) }
-    expect(await chargerReleves(1, new Date('2026-12-01'), signal)).toEqual([
-      { ...dates, kilometrage: 112, position: null },
-      { ...dates, kilometrage: null, position: { coordonnees: [4.8, 45.7], transmiseLe: dates.depuis } },
-    ])
+    expect(await chargerFiche(2, signal)).toEqual({ etat: null, historique: [], trajets: [], gareeDepuis: null })
   })
 })
