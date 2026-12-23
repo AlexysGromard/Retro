@@ -40,7 +40,8 @@ ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une s
 ses codes.
 
 Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
-nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, cette commande crée un code de secours :
+nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, cette commande crée un code de secours
+pour le compte choisi dans la liste :
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker

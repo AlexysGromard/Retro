@@ -7,6 +7,7 @@ import pytest
 from appareil import Appareil, b64
 
 from retro import comptes as module
+from retro.base import Base
 from retro.comptes import DUREE_INACTIVITE, DUREE_SESSION, PRECISION_UTILISATION, Comptes
 from retro.defis import DUREE_DEFI, Refus
 
@@ -202,7 +203,7 @@ def secourir(monkeypatch, chemin, *reponses):
 def test_code_de_secours_quand_tout_est_perdu(comptes, monkeypatch, capsys):
     _, session = inscrire(comptes)
     utilisateur = comptes.session(session).utilisateur
-    assert secourir(monkeypatch, comptes.chemin) == 0
+    assert secourir(monkeypatch, comptes.chemin, "1") == 0
     sortie = capsys.readouterr().out
     (code,) = re.findall(r"(?:[0-9A-Z]{5}-){4}[0-9A-Z]{5}", sortie)
     preuve = module.prouver(code.replace("-", ""))
@@ -222,12 +223,23 @@ def test_preuve_identique_a_celle_du_navigateur():
 
 def test_code_de_secours_pour_le_compte_demande(comptes, monkeypatch, capsys):
     sessions = [inscrire(comptes)[1] for _ in range(2)]
-    noms = [comptes.compte(comptes.session(s))["identifiant"] for s in sessions]
-    with pytest.raises(SystemExit, match="retro-inconnu"):
-        secourir(monkeypatch, comptes.chemin, "retro-inconnu")
+    nom = comptes.compte(comptes.session(sessions[1]))["identifiant"]
+    comptes.renommer_passkey(sessions[0], 1, "Clé\x1b[2J\n  2. retro-faux")
+    comptes.renommer_passkey(sessions[1], 2, "Mon téléphone")
+    base = Base(comptes.chemin)
+    base.vehicule(2, "VIN1", "Clio", None, None, "2026-12-24")
+    base.fermer()
+    for reponse in ("", "0", "3", "-1", "retro"):
+        with pytest.raises(SystemExit, match="Aucun compte choisi"):
+            secourir(monkeypatch, comptes.chemin, reponse)
     assert lignes(comptes, "codes_recuperation") == []
-    assert secourir(monkeypatch, comptes.chemin, f" {noms[1]} ") == 0
-    assert noms[1] in capsys.readouterr().out
+    capsys.readouterr()
+    assert secourir(monkeypatch, comptes.chemin, " 2 ") == 0
+    liste, _, resultat = capsys.readouterr().out.partition("Code de récupération")
+    # De quoi reconnaître son compte sans pouvoir ouvrir le site
+    assert re.search(rf"2\. {nom}.*Mon téléphone.*Clio", liste) and nom in resultat
+    # Le nom choisi par quelqu'un d'autre ne peut ni commander le terminal ni ajouter une ligne
+    assert "\x1b" not in liste and len(liste.splitlines()) == 3
     assert [comptes.compte(comptes.session(s))["codesRestants"] for s in sessions] == [0, 1]
 
 

@@ -42,14 +42,18 @@ def acces(tmp_path):
     return lambda: coffre.lire(chemin) if chemin.exists() else None
 
 
-def test_seul_compte_choisi_sans_question(lancer, acces):
-    assert lancer(["retro-un"]) == 0
-    assert acces() == {"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-un"}
+def test_compte_toujours_demande(lancer, acces, capsys):
+    assert lancer(["retro-un", "retro-deux"], "2") == 0
+    assert acces() == {"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"}
+    assert "retro-deux" in capsys.readouterr().out.splitlines()[-1]  # rappelé à la fin
 
 
-def test_compte_demande_s_il_y_en_a_plusieurs(lancer, acces):
-    assert lancer(["retro-un", "retro-deux"], "retro-deux") == 0
-    assert acces()["compte"] == "retro-deux"
+def test_testeur_sans_compte_ne_prend_pas_celui_d_un_autre(lancer, acces, tmp_path):
+    # Même s'il n'y a qu'un compte : ses voitures iraient chez quelqu'un d'autre
+    coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+    with pytest.raises(SystemExit, match="créez"):
+        lancer(["retro-un"], "")
+    assert acces()["login_token"] == "ancien"
 
 
 def test_rien_sans_compte_retro(lancer, acces, tmp_path):
@@ -61,11 +65,11 @@ def test_rien_sans_compte_retro(lancer, acces, tmp_path):
 @pytest.mark.parametrize(("reponse", "garde"), [("non", "retro-un"), ("oui", "retro-deux")])
 def test_acces_d_un_autre_compte_remplace_seulement_apres_accord(lancer, acces, tmp_path, reponse, garde):
     coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
-    assert lancer(["retro-un", "retro-deux"], "retro-deux", reponse) == (0 if reponse == "oui" else 1)
+    assert lancer(["retro-un", "retro-deux"], "2", reponse) == (0 if reponse == "oui" else 1)
     assert acces()["compte"] == garde
 
 
-def test_reconnexion_du_meme_compte_sans_question(lancer, acces, tmp_path):
+def test_reconnexion_du_meme_compte_sans_avertissement(lancer, acces, tmp_path):
     coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
-    assert lancer(["retro-un"]) == 0
+    assert lancer(["retro-un"], "1") == 0
     assert acces()["login_token"] == "nouveau"

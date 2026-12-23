@@ -89,8 +89,8 @@ def remplacable(chemin: Path, compte: str) -> bool:
         return True
     if actuel == compte:
         return True
-    print(f"Rétro relève déjà les voitures du compte {actuel}. Continuer arrête cette collecte ; son historique est gardé.")
-    print("Il faudra ensuite relancer Rétro.")
+    print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
+    print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
     return input("Tapez « oui » pour continuer : ").strip().lower() == "oui"
 
 
@@ -118,6 +118,7 @@ def main() -> int:
         return 130
     coffre.ecrire(chemin, contenu | {"compte": compte})
     print(f"Accès enregistré dans {chemin} (lisible par vous seul, sans le mot de passe).")
+    print(f"Seul le compte {compte} verra ces voitures.")
     return 0
 
 

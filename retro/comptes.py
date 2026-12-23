@@ -407,20 +407,32 @@ def prouver(code: str) -> bytes:
 
 
 def choisir_compte(chemin: Path) -> tuple[str, int]:
-    """Compte concerné par une commande tapée dans le terminal : identifiant et numéro."""
-    comptes = {}
+    """Compte concerné par une commande tapée dans le terminal : identifiant et numéro.
+
+    Demandé même s'il n'y en a qu'un : la personne qui tape la commande n'a peut-être pas encore le sien.
+    """
+    comptes = []
     if chemin.exists():  # ne pas créer de base pour une faute de frappe
         base = Base(chemin)
-        comptes = base.utilisateurs()
+        comptes = base.cnx.execute(
+            "SELECT id, identifiant, substr(cree_le, 1, 10), "
+            "(SELECT group_concat(nom, ', ') FROM passkeys WHERE utilisateur_id = utilisateurs.id), "
+            "(SELECT group_concat(modele, ', ') FROM vehicules WHERE utilisateur_id = utilisateurs.id) "
+            "FROM utilisateurs ORDER BY id"
+        ).fetchall()
         base.fermer()
     if not comptes:
         raise SystemExit(f"Aucun compte Rétro dans {chemin} : créez d'abord le vôtre sur le site.")
-    if len(comptes) > 1:
-        identifiant = input("Votre compte Rétro, écrit sur la page « Mon compte » (retro-…) : ").strip()
-        if identifiant not in comptes:
-            raise SystemExit(f"Le compte « {identifiant} » n'existe pas.")
-        return identifiant, comptes[identifiant]
-    return next(iter(comptes.items()))
+    print("Comptes Rétro :")
+    for i, (_, identifiant, cree_le, passkeys, voitures) in enumerate(comptes, 1):
+        ligne = f"{i}. {identifiant}, créé le {cree_le}, passkeys : {passkeys or 'aucune'}, voitures : {voitures or 'aucune'}"
+        # Le nom d'une passkey est libre : il ne doit ni commander le terminal ni imiter une autre ligne
+        print("  " + "".join(c for c in ligne if c.isprintable()))
+    choix = input("Votre compte (numéro) : ").strip()
+    if not (choix.isdecimal() and 1 <= int(choix) <= len(comptes)):
+        raise SystemExit("Aucun compte choisi. Si le vôtre n'est pas dans la liste, créez-le d'abord sur le site.")
+    utilisateur, identifiant, *_ = comptes[int(choix) - 1]
+    return identifiant, utilisateur
 
 
 def main() -> int:
