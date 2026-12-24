@@ -9,12 +9,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as DansAdresse
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, Field, SecretStr, StringConstraints, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from retro.base import ID_MAXIMUM
 from retro.comptes import DUREE_SESSION, NOMBRE_DE_CODES, Comptes, Session
+from retro.connexion import Connexions
 from retro.defis import DUREE_DEFI, Refus
 
 journal = logging.getLogger("retro.acces")
@@ -64,7 +66,24 @@ class NomChoisi(BaseModel):
     nom: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 
 
-def proteger(api: FastAPI, comptes: Comptes) -> None:
+class Identifiants(BaseModel):
+    identifiant: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)]
+    mot_de_passe: Annotated[SecretStr, Field(alias="motDePasse", min_length=1, max_length=256)]
+
+
+class AdresseChoisie(BaseModel):
+    numero: Annotated[int, Field(ge=0, lt=100)]
+
+
+class CodeRecu(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9A-Za-z]{4,12}$")]
+
+
+class VoituresChoisies(BaseModel):
+    vehicules: Annotated[list[Annotated[int, Field(ge=1, le=ID_MAXIMUM)]], Field(max_length=100)]
+
+
+def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     # Sur http://localhost, Safari ignore les cookies « __Host- », et ses anciennes versions les cookies « Secure »
     securise = comptes.origine.startswith("https://")
     # « __Host- » empêche un sous-domaine d'imposer son cookie
@@ -94,12 +113,17 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
                 return JSONResponse({"detail": "Base illisible"}, 500)
             if session is None:
                 return JSONResponse({"detail": "Connectez-vous"}, 401)
-            requete.state.session = session
+            requete.state.session, requete.state.jeton = session, requete.cookies.get(COOKIE_SESSION)
         return await suite(requete)
 
     @api.exception_handler(Refus)
     async def refuser(_: Request, refus: Refus) -> JSONResponse:
         return JSONResponse({"detail": str(refus)}, refus.statut)
+
+    @api.exception_handler(RequestValidationError)
+    async def refuser_demande(_: Request, erreur: RequestValidationError) -> JSONResponse:
+        """La réponse habituelle recopie ce qui a été reçu, donc parfois un mot de passe."""
+        return JSONResponse({"detail": "Demande incorrecte"}, 422)
 
     routes = APIRouter(prefix="/api")
 
@@ -127,17 +151,21 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
     # Sans session
 
     @routes.get("/session")
-    def session(requete: Request) -> dict[str, bool]:
+    def session(requete: Request) -> dict[str, Any]:
         ouverte = comptes.session(requete.cookies.get(COOKIE_SESSION))
         compte = comptes.compte(ouverte) if ouverte else None
         return {
             "connecte": compte is not None,
             "sansCodes": compte is not None and not (compte["codesRestants"] and compte["codesGardes"]),
+            "renault": connexions.statut(ouverte.utilisateur) if ouverte else None,
         }
 
     @routes.delete("/session", status_code=204)
-    def deconnecter(requete: Request, reponse: Response) -> None:
-        comptes.fermer_session(requete.cookies.get(COOKIE_SESSION))
+    async def deconnecter(requete: Request, reponse: Response) -> None:
+        jeton = requete.cookies.get(COOKIE_SESSION)
+        if ouverte := await run_in_threadpool(comptes.session, jeton):
+            await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
+        await run_in_threadpool(comptes.fermer_session, jeton)
         retirer(reponse, COOKIE_SESSION)
 
     @routes.post("/inscription/options")
@@ -195,5 +223,37 @@ def proteger(api: FastAPI, comptes: Comptes) -> None:
     @routes.post("/codes/gardes", status_code=204)
     def garder_codes(requete: Request, code: CodePresente) -> None:
         comptes.garder_codes(requete.cookies.get(COOKIE_SESSION), code.preuve)
+
+    # Connexion à My Renault (EF-41). Chaque réponse décrit où elle en est.
+
+    @routes.get("/renault")
+    async def renault(session: Connectee) -> dict[str, Any]:
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.post("/renault/connexion")
+    async def connecter_renault(requete: Request, session: Connectee, saisie: Identifiants) -> dict[str, Any]:
+        if not session.confirmee:
+            raise Refus("Confirmez d'abord avec votre passkey.")
+        await connexions.commencer(session.utilisateur, requete.state.jeton, saisie.identifiant, saisie.mot_de_passe.get_secret_value())
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.post("/renault/adresse")
+    async def choisir_adresse(session: Connectee, choix: AdresseChoisie) -> dict[str, Any]:
+        await connexions.envoyer_code(session.utilisateur, choix.numero)
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.post("/renault/code")
+    async def verifier_code(requete: Request, session: Connectee, saisie: CodeRecu) -> dict[str, Any]:
+        await connexions.verifier_code(session.utilisateur, requete.state.jeton, saisie.code)
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.delete("/renault/connexion")
+    async def abandonner(session: Connectee) -> dict[str, Any]:
+        await connexions.abandonner(session.utilisateur)
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.put("/renault/suivis", status_code=204)
+    def choisir_voitures(requete: Request, choix: VoituresChoisies) -> None:
+        connexions.choisir_voitures(requete.state.jeton, choix.vehicules)
 
     api.include_router(routes)

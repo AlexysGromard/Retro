@@ -13,25 +13,63 @@ https://help.sap.com/docs/SAP_CUSTOMER_DATA_CLOUD/8b8d6fffe113457094a17701f63e3d
 
 import argparse
 import asyncio
+import getpass
 import sys
 import time
 
 import aiohttp
 from renault_api.exceptions import RenaultException
+from renault_api.gigya.exceptions import InvalidVerificationCodeException, PendingTwoFactorAuthenticationException
 from renault_api.renault_client import RenaultClient
 
-from retro.connexion import connecter
 from retro.deconnexion import NonConcluant, accepte, annule, fermer_les_sessions
 
 DUREE_ACCES = 15 * 60  # demandée par renault-api à chaque accès ouvert avec le jeton
 
 
+async def connecter(locale: str) -> str:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
+        client = RenaultClient(websession=web, locale=locale)
+        session = client.session
+        login = input("Identifiant My Renault (e-mail) : ").strip()
+        mot_de_passe = getpass.getpass("Mot de passe (non affiché) : ")
+        if not login or not mot_de_passe:
+            raise SystemExit("Identifiant et mot de passe obligatoires.")
+        try:
+            await session.login(login, mot_de_passe)
+        except PendingTwoFactorAuthenticationException:
+            adresses = await session.get_two_factor_auth_emails()
+            if not adresses:
+                raise SystemExit("Vérification en deux étapes demandée, sans adresse e-mail disponible.")
+            choix = adresses[0]
+            if len(adresses) > 1:
+                for i, adresse in enumerate(adresses, 1):
+                    print(f"  {i}. {adresse.obfuscated}")
+                numero = input("Adresse pour recevoir le code (numéro) : ").strip()
+                while not (numero.isdigit() and 1 <= int(numero) <= len(adresses)):
+                    numero = input(f"Numéro entre 1 et {len(adresses)} : ").strip()
+                choix = adresses[int(numero) - 1]
+            await session.request_two_factor_auth_code(choix.id)
+            print(f"Code envoyé à {choix.obfuscated}.")
+            while True:
+                try:
+                    await session.complete_two_factor_auth(input("Code reçu par e-mail : ").strip())
+                    break
+                except InvalidVerificationCodeException:
+                    print("Code incorrect, réessayez.")
+
+        jeton = session.login_token
+        if not jeton:
+            raise SystemExit("Renault n'a pas fourni de jeton de session.")
+        return jeton
+
+
 async def essayer(locale: str, mot_de_passe: bool) -> bool:
     print("Première connexion : elle joue le rôle du jeton volé.")
-    vole = (await connecter(locale))["login_token"]
+    vole = await connecter(locale)
     if not mot_de_passe:
         print("Seconde connexion, comme depuis un autre appareil : c'est elle qui fermera toutes les sessions.")
-        autre = (await connecter(locale))["login_token"]
+        autre = await connecter(locale)
         if autre == vole:
             raise NonConcluant("Renault a donné deux fois le même jeton")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:

@@ -1,38 +1,56 @@
-"""Accès My Renault enregistré : chiffré, avec une clé rangée ailleurs (ENF-02).
+"""Accès My Renault enregistrés : chiffrés, avec une clé rangée ailleurs (ENF-02).
 
-Le fichier contient le jeton de session Renault, jamais le mot de passe. Il indique le nom de la clé qui l'ouvre,
-et une copie de ce fichier ne sert à rien sans elle. Chaque enregistrement crée une clé neuve, puis supprime la
-précédente. Comme pour les clés SSH, un fichier lisible par d'autres utilisateurs est refusé.
+La base contient les jetons de session Renault, jamais le mot de passe. Le site les chiffre avec une clé publique, qui
+ne permet pas de les relire. Seul le collecteur a la clé privée, dans un dossier à part : ni une copie de la base ni un
+site piraté n'ouvrent les accès enregistrés. Comme pour les clés SSH, une clé lisible par d'autres utilisateurs est refusée.
+
+Chiffrement HPKE (RFC 9180) : https://cryptography.io/en/latest/hazmat/primitives/hpke/
 """
 
-import fcntl
+import hashlib
 import json
 import logging
 import os
 import re
-import secrets
+import sqlite3
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import closing, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hpke
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
 journal = logging.getLogger("retro.coffre")
 
-NOM_DE_CLE = re.compile(r"[0-9a-f]{16}")
-RECONNEXION = "refaites la connexion (python -m retro.connexion)"
+SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
+NOM_DE_CLE = re.compile(r"[0-9a-f]{32}")
+# Clés d'une version précédente, qui gardait un seul accès dans secrets/renault.json
+ANCIENNE_CLE = re.compile(r"[0-9a-f]{16}")
 
 
 class CoffreError(Exception):
     pass
 
 
+def nommer(publique: bytes) -> str:
+    return hashlib.sha256(publique).hexdigest()[:32]
+
+
+def contexte(compte: str) -> bytes:
+    """Un accès déplacé dans la base vers un autre compte ne s'ouvre pas."""
+    return b"retro acces v1 " + compte.encode()
+
+
+def chiffrer(publique: bytes, compte: str, acces: dict) -> bytes:
+    return SUITE.encrypt(json.dumps(acces).encode(), X25519PublicKey.from_public_bytes(publique), info=contexte(compte))
+
+
 def enregistrer(chemin: Path, texte: str) -> None:
-    """Remplace le fichier d'un seul coup : après une coupure, on retrouve l'ancien ou le nouveau, entier."""
+    """Crée le fichier d'un seul coup : après une coupure, il est entier ou absent."""
     provisoire = chemin.with_suffix(".tmp")
     # Fichier créé directement avec les droits 600 : jamais lisible par d'autres
     fd = os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -55,124 +73,96 @@ def enregistrer(chemin: Path, texte: str) -> None:
 
 
 def exclure_des_sauvegardes(dossier: Path) -> None:
-    """Sur Mac, Time Machine copierait la clé avec l'accès qu'elle ouvre. Une clé perdue se remplace, elle."""
+    """Sur Mac, Time Machine copierait la clé avec les accès qu'elle ouvre. Une clé perdue se remplace, elle."""
     if sys.platform != "darwin":
         return
     try:
         subprocess.run(["/usr/bin/tmutil", "addexclusion", str(dossier)], check=True, capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
-        journal.warning("Excluez vous-même %s des sauvegardes de l'ordinateur : il contient la clé de l'accès.", dossier)
-
-
-def lire_prive(chemin: Path) -> str:
-    if chemin.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-        raise CoffreError(f"{chemin} est lisible par d'autres utilisateurs. Corrigez avec « chmod 600 {chemin} ».")
-    return chemin.read_text(encoding="utf-8")
+        journal.warning("Excluez vous-même %s des sauvegardes de l'ordinateur : il contient la clé des accès.", dossier)
 
 
 @dataclass(frozen=True)
 class Coffre:
-    chemin: Path
+    base: Path
     cles: Path  # dossier
 
     def preparer(self) -> None:
-        """Échoue si un accès ne pourrait pas être enregistré, pour le savoir avant de demander un mot de passe."""
+        """Publie une clé si besoin. À appeler par le collecteur : le site ne propose pas de se connecter avant."""
+        self._changer(seulement_si_absente=True)
+        if anciennes := [f for f in self.cles.iterdir() if ANCIENNE_CLE.fullmatch(f.name)]:
+            journal.warning(
+                "Un accès My Renault d'une version précédente ne sert plus. Reconnectez-vous sur le site, puis supprimez "
+                "le dossier secrets (avec Docker : le volume retro_secrets) et %s.",
+                ", ".join(str(f) for f in anciennes),
+            )
+
+    def changer_cle(self) -> int:
+        """Chiffre tous les accès avec une clé neuve. Renvoie le nombre de ceux qui n'ont pas pu être relus."""
+        return self._changer(seulement_si_absente=False)
+
+    def ouvrir(self, compte: str, cle: str, acces: bytes) -> dict:
+        try:
+            return json.loads(SUITE.decrypt(acces, self._lire_cle(cle), info=contexte(compte)))
+        except (InvalidTag, ValueError) as exc:
+            raise CoffreError(f"L'accès My Renault du compte {compte} ne s'ouvre pas avec sa clé.") from exc
+
+    def _changer(self, *, seulement_si_absente: bool) -> int:
         premiere_fois = not self.cles.exists()
-        for dossier in (self.chemin.parent, self.cles):
-            dossier.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if not os.access(dossier, os.W_OK | os.X_OK):
-                raise PermissionError(f"Impossible d'écrire dans {dossier}.")
-        if premiere_fois:
+        self.cles.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if premiere_fois:  # peut prendre dix secondes : avant de bloquer la base
             exclure_des_sauvegardes(self.cles)
+        perdus = 0
+        with closing(sqlite3.connect(self.base, isolation_level=None)) as cnx:
+            with cnx:
+                cnx.execute("BEGIN IMMEDIATE")  # aucune connexion ne se fait avec la clé qui va être remplacée
+                publiee = cnx.execute("SELECT valeur FROM cle_publique").fetchone()
+                if seulement_si_absente and publiee and self._fichier(nommer(publiee[0])).exists():
+                    return 0
+                publique = self._creer_cle()
+                gardees = {nommer(publique)}
+                if not seulement_si_absente:
+                    lignes = cnx.execute(
+                        "SELECT connexions_renault.id, identifiant, cle, acces FROM connexions_renault "
+                        "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL"
+                    ).fetchall()
+                    for numero, compte, cle, acces in lignes:
+                        try:
+                            neuf = chiffrer(publique, compte, self.ouvrir(compte, cle, acces))
+                        except (CoffreError, OSError) as exc:
+                            perdus += 1
+                            gardees.add(cle)
+                            journal.warning("%s", exc)
+                            continue
+                        cnx.execute(
+                            "UPDATE connexions_renault SET cle = ?, acces = ? WHERE id = ?", (nommer(publique), neuf, numero)
+                        )
+                cnx.execute("INSERT OR REPLACE INTO cle_publique (id, valeur) VALUES (1, ?)", (publique,))
+                # Une clé absente peut être remise en place : les accès qu'elle ouvre ne sont ni effacés ni oubliés
+                inutiles = [] if seulement_si_absente else [
+                    f for f in self.cles.iterdir() if NOM_DE_CLE.fullmatch(f.name) and f.name not in gardees
+                ]
+            # Une fois le changement enregistré : après une coupure, il reste toujours de quoi ouvrir les accès
+            for fichier in inutiles:
+                fichier.unlink(missing_ok=True)
+        return perdus
 
-    def lire(self) -> dict:
-        """Accès enregistré. S'il date d'avant le chiffrement, il est chiffré au passage."""
-        if not self.chemin.exists():
-            raise CoffreError(f"{self.chemin} introuvable : lancez d'abord la connexion (python -m retro.connexion).")
-        with self._verrou():
-            return self._lire()
+    def _creer_cle(self) -> bytes:
+        privee = X25519PrivateKey.generate()
+        publique = privee.public_key().public_bytes_raw()
+        enregistrer(self._fichier(nommer(publique)), privee.private_bytes_raw().hex())
+        return publique
 
-    def ecrire(self, contenu: dict) -> None:
-        self.preparer()
-        with self._verrou():
-            self._ecrire(contenu)
-
-    def attribuer(self, compte: str) -> None:
-        """Note à qui appartient un accès enregistré avant que Rétro accepte plusieurs comptes."""
-        with self._verrou():
-            contenu = self._lire()
-            if "compte" not in contenu:  # une connexion a pu avoir lieu entre-temps
-                self._ecrire(contenu | {"compte": compte})
-
-    def changer_cle(self) -> None:
-        if not self.chemin.exists():
-            raise CoffreError(f"Aucun accès My Renault dans {self.chemin}.")
-        with self._verrou():
-            self._ecrire(self._lire())
-
-    @contextmanager
-    def _verrou(self) -> Iterator[None]:
-        """Un seul processus à la fois : la collecte, la connexion et le changement de clé peuvent se croiser."""
-        dossier = os.open(self.chemin.parent, os.O_RDONLY)
-        try:
-            fcntl.flock(dossier, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(dossier)
-
-    def _lire(self) -> dict:
-        try:
-            contenu = json.loads(lire_prive(self.chemin))
-            if "chiffre" in contenu:
-                acces = json.loads(self._ouvrir(contenu["cle"]).decrypt(contenu["chiffre"]))
-                if contenu.get("ancienne"):  # une coupure a pu empêcher sa suppression
-                    with suppress(OSError):
-                        self._fichier_de_cle(contenu["ancienne"]).unlink(missing_ok=True)
-                return acces
-            contenu["login_token"]
-        except InvalidToken as exc:
-            raise CoffreError(f"{self.chemin} ne s'ouvre pas avec sa clé : {RECONNEXION}.") from exc
-        except (OSError, ValueError, TypeError, KeyError) as exc:
-            raise CoffreError(f"{self.chemin} est illisible ({type(exc).__name__}) : {RECONNEXION}.") from exc
-        self.preparer()
-        self._ecrire(contenu)
-        journal.warning(
-            "L'accès My Renault était enregistré en clair : il est maintenant chiffré. Si le dossier %s a déjà été copié "
-            "ou sauvegardé, suivez « Si un accès est volé » dans le README.",
-            self.chemin.parent,
-        )
-        return contenu
-
-    def _ecrire(self, contenu: dict) -> None:
-        ancienne = self._cle_actuelle()
-        nom, cle = secrets.token_hex(8), Fernet.generate_key()
-        enregistrer(self.cles / nom, cle.decode())
-        try:
-            chiffre = Fernet(cle).encrypt(json.dumps(contenu).encode()).decode()
-            enregistrer(self.chemin, json.dumps({"cle": nom, "ancienne": ancienne and ancienne.name, "chiffre": chiffre}))
-        except OSError:
-            (self.cles / nom).unlink()
-            raise
-        if ancienne:
-            ancienne.unlink(missing_ok=True)
-
-    def _cle_actuelle(self) -> Path | None:
-        """Clé de l'accès qui va être remplacé, même si elle est perdue ou abîmée."""
-        try:
-            return self._fichier_de_cle(json.loads(self.chemin.read_text(encoding="utf-8"))["cle"])
-        except (OSError, ValueError, TypeError, KeyError):
-            return None
-
-    def _fichier_de_cle(self, nom: str) -> Path:
-        if not NOM_DE_CLE.fullmatch(nom):  # un nom trafiqué désignerait un autre fichier, qui serait supprimé
-            raise ValueError("nom de clé inattendu")
+    def _fichier(self, nom: str) -> Path:
+        if not NOM_DE_CLE.fullmatch(nom):  # un nom trafiqué dans la base désignerait un autre fichier
+            raise CoffreError("Nom de clé inattendu dans la base.")
         return self.cles / nom
 
-    def _ouvrir(self, nom: str) -> Fernet:
-        cle = self._fichier_de_cle(nom)
-        if not cle.exists():
-            raise CoffreError(f"Clé {cle} introuvable : remettez-la en place, ou {RECONNEXION}.")
+    def _lire_cle(self, nom: str) -> X25519PrivateKey:
+        chemin = self._fichier(nom)
         try:
-            return Fernet(lire_prive(cle))
+            if chemin.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                raise CoffreError(f"{chemin} est lisible par d'autres utilisateurs. Corrigez avec « chmod 600 {chemin} ».")
+            return X25519PrivateKey.from_private_bytes(bytes.fromhex(chemin.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
-            raise CoffreError(f"Clé {cle} illisible ou abîmée : remettez-la en place, ou {RECONNEXION}.") from exc
+            raise CoffreError(f"Clé {chemin} introuvable ou abîmée : remettez-la en place, ou reconnectez-vous sur le site.") from exc

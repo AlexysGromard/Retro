@@ -12,7 +12,7 @@ import socket
 import sqlite3
 import sys
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -31,6 +31,7 @@ from starlette.types import Lifespan
 from retro.acces import Connectee, proteger
 from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
+from retro.connexion import Connexions
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.api")
@@ -58,7 +59,7 @@ class Modele(BaseModel):
 class Vehicule(Modele):
     id: int
     modele: str | None
-    connecte: bool  # False si le véhicule n'a jamais transmis de données (EF-42)
+    connecte: bool  # False si le véhicule ne transmet aucune donnée (EF-42)
 
 
 class Position(Modele):
@@ -147,12 +148,20 @@ def creer_api(
     carte: Path = CARTE,
     vie: Lifespan[FastAPI] | None = None,
 ) -> FastAPI:
-    # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
-    api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
-    api.state.base = base
     comptes = Comptes(base, origine)
+    connexions = Connexions(comptes)
+
+    @asynccontextmanager
+    async def vivre(api: FastAPI) -> AsyncIterator[None]:
+        async with vie(api) if vie else nullcontext():
+            yield
+        await connexions.fermer()
+
+    # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
+    api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vivre)
+    api.state.base, api.state.connexions = base, connexions
     # Du plus proche des routes au plus extérieur : session, taille, nom d'hôte, en-têtes
-    proteger(api, comptes)
+    proteger(api, comptes, connexions)
     api.add_middleware(RequestBodyLimitMiddleware, max_body_size=TAILLE_MAXIMALE)
     # Refuser les autres noms empêche un site malveillant d'atteindre l'API
     # en faisant pointer son propre domaine vers cet ordinateur (DNS rebinding)
@@ -177,8 +186,10 @@ def creer_api(
     @api.get("/api/vehicules")
     def vehicules(session: Connectee, cnx: Lecture) -> list[Vehicule]:
         lignes = cnx.execute(
-            "SELECT id, modele, EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id) AS connecte "
-            "FROM vehicules WHERE utilisateur_id = ? ORDER BY connecte DESC, id",
+            # Une voiture qui n'est plus suivie garde son historique. Une voiture jamais choisie n'apparaît pas.
+            "SELECT id, modele, transmet IS NOT 0 OR historique AS connecte FROM ("
+            "SELECT *, EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id) AS historique "
+            "FROM vehicules WHERE utilisateur_id = ?) WHERE suivi OR historique ORDER BY suivi DESC, connecte DESC, id",
             (session.utilisateur,),
         )
         return [Vehicule(**ligne) for ligne in lignes]
@@ -326,6 +337,7 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("renault_api").setLevel(logging.ERROR)  # comme dans le collecteur
     try:
         reglages = Reglages.depuis_environnement()
     except ValueError as exc:

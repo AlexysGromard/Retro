@@ -7,7 +7,8 @@ from renault_api.exceptions import NotAuthenticatedException
 from renault_api.gigya.exceptions import GigyaResponseException
 
 from retro import deconnexion
-from retro.coffre import Coffre
+from retro.base import Base
+from retro.coffre import Coffre, chiffrer, nommer
 
 
 @pytest.fixture
@@ -15,12 +16,24 @@ def lancer(tmp_path, monkeypatch):
     """Lance la commande. `reponses` : ce que Renault répond à chaque contrôle du jeton, None s'il l'accepte."""
 
     def lancer(accord, reponses, enregistre=True, fermeture=None):
-        coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-        monkeypatch.setenv("RETRO_COFFRE", str(coffre.chemin))
+        coffre = Coffre(tmp_path / "b.sqlite", tmp_path / "cles")
+        monkeypatch.setenv("RETRO_BASE", str(coffre.base))
         monkeypatch.setenv("RETRO_CLES", str(coffre.cles))
-        if enregistre:
-            coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"})
-        monkeypatch.setattr("builtins.input", lambda _: accord)
+        base = Base(coffre.base)
+        coffre.preparer()
+        with base.cnx:
+            ((cle,),) = base.cnx.execute("SELECT valeur FROM cle_publique")
+            for numero, compte, jeton in ((1, "retro-autre", "jeton-d-un-autre"), (2, "retro-un", "jeton-secret")):
+                base.cnx.execute("INSERT INTO utilisateurs VALUES (?, ?, ?, 't0', 0)", (numero, compte, compte.encode()))
+                if enregistre:
+                    acces = chiffrer(cle, compte, {"locale": "fr_FR", "login_token": jeton})
+                    base.cnx.execute(
+                        "INSERT INTO connexions_renault (utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, ?, 't0')",
+                        (numero, nommer(cle), acces),
+                    )
+        base.fermer()
+        reponses_tapees = iter(["2", accord])
+        monkeypatch.setattr("builtins.input", lambda _: next(reponses_tapees))
         monkeypatch.setattr(deconnexion, "DELAI_ESSAI", 0)
         suite, demandes = iter(reponses), []
 

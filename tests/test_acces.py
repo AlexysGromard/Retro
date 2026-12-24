@@ -30,9 +30,9 @@ def navigateur(dossier):
 
 
 def test_inscription_deconnexion_puis_reconnexion(navigateur):
-    assert navigateur.get("/api/session").json() == {"connecte": False, "sansCodes": False}
+    assert navigateur.get("/api/session").json() == {"connecte": False, "sansCodes": False, "renault": None}
     appareil = navigateur.inscrire()
-    assert navigateur.get("/api/session").json() == {"connecte": True, "sansCodes": True}
+    assert navigateur.get("/api/session").json() == {"connecte": True, "sansCodes": True, "renault": None}
     assert navigateur.get("/api/vehicules").status_code == 200
     ancienne = dict(navigateur.cookies)
     assert navigateur.delete("/api/session").status_code == 204

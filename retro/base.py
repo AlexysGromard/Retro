@@ -50,7 +50,22 @@ CREATE TABLE IF NOT EXISTS vehicules (
     code_modele TEXT,
     energie TEXT,
     ajoute_le TEXT NOT NULL,
+    suivi INTEGER NOT NULL DEFAULT 1,  -- choisie par son propriétaire, les autres ne sont pas relevées
+    transmet INTEGER,                  -- 0 si elle ne fournit aucune donnée (EF-42), vide si on ne sait pas encore
     UNIQUE (utilisateur_id, vin)
+);
+CREATE TABLE IF NOT EXISTS connexions_renault (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- se reconnecter crée une ligne neuve, avec un numéro jamais utilisé
+    utilisateur_id INTEGER NOT NULL UNIQUE REFERENCES utilisateurs (id) ON DELETE CASCADE,
+    statut TEXT NOT NULL DEFAULT 'active',  -- ou 'a_reconnecter', ou 'a_valider' si Renault attend quelque chose de l'utilisateur
+    cle TEXT NOT NULL,                      -- nom de la clé qui ouvre l'accès (retro/coffre.py)
+    acces BLOB,                             -- chiffré, vide quand Renault a fermé la session
+    connectee_le TEXT NOT NULL,
+    listee_le TEXT                          -- vide tant que les voitures du compte n'ont pas été cherchées
+);
+CREATE TABLE IF NOT EXISTS cle_publique (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    valeur BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS releves (
     id INTEGER PRIMARY KEY,
@@ -93,6 +108,12 @@ CREATE TABLE vehicules_neuf (
 INSERT INTO vehicules_neuf SELECT id, (SELECT MIN(id) FROM utilisateurs), vin, modele, code_modele, energie, ajoute_le FROM vehicules;
 DROP TABLE vehicules;
 ALTER TABLE vehicules_neuf RENAME TO vehicules;
+""",
+    # Choix des voitures : celles déjà relevées le restent
+    ("vehicules", "suivi"): """
+ALTER TABLE vehicules ADD COLUMN suivi INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE vehicules ADD COLUMN transmet INTEGER;
+UPDATE vehicules SET transmet = EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id);
 """,
 }
 
@@ -161,18 +182,53 @@ class Base:
         """Numéro de chaque compte Rétro, d'après l'identifiant que son propriétaire voit sur le site."""
         return dict(self.cnx.execute("SELECT identifiant, id FROM utilisateurs"))
 
+    def connexions(self) -> list[tuple[int, int, str, str, bytes]]:
+        """Accès My Renault utilisables : numéro, compte Rétro, son identifiant, nom de la clé et accès chiffré."""
+        return self.cnx.execute(
+            "SELECT connexions_renault.id, utilisateur_id, identifiant, cle, acces FROM connexions_renault "
+            "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL ORDER BY connexions_renault.id"
+        ).fetchall()
+
+    def noter_connexion(self, connexion: int, statut: str, *, fermee: bool = False) -> None:
+        """Sans effet si l'utilisateur s'est reconnecté entre-temps. Un accès fermé par Renault ne sert plus : il est effacé."""
+        with self.cnx:
+            self.cnx.execute(
+                "UPDATE connexions_renault SET statut = ?, acces = CASE WHEN ? THEN NULL ELSE acces END WHERE id = ?",
+                (statut, fermee, connexion),
+            )
+
+    def noter_liste(self, connexion: int, maintenant: str) -> None:
+        with self.cnx:
+            self.cnx.execute("UPDATE connexions_renault SET listee_le = ? WHERE id = ?", (maintenant, connexion))
+
     def vehicule(
-        self, utilisateur: int | None, vin: str, modele: str | None, code: str | None, energie: str | None, maintenant: str
+        self,
+        utilisateur: int | None,
+        vin: str,
+        modele: str | None,
+        code: str | None,
+        energie: str | None,
+        maintenant: str,
+        suivi: bool = True,
     ) -> int:
-        """Numéro de cette voiture pour ce compte, où elle est ajoutée si elle est nouvelle."""
+        """Numéro de cette voiture pour ce compte, où elle est ajoutée si elle est nouvelle. `suivi` ne change pas ensuite."""
         with self.cnx:
             lignes = self.cnx.execute(
-                "INSERT INTO vehicules (utilisateur_id, vin, modele, code_modele, energie, ajoute_le) VALUES (?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT (utilisateur_id, vin) DO UPDATE SET modele = excluded.modele, "
+                "INSERT INTO vehicules (utilisateur_id, vin, modele, code_modele, energie, ajoute_le, suivi) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (utilisateur_id, vin) DO UPDATE SET modele = excluded.modele, "
                 "code_modele = excluded.code_modele, energie = excluded.energie RETURNING id",
-                (utilisateur, vin, modele, code, energie, maintenant),
+                (utilisateur, vin, modele, code, energie, maintenant, suivi),
             ).fetchall()
         return lignes[0][0]
+
+    def vehicules(self, utilisateur: int) -> dict[str, tuple[int, bool, bool | None]]:
+        """Voitures du compte, par VIN : numéro, choisie ou non, et ce qu'on sait de ses données."""
+        lignes = self.cnx.execute("SELECT vin, id, suivi, transmet FROM vehicules WHERE utilisateur_id = ?", (utilisateur,))
+        return {vin: (numero, bool(suivi), None if transmet is None else bool(transmet)) for vin, numero, suivi, transmet in lignes}
+
+    def noter_transmet(self, vehicule_id: int, transmet: bool) -> None:
+        with self.cnx:
+            self.cnx.execute("UPDATE vehicules SET transmet = ? WHERE id = ?", (transmet, vehicule_id))
 
     def enregistrer(self, vehicule_id: int, etat: Etat, maintenant: str) -> bool:
         """Enregistre l'état ; renvoie False s'il est identique au précédent."""
