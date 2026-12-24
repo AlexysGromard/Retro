@@ -311,6 +311,8 @@ class Collecte:
                     journal.error("%s", exc)
                     self.illisibles[numero], self.cle_suspecte = str(exc), True
                 continue
+            if not self.base.cle_positions(utilisateur):
+                journal.warning("Compte %d : positions non enregistrées, il faut d'abord les protéger dans « Mon compte », sur le site.", utilisateur)
             attente = decalage * len(self.taches)
             self.taches[numero] = tache = asyncio.create_task(
                 suivre(self.base, utilisateur, numero, acces, self.intervalle, attente)

@@ -24,7 +24,7 @@ def lancer(tmp_path, monkeypatch):
         with base.cnx:
             ((cle,),) = base.cnx.execute("SELECT valeur FROM cle_publique")
             for numero, compte, jeton in ((1, "retro-autre", "jeton-d-un-autre"), (2, "retro-un", "jeton-secret")):
-                base.cnx.execute("INSERT INTO utilisateurs VALUES (?, ?, ?, 't0', 0)", (numero, compte, compte.encode()))
+                base.cnx.execute("INSERT INTO utilisateurs VALUES (?, ?, ?, 't0', 0, NULL)", (numero, compte, compte.encode()))
                 if enregistre:
                     acces = chiffrer(cle, compte, {"locale": "fr_FR", "login_token": jeton})
                     base.cnx.execute(

@@ -31,7 +31,7 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
   }
 
   /** Relit l'état après chaque essai, même raté : la réponse a pu se perdre. */
-  async function agir(action: (annulation: AbortSignal) => Promise<void>, passkey = false): Promise<boolean> {
+  async function agir(action: (annulation: AbortSignal) => Promise<unknown>, passkey = false): Promise<boolean> {
     setParti(undefined)
     const reussi = await demande.lancer(passkey ? 'connexion' : 'modification', action)
     relire()
@@ -79,7 +79,7 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
 interface Etape {
   etat: EtatRenault
   occupe: boolean
-  agir: (action: (annulation: AbortSignal) => Promise<void>, passkey?: boolean) => Promise<boolean>
+  agir: (action: (annulation: AbortSignal) => Promise<unknown>, passkey?: boolean) => Promise<boolean>
 }
 
 function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void }) {

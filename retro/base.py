@@ -4,8 +4,10 @@ import logging
 import sqlite3
 import time
 from contextlib import closing
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 from pathlib import Path
+
+from retro import positions
 
 journal = logging.getLogger("retro.base")
 
@@ -20,7 +22,8 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     identifiant TEXT NOT NULL UNIQUE,          -- nom affiché par l'appareil à côté de la passkey
     identifiant_passkey BLOB NOT NULL UNIQUE,  -- « user handle » WebAuthn, tiré au hasard
     cree_le TEXT NOT NULL,
-    codes_gardes INTEGER NOT NULL DEFAULT 0    -- l'utilisateur a dit avoir mis ses codes en lieu sûr
+    codes_gardes INTEGER NOT NULL DEFAULT 0,   -- l'utilisateur a dit avoir mis ses codes en lieu sûr
+    cle_positions BLOB                         -- clé publique créée par son navigateur, jamais remplacée (retro/positions.py)
 );
 CREATE TABLE IF NOT EXISTS passkeys (
     id INTEGER PRIMARY KEY,
@@ -30,12 +33,14 @@ CREATE TABLE IF NOT EXISTS passkeys (
     compteur INTEGER NOT NULL,
     creee_le TEXT NOT NULL,
     nom TEXT NOT NULL DEFAULT 'Passkey',
-    utilisee_le TEXT                           -- dernière connexion
+    utilisee_le TEXT,                          -- dernière connexion
+    enveloppe BLOB                             -- clé privée des positions, que seule cette passkey ouvre
 );
 CREATE TABLE IF NOT EXISTS codes_recuperation (
     empreinte BLOB PRIMARY KEY,
     utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs (id) ON DELETE CASCADE,
-    utilise_le TEXT
+    utilise_le TEXT,
+    enveloppe BLOB                             -- clé privée des positions, que seul ce code ouvre
 );
 CREATE TABLE IF NOT EXISTS sessions (
     empreinte BLOB PRIMARY KEY,
@@ -85,11 +90,16 @@ CREATE TABLE IF NOT EXISTS releves (
     horodatage TEXT NOT NULL,   -- première lecture de cet état
     verifie_le TEXT NOT NULL,   -- dernière lecture identique (EF-03)
     kilometrage REAL,
-    latitude REAL,
-    longitude REAL,
+    position BLOB,              -- chiffrée pour le propriétaire de la voiture, le serveur ne sait pas la relire
     position_le TEXT,           -- date du relevé GPS fournie par le véhicule
     autonomie REAL,
     carburant REAL
+);
+-- Positions d'une version précédente. Elles sont chiffrées puis effacées d'ici dès que leur propriétaire a une clé.
+CREATE TABLE IF NOT EXISTS positions_en_clair (
+    releve_id INTEGER PRIMARY KEY REFERENCES releves (id) ON DELETE CASCADE,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS releves_par_vehicule ON releves (vehicule_id, horodatage);
 """
@@ -128,6 +138,16 @@ ALTER TABLE vehicules ADD COLUMN transmet INTEGER;
 ALTER TABLE vehicules ADD COLUMN presente INTEGER NOT NULL DEFAULT 1;
 UPDATE vehicules SET suivi = 1, transmet = EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id);
 """,
+    # Positions chiffrées. Une table qui manquait vient d'être créée avec sa colonne, d'où trois mises à jour séparées.
+    ("utilisateurs", "cle_positions"): "ALTER TABLE utilisateurs ADD COLUMN cle_positions BLOB",
+    ("passkeys", "enveloppe"): "ALTER TABLE passkeys ADD COLUMN enveloppe BLOB",
+    ("codes_recuperation", "enveloppe"): "ALTER TABLE codes_recuperation ADD COLUMN enveloppe BLOB",
+    ("releves", "position"): """
+ALTER TABLE releves ADD COLUMN position BLOB;
+INSERT INTO positions_en_clair SELECT id, latitude, longitude FROM releves WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+ALTER TABLE releves DROP COLUMN latitude;
+ALTER TABLE releves DROP COLUMN longitude;
+""",
 }
 
 
@@ -164,6 +184,7 @@ def creer(chemin: Path) -> None:
 def preparer(chemin: Path) -> None:
     with closing(sqlite3.connect(chemin, isolation_level=None)) as cnx:
         cnx.execute("PRAGMA journal_mode = WAL")
+        cnx.execute("PRAGMA secure_delete = ON")
         # Sinon, recopier une table supprimerait les lignes qui en dépendent
         cnx.execute("PRAGMA foreign_keys = OFF")
         with cnx:
@@ -197,6 +218,8 @@ class Base:
         creer(chemin)
         self.cnx = sqlite3.connect(chemin)
         preparer_connexion(self.cnx)
+        # Dernière position vue pour chaque voiture, jamais écrite : elle sert à reconnaître un relevé identique
+        self.vues: dict[int, tuple[float, float] | None] = {}
 
     def fermer(self) -> None:
         self.cnx.close()
@@ -298,20 +321,39 @@ class Base:
         with self.cnx:
             self.cnx.execute("UPDATE vehicules SET transmet = ? WHERE id = ?", (transmet, vehicule_id))
 
+    def cle_positions(self, utilisateur: int) -> bytes | None:
+        """Clé publique du compte, vide tant que son propriétaire ne l'a pas créée sur le site."""
+        ligne = self.cnx.execute("SELECT cle_positions FROM utilisateurs WHERE id = ?", (utilisateur,)).fetchone()
+        return ligne and ligne[0]
+
     def enregistrer(self, vehicule_id: int, etat: Etat, maintenant: str) -> bool:
-        """Enregistre l'état ; renvoie False s'il est identique au précédent."""
+        """Enregistre l'état ; renvoie False s'il est identique au précédent.
+
+        La position est chiffrée pour le propriétaire de la voiture. S'il n'a pas encore de clé, elle n'est pas enregistrée.
+        """
+        proprietaire = self.cnx.execute("SELECT utilisateur_id FROM vehicules WHERE id = ?", (vehicule_id,)).fetchone()
+        cle = proprietaire and self.cle_positions(proprietaire[0])
+        lieu = None
+        if cle and etat.latitude is not None and etat.longitude is not None:
+            lieu = etat.latitude, etat.longitude
+        position_le = etat.position_le if lieu else None
+        valeurs = etat.kilometrage, position_le, etat.autonomie, etat.carburant
         dernier = self.cnx.execute(
-            "SELECT id, kilometrage, latitude, longitude, position_le, autonomie, carburant "
+            "SELECT id, position IS NOT NULL, kilometrage, position_le, autonomie, carburant "
             "FROM releves WHERE vehicule_id = ? ORDER BY id DESC LIMIT 1",
             (vehicule_id,),
         ).fetchone()
+        # Après un redémarrage, la dernière position n'est plus connue : la même date GPS suffit à la reconnaître
+        meme_lieu = lieu == self.vues[vehicule_id] if vehicule_id in self.vues else lieu is None or position_le is not None
+        nouveau = not (dernier and dernier[1:] == (lieu is not None, *valeurs) and meme_lieu)
         with self.cnx:
-            if dernier and tuple(dernier[1:]) == astuple(etat):
+            if nouveau:
+                self.cnx.execute(
+                    "INSERT INTO releves (vehicule_id, horodatage, verifie_le, position, kilometrage, position_le, autonomie, carburant) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (vehicule_id, maintenant, maintenant, lieu and positions.chiffrer(cle, vehicule_id, *lieu), *valeurs),
+                )
+            else:
                 self.cnx.execute("UPDATE releves SET verifie_le = ? WHERE id = ?", (maintenant, dernier[0]))
-                return False
-            self.cnx.execute(
-                "INSERT INTO releves (vehicule_id, horodatage, verifie_le, kilometrage, latitude, "
-                "longitude, position_le, autonomie, carburant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (vehicule_id, maintenant, maintenant, *astuple(etat)),
-            )
-            return True
+        self.vues[vehicule_id] = lieu  # une fois l'enregistrement réussi
+        return nouveau

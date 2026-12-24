@@ -1,6 +1,6 @@
 import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { creerCodes, demanderPasskey, expliquer, garderCodes, recupererCompte, supprimerCompte, type Action } from './acces'
+import { creerCodes, demanderPasskey, expliquer, garderCodes, supprimerCompte, type Action } from './acces'
 import { prouver } from './codes'
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -23,17 +23,18 @@ describe('demanderPasskey', () => {
     "%s : transmet les options de l'API à l'appareil, puis sa passkey à l'API", async (action, chemin, appareil) => {
       const api = vi.fn().mockResolvedValueOnce(Response.json({ challenge: 'abc' })).mockResolvedValueOnce(vide())
       vi.stubGlobal('fetch', api)
-      vi.mocked(appareil as () => Promise<unknown>).mockResolvedValue({ id: 'passkey' })
+      vi.mocked(appareil as () => Promise<unknown>).mockResolvedValue({ id: 'passkey', clientExtensionResults: {} })
       await demanderPasskey(action, new AbortController().signal)
-      expect(appareil).toHaveBeenCalledWith({ optionsJSON: { challenge: 'abc' } })
-      expect(api.mock.calls.map(([adresse, { method, body }]) => [method, adresse, body])).toEqual([
+      expect(appareil).toHaveBeenCalledWith({ optionsJSON: { challenge: 'abc', extensions: { prf: { eval: { first: expect.any(Uint8Array) } } } } })
+      expect(api.mock.calls.slice(0, 2).map(([adresse, { method, body }]) => [method, adresse, body])).toEqual([
         ['POST', `${chemin}/options`, undefined],
-        ['POST', chemin, '{"id":"passkey"}'],
+        ['POST', chemin, '{"id":"passkey","clientExtensionResults":{}}'],
       ])
     })
 
   it('conseille de se connecter si la réponse à une inscription se perd, au lieu de créer un second compte', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({})).mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    vi.mocked(startRegistration).mockResolvedValue({ clientExtensionResults: {} } as never)
     const erreur: unknown = await demanderPasskey('inscription', new AbortController().signal).catch((e: unknown) => e)
     expect(expliquer(erreur, 'inscription')).toMatch(/peut-être créé.*connectez-vous/)
   })
@@ -58,19 +59,24 @@ describe('demanderPasskey', () => {
 
 describe('codes de récupération', () => {
   it("n'envoie que des preuves, jamais les codes", async () => {
-    const api = vi.fn().mockResolvedValueOnce(Response.json({ identifiant: 'retro-abc234' })).mockResolvedValueOnce(vide())
+    const api = vi.fn(async (adresse: string, _options?: RequestInit) => adresse === '/api/codes' ? vide() : Response.json({ identifiant: 'retro-abc234', publique: null }))
     vi.stubGlobal('fetch', api)
     const { identifiant, codes } = await creerCodes()
     expect(identifiant).toBe('retro-abc234')
     expect(codes).toHaveLength(10)
-    const [adresse, { method, body }] = api.mock.calls[1]
-    expect([method, adresse]).toEqual(['PUT', '/api/codes'])
+    const [adresse, options] = api.mock.calls.at(-1)!
+    const body = options!.body as string
+    expect([options!.method, adresse]).toEqual(['PUT', '/api/codes'])
+    expect(JSON.parse(body)).toMatchObject({ publique: null, enveloppes: null })
     expect(JSON.parse(body).preuves).toEqual(await Promise.all(codes.map(prouver)))
     for (const code of codes) expect(body).not.toContain(code)
   })
 
   it('prévient que les anciens codes sont peut-être annulés quand la réponse se perd', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ identifiant: 'retro-abc234' })).mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    vi.stubGlobal('fetch', async (adresse: string) => {
+      if (adresse === '/api/codes') throw new TypeError('Failed to fetch')
+      return Response.json({ identifiant: 'retro-abc234', publique: null })
+    })
     const erreur: unknown = await creerCodes().catch((e: unknown) => e)
     expect(expliquer(erreur, 'modification')).toMatch('Vos codes précédents ne marchent peut-être plus')
   })
@@ -85,9 +91,10 @@ describe('codes de récupération', () => {
   })
 
   it("n'envoie que la preuve du code tapé", async () => {
-    const api = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(vide())
+    const api = vi.fn().mockResolvedValueOnce(Response.json({ cle: { publique: null, enveloppe: null } })).mockResolvedValueOnce(vide())
     vi.stubGlobal('fetch', api)
-    await recupererCompte('0123456789ABCDEFGHJKMNPQR', new AbortController().signal)
+    vi.mocked(startRegistration).mockResolvedValue({ clientExtensionResults: {} } as never)
+    await demanderPasskey('recuperation', new AbortController().signal, '0123456789ABCDEFGHJKMNPQR')
     expect(JSON.stringify(api.mock.calls)).not.toContain('ABCDE')
     expect(api.mock.calls[0][1].body).toBe(JSON.stringify({ preuve: await prouver('0123456789ABCDEFGHJKMNPQR') }))
   })

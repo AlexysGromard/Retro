@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Bouton } from '../composants/Bouton'
+import { ChampCode } from '../composants/ChampCode'
 import { Silhouette } from '../composants/Silhouette'
-import { creerCodes, demanderPasskey, recupererCompte, type CodesCrees } from '../donnees/acces'
-import { lireCode } from '../donnees/codes'
+import { creerCodes, demanderPasskey, type CodesCrees } from '../donnees/acces'
+import { CODE_INCOMPLET, lireCode } from '../donnees/codes'
 import { useDemande } from '../donnees/useDemande'
 import styles from './Accueil.module.css'
 
@@ -33,10 +34,11 @@ function Inscription({ onFini, onCodes }: Inscrire) {
 
   async function inscrire() {
     await lancer('inscription', async (annulation) => {
-      await demanderPasskey('inscription', annulation)
+      const ouverture = await demanderPasskey('inscription', annulation)
       location.hash = 'compte'
-      // En cas d'échec, l'écran principal propose de les créer
-      await creerCodes().then(onCodes, () => undefined)
+      // Si la passkey n'a pas encore donné la clé des positions, ces codes ne l'ouvriraient pas : la page du compte
+      // propose d'abord de la créer. En cas d'échec, l'écran principal rappelle que les codes manquent.
+      if (ouverture === 'ouvertes') await creerCodes().then(onCodes, () => undefined)
     })
     onFini()
   }
@@ -50,7 +52,7 @@ function Inscription({ onFini, onCodes }: Inscrire) {
       </p>
       <p className={styles.explication}>
         Rétro vous donnera ensuite des codes de récupération. Si vous perdez à la fois vos passkeys et ces codes, vous
-        perdez votre compte et l'historique de vos positions.
+        perdez votre compte et l'historique de vos positions : il est chiffré, et personne d'autre ne peut l'ouvrir.
       </p>
       <div className={styles.actions}>
         <Bouton disabled={enCours !== undefined} onClick={() => void inscrire()}>{enCours ? 'En attente de votre appareil…' : 'Créer mon compte'}</Bouton>
@@ -100,7 +102,7 @@ function Recuperation({ onFini }: { onFini: () => void }) {
     const code = lireCode(saisie)
     setIncomplet(!code)
     if (!code) return
-    if (await lancer('recuperation', (annulation) => recupererCompte(code, annulation))) location.hash = 'compte'
+    if (await lancer('recuperation', (annulation) => demanderPasskey('recuperation', annulation, code))) location.hash = 'compte'
     onFini()
   }
 
@@ -111,17 +113,13 @@ function Recuperation({ onFini }: { onFini: () => void }) {
         Tapez un de vos codes de récupération, puis créez une nouvelle passkey. Le code ne pourra plus servir, et vos
         autres appareils seront déconnectés.
       </p>
-      <label className={styles.etiquette} htmlFor="code">Code de récupération</label>
-      {/* Sans correction : certains navigateurs envoient le texte à un service en ligne pour le vérifier */}
-      <input id="code" className={styles.code} value={saisie} onChange={(e) => setSaisie(e.target.value)} disabled={enCours !== undefined}
-        placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-        aria-invalid={incomplet} aria-describedby="erreur" autoFocus />
+      <ChampCode saisie={saisie} onSaisie={setSaisie} occupe={enCours !== undefined} incomplet={incomplet} erreur="erreur" autoFocus />
       <div className={styles.actions}>
         <Bouton type="submit" disabled={enCours !== undefined}>{enCours ? 'En attente de votre appareil…' : 'Créer une passkey'}</Bouton>
         {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
       </div>
       <p id="erreur" role="alert" className={styles.erreur}>
-        {incomplet ? 'Ce code n\'est pas complet : il compte 25 lettres et chiffres.' : erreur}
+        {incomplet ? CODE_INCOMPLET : erreur}
       </p>
       {!enCours && <a className={styles.lien} href="#">Retour</a>}
     </form>

@@ -3,6 +3,7 @@ import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
 import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
+import { Positions } from '../composants/Positions'
 import {
   creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
   type CodesCrees, type Demande, type Passkey, type StatutRenault,
@@ -21,7 +22,7 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
 
   const occupe = enCours !== undefined
 
-  async function modifier(demande: Demande, agir: (annulation: AbortSignal) => Promise<void>) {
+  async function modifier(demande: Demande, agir: (annulation: AbortSignal) => Promise<unknown>) {
     if (await lancer(demande, agir)) setOuverte(undefined)
     reessayer()
   }
@@ -29,7 +30,11 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
   if (!compte) {
     return <main className={styles.page}>{coupure && <ApiMuette onReessayer={reessayer} />}</main>
   }
-  const { identifiant, confirme, passkeys, codesRestants, codesGardes } = compte
+  const { identifiant, confirme, passkeys, codesRestants, codesGardes, positions, transmissible } = compte
+  const chiffrees = positions !== 'sans_cle'
+  // Créés avant la clé des positions
+  const codesAnciens = chiffrees && codesRestants > 0 && !compte.codesOuvrentPositions
+  const codesBons = codesRestants > 0 && codesGardes && !codesAnciens
   return (
     <main className={styles.page}>
       <a className={styles.retour} href="#">← Ma voiture</a>
@@ -52,6 +57,8 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       )}
       <p role="alert" className={styles.erreur}>{erreur}</p>
 
+      <Positions compte={compte} onChange={reessayer} />
+
       <Panneau titre="Passkeys" precision={passkeys.length > 1 && `${passkeys.length} passkeys`}>
         <p className={styles.doux}>
           {passkeys.length === 1
@@ -69,6 +76,7 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
                   <div className={styles.description}>
                     <p className={styles.nom}>
                       {passkey.nom} {passkey.actuelle && <span className={styles.actuelle}>Cette connexion</span>}
+                      {chiffrees && !passkey.ouvrePositions && <span className={styles.actuelle}>N'ouvre pas vos positions</span>}
                     </p>
                     <p className={styles.doux}>
                       Créée le {jour(passkey.creeeLe)}{passkey.utiliseeLe && `, dernière connexion le ${jour(passkey.utiliseeLe)}`}
@@ -86,6 +94,9 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
                     <div className={styles.boutons}>
                       <p className={styles.question}>
                         Elle n'ouvrira plus votre compte. Si vos codes de récupération étaient sur cet appareil, remplacez-les aussi.
+                        {passkey.ouvrePositions && passkeys.filter((p) => p.ouvrePositions).length === 1 && (
+                          <strong> C'est la seule qui ouvre vos positions : sans un code de récupération qui les ouvre aussi, leur historique sera perdu.</strong>
+                        )}
                       </p>
                       <Bouton disabled={occupe} onClick={() => void modifier('modification', () => supprimerPasskey(passkey.id))}>Supprimer</Bouton>
                       <Bouton discret disabled={occupe} onClick={() => setOuverte(undefined)}>Garder</Bouton>
@@ -106,12 +117,14 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       <Panneau titre="Codes de récupération" precision={codesRestants > 0 && `${codesRestants} encore valable${codesRestants > 1 ? 's' : ''}`}>
         <p className={styles.doux}>
           {codesRestants === 0 && 'Vous n\'avez aucun code : si vous perdez vos passkeys, vous perdez votre compte et l\'historique de vos positions.'}
-          {codesRestants > 0 && codesGardes && 'Un code rouvre votre compte si vous perdez vos passkeys. En créer de nouveaux annule les précédents.'}
-          {codesRestants > 0 && !codesGardes && 'Vous n\'avez pas confirmé avoir mis vos derniers codes en lieu sûr. Dans le doute, remplacez-les : les précédents ne marchent plus.'}
+          {codesAnciens && 'Vos codes ont été créés avant la clé de vos positions : ils rouvrent votre compte, mais pas l\'historique de vos positions. Remplacez-les.'}
+          {codesBons && 'Un code rouvre votre compte si vous perdez vos passkeys. En créer de nouveaux annule les précédents.'}
+          {codesRestants > 0 && !codesAnciens && !codesGardes && 'Vous n\'avez pas confirmé avoir mis vos derniers codes en lieu sûr. Dans le doute, remplacez-les : les précédents ne marchent plus.'}
         </p>
-        {confirme && (
+        {confirme && chiffrees && !transmissible && <p>Pour en créer de nouveaux, ouvrez d'abord vos positions, plus haut : ces codes devront les ouvrir aussi.</p>}
+        {confirme && (transmissible || !chiffrees) && (
           <div className={styles.boutons}>
-            <Bouton discret={codesRestants > 0 && codesGardes} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
+            <Bouton discret={codesBons} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
               {codesRestants > 0 ? 'Remplacer mes codes' : 'Créer mes codes'}
             </Bouton>
           </div>

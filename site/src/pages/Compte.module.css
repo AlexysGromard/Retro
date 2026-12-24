@@ -20,6 +20,7 @@
 
 .doux + .boutons { margin-top: 16px; }
 .boutons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ouvrir > .boutons { margin-top: 16px; }
 .liste { margin: 0; padding: 0; list-style: none; }
 .passkey {
   padding: 16px 0;

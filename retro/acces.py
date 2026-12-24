@@ -11,13 +11,14 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi import Path as DansAdresse
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import AfterValidator, BaseModel, Field, SecretStr, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from retro.base import ID_MAXIMUM
 from retro.comptes import DUREE_SESSION, NOMBRE_DE_CODES, Comptes, Session
 from retro.connexion import Connexions
 from retro.defis import DUREE_DEFI, Refus
+from retro.positions import TAILLE_ENVELOPPE, Protection, lire_cle
 
 journal = logging.getLogger("retro.acces")
 
@@ -43,8 +44,50 @@ def connectee(requete: Request) -> Session:
 
 Connectee = Annotated[Session, Depends(connectee)]
 Numero = Annotated[int, DansAdresse(ge=1, le=ID_MAXIMUM)]
-# Ce que le navigateur tire d'un code de récupération : 32 octets, en base64 pour les adresses
-Preuve = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$"), AfterValidator(lambda p: urlsafe_b64decode(p + "="))]
+
+
+def octets(texte: str) -> bytes:
+    return urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
+
+
+def cle_publique(texte: str) -> bytes:
+    lire_cle(publique := octets(texte))  # refuse un point hors de la courbe
+    return publique
+
+
+def enveloppe(texte: str) -> bytes:
+    if len(contenu := octets(texte)) != TAILLE_ENVELOPPE:
+        raise ValueError("enveloppe de taille inattendue")
+    return contenu
+
+
+# En base64 pour les adresses, comme tout ce qui concerne les passkeys
+EnBase64 = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=1500)]
+# Ce que le navigateur tire d'un code de récupération : 32 octets
+Preuve = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$"), AfterValidator(octets)]
+ClePublique = Annotated[EnBase64, AfterValidator(cle_publique)]
+Enveloppe = Annotated[EnBase64, AfterValidator(enveloppe)]
+
+
+class ClePositions(BaseModel):
+    """Clé créée par le navigateur (retro/positions.py)."""
+
+    publique: ClePublique
+    enveloppe: Enveloppe
+
+    def protection(self) -> Protection:
+        return Protection(self.publique, self.enveloppe)
+
+
+class CleDeLaPasskey(ClePositions):
+    passkey: Annotated[EnBase64, AfterValidator(octets)]  # celle qui ouvre l'enveloppe
+
+
+class NouvellePasskey(BaseModel):
+    """Réponse de l'appareil, telle quelle, et de quoi ouvrir les positions avec cette passkey si elle en est capable."""
+
+    model_config = ConfigDict(extra="allow")
+    cle: ClePositions | None = None
 
 
 class CodePresente(BaseModel):
@@ -53,6 +96,9 @@ class CodePresente(BaseModel):
 
 class NouveauxCodes(BaseModel):
     preuves: Annotated[list[Preuve], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)]
+    # Vides si le compte n'a pas de clé
+    publique: ClePublique | None = None
+    enveloppes: Annotated[list[Enveloppe], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)] | None = None
 
     @field_validator("preuves")
     @classmethod
@@ -88,6 +134,11 @@ class Depart(BaseModel):
     compte: str  # identifiant affiché
     # Demander aussi à Renault de fermer les sessions, y compris celle de l'application du téléphone
     fermer_sessions: Annotated[bool, Field(alias="fermerSessions")]
+
+
+def codes_utiles(compte: dict[str, Any]) -> bool:
+    """Un code créé avant la clé rouvre le compte, mais pas ses positions."""
+    return compte["codesRestants"] > 0 and (compte["positions"] == "sans_cle" or compte["codesOuvrentPositions"])
 
 
 def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
@@ -140,6 +191,10 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         poser(reponse, COOKIE_DEFI, jeton, DUREE_DEFI)
         return options
 
+    def creer[T](requete: Request, etape: Callable[..., T], passkey: NouvellePasskey) -> T:
+        protection = passkey.cle and passkey.cle.protection()
+        return terminer(requete, partial(etape, cle_positions=protection), passkey.model_extra or {})
+
     def terminer[T](requete: Request, etape: Callable[[str | None, dict[str, Any]], T], passkey: dict[str, Any]) -> T:
         try:
             return etape(requete.cookies.get(COOKIE_DEFI), passkey)
@@ -163,7 +218,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         compte = comptes.compte(ouverte) if ouverte else None
         return {
             "connecte": compte is not None,
-            "sansCodes": compte is not None and not (compte["codesRestants"] and compte["codesGardes"]),
+            "sansCodes": compte is not None and not (codes_utiles(compte) and compte["codesGardes"]),
+            "positions": compte and compte["positions"],
             "renault": connexions.statut(ouverte.utilisateur) if ouverte else None,
         }
 
@@ -183,8 +239,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         return commencer(reponse, comptes.commencer_inscription())
 
     @routes.post("/inscription", status_code=204)
-    def terminer_inscription(requete: Request, reponse: Response, passkey: dict[str, Any]) -> None:
-        connecter(requete, reponse, terminer(requete, comptes.terminer_inscription, passkey))
+    def terminer_inscription(requete: Request, reponse: Response, passkey: NouvellePasskey) -> None:
+        connecter(requete, reponse, creer(requete, comptes.terminer_inscription, passkey))
 
     @routes.post("/connexion/options")
     def commencer_connexion(requete: Request, reponse: Response) -> dict[str, Any]:
@@ -200,8 +256,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         return commencer(reponse, comptes.commencer_recuperation(code.preuve, adresse))
 
     @routes.post("/recuperation", status_code=204)
-    def terminer_recuperation(requete: Request, reponse: Response, passkey: dict[str, Any]) -> None:
-        connecter(requete, reponse, terminer(requete, comptes.terminer_recuperation, passkey))
+    def terminer_recuperation(requete: Request, reponse: Response, passkey: NouvellePasskey) -> None:
+        connecter(requete, reponse, creer(requete, comptes.terminer_recuperation, passkey))
 
     # Avec une session. Comptes la revérifie avant chaque changement, et demande une passkey vérifiée il y a peu.
 
@@ -214,8 +270,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         return commencer(reponse, comptes.commencer_ajout(requete.cookies.get(COOKIE_SESSION)))
 
     @routes.post("/passkeys", status_code=204)
-    def terminer_ajout(requete: Request, reponse: Response, passkey: dict[str, Any]) -> None:
-        terminer(requete, partial(comptes.terminer_ajout, requete.cookies.get(COOKIE_SESSION)), passkey)
+    def terminer_ajout(requete: Request, reponse: Response, passkey: NouvellePasskey) -> None:
+        creer(requete, partial(comptes.terminer_ajout, requete.cookies.get(COOKIE_SESSION)), passkey)
         retirer(reponse, COOKIE_DEFI)
 
     @routes.patch("/passkeys/{passkey}", status_code=204)
@@ -228,11 +284,25 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     @routes.put("/codes", status_code=204)
     def remplacer_codes(requete: Request, codes: NouveauxCodes) -> None:
-        comptes.remplacer_codes(requete.cookies.get(COOKIE_SESSION), codes.preuves)
+        comptes.remplacer_codes(requete.cookies.get(COOKIE_SESSION), codes.preuves, codes.publique, codes.enveloppes)
 
     @routes.post("/codes/gardes", status_code=204)
     def garder_codes(requete: Request, code: CodePresente) -> None:
         comptes.garder_codes(requete.cookies.get(COOKIE_SESSION), code.preuve)
+
+    # Clé des positions
+
+    @routes.get("/cle")
+    def cle(session: Connectee) -> dict[str, str | None]:
+        return comptes.cle(session)
+
+    @routes.put("/cle", status_code=204)
+    def proteger_positions(requete: Request, cle: CleDeLaPasskey) -> None:
+        comptes.proteger(requete.cookies.get(COOKIE_SESSION), cle.passkey, cle.protection())
+
+    @routes.post("/cle/code")
+    def ouvrir_avec_code(requete: Request, session: Connectee, code: CodePresente) -> dict[str, str | None]:
+        return comptes.ouvrir_avec_code(session, code.preuve, requete.client.host if requete.client else "")
 
     # Connexion à My Renault (EF-41). Chaque réponse décrit où elle en est.
 

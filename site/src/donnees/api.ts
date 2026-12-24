@@ -1,4 +1,5 @@
 // Lecture de l'API de Rétro (retro/api.py), toujours à la même adresse que le site.
+import { cleGardee, dechiffrer } from './cle'
 import { parJour } from './kilometrage'
 import { reconstituer, type Parcours } from './trajets'
 import type { EtatVehicule, PointKilometrage, Releve, Vehicule } from './types'
@@ -23,7 +24,7 @@ export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
 
 interface VehiculeApi { id: number; modele: string | null; connecte: boolean }
 
-interface PositionApi { latitude: number; longitude: number; transmiseLe: string | null }
+interface PositionApi { chiffree: string; transmiseLe: string | null }
 
 interface EtatApi {
   releveLe: string
@@ -37,9 +38,13 @@ interface PalierApi { kilometrage: number; depuis: string; jusqua: string }
 
 interface ReleveApi { depuis: string; jusqua: string; kilometrage: number | null; position: PositionApi | null }
 
-const lirePosition = (p: PositionApi | null): Releve['position'] => p && {
-  coordonnees: [p.longitude, p.latitude],
-  transmiseLe: p.transmiseLe ? new Date(p.transmiseLe) : null,
+/** Déchiffre les positions de cette voiture. Sans la clé, ou si l'une ne s'ouvre pas, elle vaut null. */
+async function lecteurDePositions(vehiculeId: number) {
+  const cle = await cleGardee()
+  return async (p: PositionApi | null): Promise<Releve['position']> => {
+    const coordonnees = p && cle ? await dechiffrer(p.chiffree, vehiculeId, cle) : null
+    return coordonnees && { coordonnees, transmiseLe: p?.transmiseLe ? new Date(p.transmiseLe) : null }
+  }
 }
 
 export async function chargerVehicules(_cle: string, signal: AbortSignal): Promise<Vehicule[]> {
@@ -51,6 +56,8 @@ export interface Fiche extends Parcours {
   /** null si le véhicule n'a aucun relevé */
   etat: EtatVehicule | null
   historique: PointKilometrage[]
+  /** La voiture a transmis sa position, mais ce navigateur n'a pas la clé qui l'ouvre */
+  positionFermee: boolean
 }
 
 export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Promise<Fiche> {
@@ -58,23 +65,16 @@ export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Pro
   const [etat, paliers, releves] = await Promise.all([
     lire<EtatApi | null>(`/vehicules/${vehiculeId}/etat`, signal),
     lire<PalierApi[]>(`/vehicules/${vehiculeId}/kilometrage`, signal),
-    chargerReleves(vehiculeId, depuis, signal),
+    lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}`, signal),
   ])
+  const lirePosition = await lecteurDePositions(vehiculeId)
+  const position = await lirePosition(etat?.position ?? null)
   return {
-    etat: etat && {
-      ...etat,
-      releveLe: new Date(etat.releveLe),
-      position: lirePosition(etat.position),
-    },
+    etat: etat && { ...etat, releveLe: new Date(etat.releveLe), position },
+    positionFermee: Boolean(etat?.position) && !position,
     historique: parJour(paliers.map((p) => ({ ...p, depuis: new Date(p.depuis), jusqua: new Date(p.jusqua) }))),
-    ...reconstituer(releves),
+    ...reconstituer(await Promise.all(releves.map(async (r): Promise<Releve> => ({
+      depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), kilometrage: r.kilometrage, position: await lirePosition(r.position),
+    })))),
   }
-}
-
-/** Relevés depuis une date, du plus ancien au plus récent, pour y détecter les trajets (trajets.ts). */
-async function chargerReleves(vehiculeId: number, depuis: Date, signal: AbortSignal): Promise<Releve[]> {
-  const releves = await lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}`, signal)
-  return releves.map((r) => ({
-    depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), kilometrage: r.kilometrage, position: lirePosition(r.position),
-  }))
 }

@@ -19,7 +19,7 @@ def test_la_base_d_exemple_couvre_les_cas_du_site(tmp_path, connecte):
     # De quoi afficher des trajets : la voiture change de place et son compteur avance
     releves = api.get(f"/api/vehicules/{clio['id']}/releves", params={"depuis": "2020-01-01T00:00:00Z"}).json()
     assert releves == sorted(releves, key=lambda r: r["depuis"])
-    assert len({r["position"]["latitude"] for r in releves[-6:]}) == 3
+    assert len({api.en_clair(clio["id"], r["position"])["latitude"] for r in releves[-6:]}) == 3
     base.fermer()
 
 

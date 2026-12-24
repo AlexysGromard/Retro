@@ -22,17 +22,24 @@ def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
     def date(**ecart: float) -> str:
         return (maintenant - timedelta(**ecart)).isoformat(timespec="seconds")
 
+    cle = utilisateur is not None and base.cle_positions(utilisateur)
+    sans_cle: list[tuple[int, Etat]] = []
+
+    def noter(voiture: int, etat: Etat, quand: str) -> None:
+        if base.enregistrer(voiture, etat, quand) and etat.latitude is not None and not cle:
+            sans_cle.append((base.cnx.execute("SELECT MAX(id) FROM releves").fetchone()[0], etat))
+
     # Une citadine suivie depuis un an, qui roule matin et soir
     clio = base.vehicule(utilisateur, "EXEMPLE0000000001", "Clio", None, None, date(days=366))
     garee = Etat(4000, *LYON[0], date(days=366), 400, 30)
-    base.enregistrer(clio, garee, date(days=366))
+    noter(clio, garee, date(days=366))
 
     def rouler(km: int, lieu: tuple[float, float], arrivee: float, absence: float = 20) -> None:
         """Trajet terminé il y a `arrivee` minutes, après `absence` minutes sans nouveau relevé."""
         nonlocal garee
-        base.enregistrer(clio, garee, date(minutes=arrivee + absence))  # encore garée avant le départ
+        noter(clio, garee, date(minutes=arrivee + absence))  # encore garée avant le départ
         garee = Etat(garee.kilometrage + km, *lieu, date(minutes=arrivee), 400, 30)
-        base.enregistrer(clio, garee, date(minutes=arrivee - 3))
+        noter(clio, garee, date(minutes=arrivee - 3))
 
     alea = random.Random(11)
     for jour in range(365, 1, -1):
@@ -46,15 +53,22 @@ def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
     rouler(42, LYON[1], 9 * 60, absence=5)
     rouler(6, LYON[1], 6 * 60)
     rouler(9, LYON[0], 43)
-    base.enregistrer(clio, garee, date(minutes=4))
+    noter(clio, garee, date(minutes=4))
 
     # Une électrique suivie depuis deux jours, sans position ni carburant
     zoe = base.vehicule(utilisateur, "EXEMPLE0000000002", "Zoé", None, None, date(days=2))
     for jours, compteur in ((2, 21500), (1.5, 21512), (1, 21512), (0, 21547)):
-        base.enregistrer(zoe, Etat(kilometrage=compteur), date(days=jours))
+        noter(zoe, Etat(kilometrage=compteur), date(days=jours))
 
     # Une voiture sans services connectés
     base.noter_transmet(base.vehicule(utilisateur, "EXEMPLE0000000003", "Twingo", None, None, date(days=2)), False)
+
+    # Sans clé, ces positions inventées sont gardées comme le faisait une ancienne version : le compte les chiffrera
+    with base.cnx:
+        base.cnx.executemany(
+            "INSERT INTO positions_en_clair VALUES (?, ?, ?)", [(releve, e.latitude, e.longitude) for releve, e in sans_cle]
+        )
+        base.cnx.executemany("UPDATE releves SET position_le = ? WHERE id = ?", [(e.position_le, releve) for releve, e in sans_cle])
 
 
 def main() -> None:

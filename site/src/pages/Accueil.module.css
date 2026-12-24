@@ -18,16 +18,3 @@
 .erreur:not(:empty) { margin-top: 16px; color: var(--erreur); }
 .lien { width: fit-content; min-height: 44px; margin-top: 12px; display: flex; align-items: center; color: var(--texte-doux); }
 .lien:hover { color: var(--texte); }
-.etiquette { display: block; margin-top: 24px; font-weight: 600; }
-.code {
-  width: 100%;
-  min-height: 48px;
-  margin-top: 8px;
-  padding: 0 16px;
-  border: 1px solid #ffffff38;
-  border-radius: 12px;
-  background: var(--panneau);
-  color: var(--texte);
-  font: 16px ui-monospace, monospace;
-}
-.code::placeholder { color: #8b8996; }

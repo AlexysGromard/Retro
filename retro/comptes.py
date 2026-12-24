@@ -35,6 +35,7 @@ from webauthn.registration.verify_registration_response import VerifiedRegistrat
 
 from retro.base import Base, creer, preparer_connexion
 from retro.defis import DUREE_DEFI, Defi, Defis, Essais, Refus, Usage
+from retro.positions import Protection, chiffrer, decrire
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.comptes")
@@ -95,6 +96,7 @@ class Comptes:
         self.domaine = urlsplit(origine).hostname or ""
         self.defis, self.essais = Defis(), Essais()
         creer(chemin)
+        self.effacer_le_clair()
 
     @contextmanager
     def ouvrir(self) -> Iterator[sqlite3.Connection]:
@@ -159,10 +161,7 @@ class Comptes:
             ),
             supported_pub_key_algs=ALGORITHMES,
         )
-        # Certains gestionnaires de mots de passe n'activent PRF qu'à la création : sans cette demande,
-        # la passkey ne pourrait pas ouvrir la clé des positions (#37)
-        json = options_to_json_dict(options) | {"extensions": {"prf": {}}}
-        return self.defis.garder(Defi(usage, options.challenge, **contexte)), json
+        return self.defis.garder(Defi(usage, options.challenge, **contexte)), options_to_json_dict(options)
 
     def _passkeys(self, utilisateur: int) -> list[PublicKeyCredentialDescriptor]:
         with self.ouvrir() as cnx:
@@ -195,7 +194,7 @@ class Comptes:
         identifiant = "retro-" + "".join(secrets.choice(ALPHABET) for _ in range(6))
         return self._demander_passkey("inscription", identifiant=identifiant, identifiant_passkey=secrets.token_bytes(64))
 
-    def terminer_inscription(self, jeton: str | None, reponse: dict[str, Any]) -> str:
+    def terminer_inscription(self, jeton: str | None, reponse: dict[str, Any], cle_positions: Protection | None = None) -> str:
         """Crée le compte et sa passkey, puis ouvre une session."""
         defi = self.defis.consommer("inscription", jeton)
         cle = self._verifier_nouvelle(defi, reponse)
@@ -207,7 +206,13 @@ class Comptes:
             ).lastrowid
             if premier:  # il reprend les voitures suivies avant que les comptes existent
                 cnx.execute("UPDATE vehicules SET utilisateur_id = ? WHERE utilisateur_id IS NULL", (utilisateur,))
-            return self._ouvrir_session(cnx, utilisateur, self._ajouter_passkey(cnx, utilisateur, cle))
+            passkey = self._ajouter_passkey(cnx, utilisateur, cle)
+            if cle_positions:
+                self._creer_cle(cnx, utilisateur, cle_positions.publique)
+                self._proteger(cnx, utilisateur, passkey, cle_positions)
+            session = self._ouvrir_session(cnx, utilisateur, passkey)
+        self.effacer_le_clair()
+        return session
 
     # Connexion
 
@@ -298,22 +303,35 @@ class Comptes:
 
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
-            identifiant, codes_gardes, codes = cnx.execute(
-                "SELECT identifiant, codes_gardes, (SELECT COUNT(*) FROM codes_recuperation "
-                "WHERE utilisateur_id = utilisateurs.id AND utilise_le IS NULL) FROM utilisateurs WHERE id = ?",
+            identifiant, codes_gardes, cle = cnx.execute(
+                "SELECT identifiant, codes_gardes, cle_positions IS NOT NULL FROM utilisateurs WHERE id = ?", (session.utilisateur,)
+            ).fetchone()
+            codes, codes_ouvrants = cnx.execute(
+                "SELECT COUNT(*), COUNT(enveloppe) FROM codes_recuperation WHERE utilisateur_id = ? AND utilise_le IS NULL",
                 (session.utilisateur,),
             ).fetchone()
             passkeys = cnx.execute(
-                "SELECT id, nom, creee_le, utilisee_le FROM passkeys WHERE utilisateur_id = ? ORDER BY id", (session.utilisateur,)
+                "SELECT id, nom, creee_le, utilisee_le, enveloppe IS NOT NULL FROM passkeys WHERE utilisateur_id = ? ORDER BY id",
+                (session.utilisateur,),
             ).fetchall()
+        ouvre = any(numero == session.passkey and ouvrante for numero, *_, ouvrante in passkeys)
         return {
             "identifiant": identifiant,
             "confirme": session.confirmee,
             "codesRestants": codes,
             "codesGardes": bool(codes_gardes),
+            "codesOuvrentPositions": codes_ouvrants > 0,
+            "positions": "sans_cle" if not cle else "protegees" if ouvre else "autre_passkey",
             "passkeys": [
-                {"id": numero, "nom": nom, "creeeLe": creee_le, "utiliseeLe": utilisee_le, "actuelle": numero == session.passkey}
-                for numero, nom, creee_le, utilisee_le in passkeys
+                {
+                    "id": numero,
+                    "nom": nom,
+                    "creeeLe": creee_le,
+                    "utiliseeLe": utilisee_le,
+                    "actuelle": numero == session.passkey,
+                    "ouvrePositions": bool(ouvrante),
+                }
+                for numero, nom, creee_le, utilisee_le, ouvrante in passkeys
             ],
         }
 
@@ -322,14 +340,18 @@ class Comptes:
             pass
         return self._demander_passkey("ajout", utilisateur=session.utilisateur)
 
-    def terminer_ajout(self, jeton_session: str | None, jeton: str | None, reponse: dict[str, Any]) -> None:
+    def terminer_ajout(
+        self, jeton_session: str | None, jeton: str | None, reponse: dict[str, Any], cle_positions: Protection | None = None
+    ) -> None:
         defi = self.defis.consommer("ajout", jeton)
         cle = self._verifier_nouvelle(defi, reponse)
         # Déjà confirmé au début de l'ajout, il y a quelques minutes au plus
         with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
             if session.utilisateur != defi.utilisateur:
                 raise Refus("La demande a expiré. Réessayez.")
-            self._ajouter_passkey(cnx, session.utilisateur, cle)
+            passkey = self._ajouter_passkey(cnx, session.utilisateur, cle)
+            if cle_positions:
+                self._proteger(cnx, session.utilisateur, passkey, cle_positions)
 
     def renommer_passkey(self, jeton_session: str | None, passkey: int, nom: str) -> None:
         with self.modifier_compte(jeton_session) as (cnx, session):
@@ -368,17 +390,19 @@ class Comptes:
         journal.info("Compte %d supprimé", session.utilisateur)
         return session.utilisateur
 
-    def vider_journal(self, *, compacter: bool = False) -> None:
-        """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé.
+    def vider_journal(self, *, compacter: bool = False) -> bool:
+        """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé. Faux s'il peut en rester.
 
         Compacter retire aussi ce qu'une ancienne version de Rétro avait supprimé sans l'effacer du fichier.
         """
+        compacte = True
         if compacter:
             try:
                 with self.ouvrir() as cnx:
                     cnx.execute("PRAGMA temp_store = MEMORY")  # aucune copie de la base ailleurs sur le disque
                     cnx.execute("VACUUM")
             except sqlite3.DatabaseError as exc:
+                compacte = False
                 journal.warning("La base n'a pas pu être compactée (%s) : d'anciennes données supprimées peuvent y rester.", exc)
         try:
             with self.ouvrir() as cnx:
@@ -387,17 +411,98 @@ class Comptes:
             occupe = exc
         if occupe:
             journal.warning("Le journal de la base n'a pas pu être vidé : il le sera au prochain arrêt de Rétro.")
+        return compacte and not occupe
+
+    # Clé des positions (retro/positions.py)
+    # Le navigateur la crée, puis en confie une copie par passkey et par code : des « enveloppes », que le serveur garde
+    # sans pouvoir les ouvrir. Il ne reçoit jamais ce qui les ouvre.
+
+    def cle(self, session: Session) -> dict[str, str | None]:
+        """Clé publique du compte, et l'enveloppe que la passkey de cette session ouvre."""
+        with self.ouvrir() as cnx:
+            return decrire(
+                *cnx.execute(
+                    "SELECT cle_positions, enveloppe FROM passkeys JOIN utilisateurs ON utilisateurs.id = utilisateur_id "
+                    "WHERE passkeys.id = ?",
+                    (session.passkey,),
+                ).fetchone()
+            )
+
+    def proteger(self, jeton_session: str | None, identifiant_cle: bytes, cle_positions: Protection) -> None:
+        """La passkey de cette session ouvrira les positions. Crée la clé du compte s'il n'en a pas encore.
+
+        `identifiant_cle` désigne la passkey qui a servi à fermer l'enveloppe : un autre onglet a pu ouvrir un autre compte.
+        """
+        with self.modifier_compte(jeton_session) as (cnx, session):
+            (actuelle,) = cnx.execute("SELECT identifiant_cle FROM passkeys WHERE id = ?", (session.passkey,)).fetchone()
+            if actuelle != identifiant_cle:
+                raise Refus("Un autre onglet s'est connecté avec une autre passkey. Rechargez la page.", 409)
+            self._creer_cle(cnx, session.utilisateur, cle_positions.publique)
+            if not self._proteger(cnx, session.utilisateur, session.passkey, cle_positions):
+                raise Refus("Ce compte a déjà une autre clé. Rechargez la page.", 409)
+        self.effacer_le_clair()
+
+    def _creer_cle(self, cnx: sqlite3.Connection, utilisateur: int, publique: bytes) -> None:
+        """Sans effet si le compte a déjà une clé : la remplacer rendrait ses positions illisibles."""
+        if not cnx.execute(
+            "UPDATE utilisateurs SET cle_positions = ? WHERE id = ? AND cle_positions IS NULL", (publique, utilisateur)
+        ).rowcount:
+            return
+        lignes = cnx.execute(
+            "SELECT releve_id, vehicule_id, latitude, longitude FROM positions_en_clair JOIN releves ON releves.id = releve_id "
+            "JOIN vehicules ON vehicules.id = vehicule_id WHERE utilisateur_id = ?",
+            (utilisateur,),
+        ).fetchall()
+        if lignes:
+            cnx.executemany(
+                "UPDATE releves SET position = ? WHERE id = ?",
+                [(chiffrer(publique, vehicule, *lieu), releve) for releve, vehicule, *lieu in lignes],
+            )
+            cnx.executemany("DELETE FROM positions_en_clair WHERE releve_id = ?", [(releve,) for releve, *_ in lignes])
+            # Numéro libre de SQLite, enregistré avec le reste : il reste une trace à effacer des fichiers, même après une coupure
+            cnx.execute("PRAGMA user_version = 1")
+
+    def _proteger(self, cnx: sqlite3.Connection, utilisateur: int, passkey: int, cle_positions: Protection) -> bool:
+        """Faux si l'enveloppe contient une autre clé que celle du compte : elle ne servirait à rien."""
+        if not cnx.execute(
+            "UPDATE passkeys SET enveloppe = ? WHERE id = ? AND (SELECT cle_positions FROM utilisateurs WHERE id = utilisateur_id) = ?",
+            (cle_positions.enveloppe, passkey, cle_positions.publique),
+        ).rowcount:
+            return False
+        # Un code déjà utilisé gardait la sienne au cas où la passkey qu'il a permis de créer n'ouvrirait rien
+        cnx.execute(
+            "UPDATE codes_recuperation SET enveloppe = NULL WHERE utilisateur_id = ? AND utilise_le IS NOT NULL", (utilisateur,)
+        )
+        return True
+
+    def effacer_le_clair(self) -> None:
+        """Retire des fichiers les positions qui viennent d'être chiffrées. Réessayé au lancement si c'est impossible."""
+        try:
+            with self.ouvrir() as cnx:
+                (reste,) = cnx.execute("PRAGMA user_version").fetchone()
+                if reste and self.vider_journal(compacter=True):
+                    cnx.execute("PRAGMA user_version = 0")
+        except sqlite3.DatabaseError as exc:
+            journal.warning("Base indisponible (%s) : d'anciennes positions seront effacées au prochain lancement.", exc)
 
     # Codes de récupération (EF-48)
     # Le navigateur crée les codes et en tire des « preuves » (site/src/donnees/codes.ts) : le serveur ne voit
-    # jamais un code, qui ouvrira aussi la clé des positions (#37).
+    # jamais un code, qui ouvre aussi la clé des positions.
 
-    def remplacer_codes(self, jeton_session: str | None, preuves: list[bytes]) -> None:
+    def remplacer_codes(
+        self, jeton_session: str | None, preuves: list[bytes], publique: bytes | None = None, enveloppes: list[bytes] | None = None
+    ) -> None:
         with self.modifier_compte(jeton_session) as (cnx, session):
+            (actuelle,) = cnx.execute("SELECT cle_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
+            if actuelle != publique or (publique is None) != (enveloppes is None):
+                raise Refus("Ces codes n'ouvriraient pas vos positions. Rechargez la page, puis recommencez.", 409)
             cnx.execute("DELETE FROM codes_recuperation WHERE utilisateur_id = ?", (session.utilisateur,))
             cnx.executemany(
-                "INSERT INTO codes_recuperation (empreinte, utilisateur_id) VALUES (?, ?)",
-                [(empreinte(preuve), session.utilisateur) for preuve in preuves],
+                "INSERT INTO codes_recuperation (empreinte, utilisateur_id, enveloppe) VALUES (?, ?, ?)",
+                [
+                    (empreinte(preuve), session.utilisateur, enveloppe)
+                    for preuve, enveloppe in zip(preuves, enveloppes or [None] * len(preuves), strict=True)
+                ],
             )
             cnx.execute("UPDATE utilisateurs SET codes_gardes = 0 WHERE id = ?", (session.utilisateur,))
 
@@ -415,14 +520,34 @@ class Comptes:
         self.essais.verifier(adresse)
         with self.ouvrir() as cnx:
             ligne = cnx.execute(
-                "SELECT utilisateur_id FROM codes_recuperation WHERE empreinte = ? AND utilise_le IS NULL", (empreinte(preuve),)
+                "SELECT utilisateur_id, cle_positions, enveloppe FROM codes_recuperation "
+                "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE empreinte = ? AND utilise_le IS NULL",
+                (empreinte(preuve),),
             ).fetchone()
         if not ligne:
             self.essais.noter(adresse)
             raise Refus(CODE_REFUSE)
-        return self._demander_passkey("recuperation", utilisateur=ligne[0], code=empreinte(preuve))
+        utilisateur, *cle = ligne
+        jeton, options = self._demander_passkey("recuperation", utilisateur=utilisateur, code=empreinte(preuve))
+        return jeton, options | {"cle": decrire(*cle)}
 
-    def terminer_recuperation(self, jeton: str | None, reponse: dict[str, Any]) -> str:
+    def ouvrir_avec_code(self, session: Session, preuve: bytes, adresse: str) -> dict[str, str | None]:
+        """Enveloppe de ce code, pour une passkey qui n'ouvre pas les positions. Le code reste valable."""
+        self.essais.verifier(adresse)
+        with self.ouvrir() as cnx:
+            ligne = cnx.execute(
+                "SELECT cle_positions, enveloppe FROM codes_recuperation JOIN utilisateurs ON utilisateurs.id = utilisateur_id "
+                "WHERE empreinte = ? AND utilisateur_id = ?",
+                (empreinte(preuve), session.utilisateur),
+            ).fetchone()
+        if not ligne:
+            self.essais.noter(adresse)
+            raise Refus("Ce code est inconnu, ou il a été remplacé.")
+        if not ligne[1]:
+            raise Refus("Ce code ouvre votre compte, mais pas vos positions.")
+        return decrire(*ligne)
+
+    def terminer_recuperation(self, jeton: str | None, reponse: dict[str, Any], cle_positions: Protection | None = None) -> str:
         """Échange un code contre une nouvelle passkey. Le code n'est utilisé qu'une fois la passkey créée."""
         defi = self.defis.consommer("recuperation", jeton)
         cle = self._verifier_nouvelle(defi, reponse)
@@ -432,6 +557,8 @@ class Comptes:
             ).rowcount:
                 raise Refus(CODE_REFUSE)
             passkey = self._ajouter_passkey(cnx, defi.utilisateur, cle)
+            if cle_positions:
+                self._proteger(cnx, defi.utilisateur, passkey, cle_positions)
             cnx.execute("DELETE FROM sessions WHERE utilisateur_id = ?", (defi.utilisateur,))
             return self._ouvrir_session(cnx, defi.utilisateur, passkey)
 
@@ -494,6 +621,7 @@ def main() -> int:
     code = Comptes(reglages.base, reglages.origine).creer_code_de_secours(utilisateur)
     print(f"Code de récupération du compte {identifiant}, à usage unique :\n\n    {code}\n")
     print("Sur le site, choisissez « J'ai perdu ma passkey » et tapez ce code pour créer une nouvelle passkey.")
+    print("Il rouvre le compte et le kilométrage, mais pas les positions : seuls ses passkeys et ses propres codes les ouvrent.")
     return 0
 
 

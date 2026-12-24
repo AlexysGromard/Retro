@@ -16,12 +16,14 @@ function CarteIndisponible() {
 const TRAJETS_AFFICHES = 5
 
 /** Position de la voiture (EF-16) et derniers trajets, tracés en ligne droite (EF-12). */
-export function CartePosition({ etat, trajets, gareeDepuis, maintenant }: {
+export function CartePosition({ etat, trajets, gareeDepuis, maintenant, absence }: {
   etat: EtatVehicule
   /** Du plus ancien au plus récent */
   trajets: Trajet[]
   gareeDepuis: Date | null
   maintenant: Date
+  /** Pourquoi il n'y a pas de position, s'il n'y en a pas */
+  absence: 'fermee' | 'sans_cle' | 'non_transmise'
 }) {
   const [choisiId, setChoisiId] = useState<string>()
   const derniers = useMemo(() => trajets.slice(-TRAJETS_AFFICHES).reverse(), [trajets])
@@ -41,7 +43,11 @@ export function CartePosition({ etat, trajets, gareeDepuis, maintenant }: {
             <CarteInteractive voiture={position.coordonnees} trajets={derniers} choisi={choisi} />
           </Suspense>
         ) : (
-          <p className={styles.vide}>Cette voiture ne transmet pas sa position.</p>
+          <p className={styles.vide}>
+            {absence === 'non_transmise' && 'Cette voiture ne transmet pas sa position.'}
+            {absence === 'sans_cle' && 'Vos positions ne sont pas encore enregistrées.'}
+            {absence === 'fermee' && <span>Vos positions sont chiffrées, et ce navigateur ne les a pas encore ouvertes. <a href="#compte">Ouvrir mes positions</a></span>}
+          </p>
         )}
       </div>
 

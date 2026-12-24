@@ -1,0 +1,208 @@
+// La clé des positions de bout en bout, avec un faux serveur et de faux appareils : qui ouvre quoi, et ce qui est envoyé.
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { creerCodes, demanderPasskey, lireCompte } from './acces'
+import { cleEnMemoire, cleGardee, creerCle, enBase64, garderCle, oublierCle } from './cle'
+import { prouver } from './codes'
+
+vi.mock('@simplewebauthn/browser', () => ({
+  startAuthentication: vi.fn(), startRegistration: vi.fn(), WebAuthnAbortService: { cancelCeremony: vi.fn() },
+}))
+
+const signal = new AbortController().signal
+/** Appareil : un secret PRF propre à chaque passkey. `creation` est faux s'il ne le donne qu'à la connexion. */
+interface Appareil { id: string; secret?: Uint8Array; creation?: boolean }
+const appareil = (id: string, options: Partial<Appareil> = {}): Appareil => ({ id, secret: crypto.getRandomValues(new Uint8Array(32)), creation: true, ...options })
+
+/** Ce que garde le serveur (retro/comptes.py) */
+let serveur: { publique: string | null; passkeys: Record<string, string | null>; codes: Record<string, string | null>; session: string }
+let envois: string[]
+let coupure: string | undefined
+
+beforeEach(() => {
+  serveur = { publique: null, passkeys: {}, codes: {}, session: '' }
+  envois = []
+  coupure = undefined
+  vi.stubGlobal('fetch', vi.fn(async (adresse: string, options?: RequestInit) => {
+    const corps = options?.body ? JSON.parse(options.body as string) : undefined
+    const demande = `${options?.method ?? 'GET'} ${adresse.replace('/api', '')}`
+    if (demande === coupure) throw new TypeError('Failed to fetch')
+    if (options?.body) envois.push(options.body as string)
+    const ajouter = () => { serveur.passkeys[corps.id] = corps.cle?.publique === serveur.publique ? corps.cle?.enveloppe ?? null : null }
+    const actions: Record<string, () => unknown> = {
+      'POST /inscription': () => { serveur.publique = corps.cle?.publique ?? null; ajouter(); serveur.session = corps.id },
+      'POST /passkeys': ajouter,
+      'POST /connexion': () => { serveur.session = corps.id },
+      'POST /recuperation/options': () => ({ cle: { publique: serveur.publique, enveloppe: serveur.codes[corps.preuve] } }),
+      'POST /recuperation': () => { ajouter(); serveur.session = corps.id },
+      'GET /cle': () => ({ publique: serveur.publique, enveloppe: serveur.passkeys[serveur.session] }),
+      'PUT /cle': () => {
+        serveur.publique ??= corps.publique
+        if (serveur.publique !== corps.publique || serveur.session !== corps.passkey) throw new Error('refusé')
+        serveur.passkeys[corps.passkey] = corps.enveloppe
+      },
+      'POST /cle/code': () => ({ publique: serveur.publique, enveloppe: serveur.codes[corps.preuve] }),
+      'PUT /codes': () => { serveur.codes = Object.fromEntries(corps.preuves.map((p: string, i: number) => [p, corps.enveloppes?.[i] ?? null])) },
+      'GET /compte': () => ({
+        identifiant: 'retro-abc234', confirme: true,
+        positions: !serveur.publique ? 'sans_cle' : serveur.passkeys[serveur.session] ? 'protegees' : 'autre_passkey',
+      }),
+    }
+    return Response.json(actions[demande]?.() ?? {})
+  }))
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+  await oublierCle()
+})
+
+function utiliser({ id, secret, creation }: Appareil) {
+  const reponse = (donne: boolean | undefined) => ({ id, clientExtensionResults: donne && secret ? { prf: { enabled: true, results: { first: secret } } } : {} })
+  vi.mocked(startRegistration).mockResolvedValue(reponse(creation) as never)
+  vi.mocked(startAuthentication).mockResolvedValue(reponse(true) as never)
+}
+const inscrire = async (a: Appareil) => { utiliser(a); return demanderPasskey('inscription', signal) }
+const connecter = async (a: Appareil, code?: string) => { utiliser(a); return demanderPasskey('connexion', signal, code) }
+const recuperer = async (a: Appareil, code: string) => { utiliser(a); return demanderPasskey('recuperation', signal, code) }
+/** Comme en rechargeant la page dans un navigateur neuf */
+const quitter = () => oublierCle()
+const cleOuverte = async () => (await cleGardee())?.publique
+
+describe('clé des positions', () => {
+  it("naît à l'inscription, puis s'ouvre avec la même passkey", async () => {
+    const mac = appareil('mac')
+    expect(await inscrire(mac)).toBe('ouvertes')
+    const publique = serveur.publique
+    await quitter()
+    expect(await connecter(mac)).toBe('ouvertes')
+    expect([serveur.publique, await cleOuverte()]).toEqual([publique, publique])
+  })
+
+  it("s'ouvre avec une seconde passkey, puis avec un code", async () => {
+    await inscrire(appareil('mac'))
+    const publique = serveur.publique
+    const telephone = appareil('telephone'), neuf = appareil('neuf')
+    utiliser(telephone)
+    await demanderPasskey('ajout', signal)
+    const { codes, ouvrentPositions } = await creerCodes()
+    expect(ouvrentPositions).toBe(true)
+    await quitter()
+    expect(await connecter(telephone)).toBe('ouvertes')
+    await quitter()
+    expect(await recuperer(neuf, codes[4])).toBe('ouvertes')
+    await quitter()
+    expect(await connecter(neuf)).toBe('ouvertes')
+    expect(await cleOuverte()).toBe(publique)
+  })
+
+  it("n'envoie ni le secret d'une passkey, ni un code, ni la clé privée", async () => {
+    const mac = appareil('mac'), telephone = appareil('telephone')
+    await inscrire(mac)
+    const privee = cleEnMemoire()!.privee
+    utiliser(telephone)
+    await demanderPasskey('ajout', signal)
+    const { codes } = await creerCodes()
+    await connecter(mac)
+    await recuperer(appareil('neuf'), codes[0])
+    const envoye = envois.join('\n')
+    for (const secret of [mac.secret!, telephone.secret!, privee]) {
+      expect(envoye).not.toContain(enBase64(secret))
+      expect(envoye).not.toContain(btoa(String.fromCharCode(...secret)).replaceAll('=', ''))
+      expect(envoye).not.toContain([...secret].map((o) => o.toString(16).padStart(2, '0')).join(''))
+      expect(envoye).not.toContain([...secret].join(','))
+      expect(envoye).not.toContain(JSON.stringify({ ...secret }).slice(1, -1))
+    }
+    for (const code of codes) expect(envoye).not.toContain(code)
+    expect(envoye).not.toContain('prf')
+  })
+
+  it('attend la première connexion si la création ne donne pas le secret', async () => {
+    const samsung = appareil('samsung', { creation: false })
+    expect(await inscrire(samsung)).toBe('sans_prf')
+    expect(serveur.publique).toBeNull()
+    expect(await connecter(samsung)).toBe('ouvertes')
+    await quitter()
+    expect(await connecter(samsung)).toBe('ouvertes')
+  })
+
+  it("n'est pas créée par une passkey sans PRF, ni par une réponse trop courte", async () => {
+    for (const secret of [undefined, new Uint8Array(0)]) {
+      const vieux = appareil('vieux', { secret })
+      expect([await inscrire(vieux), await connecter(vieux)]).toEqual(['sans_prf', 'sans_prf'])
+      expect([serveur.publique, await cleOuverte()]).toEqual([null, undefined])
+    }
+  })
+
+  it("se confie à une passkey ajoutée sans secret, en confirmant avec elle", async () => {
+    const samsung = appareil('samsung', { creation: false })
+    await inscrire(appareil('mac'))
+    utiliser(samsung)
+    await demanderPasskey('ajout', signal)
+    expect(serveur.passkeys.samsung).toBeNull()
+    expect(await connecter(samsung)).toBe('ouvertes')
+    await quitter()
+    expect(await connecter(samsung)).toBe('ouvertes')
+  })
+
+  it("n'est jamais remplacée quand une autre passkey ne l'ouvre pas", async () => {
+    const mac = appareil('mac'), autre = appareil('autre')
+    await inscrire(mac)
+    const publique = serveur.publique
+    serveur.passkeys.autre = null
+    await quitter()
+    expect(await connecter(autre)).toBe('fermees')
+    expect([serveur.publique, await cleOuverte()]).toEqual([publique, undefined])
+    expect(await lireCompte('', signal)).toMatchObject({ positions: 'autre_passkey', ouvertes: false, transmissible: false })
+  })
+
+  it("s'ouvre avec un code depuis une passkey qui n'en est pas capable, et la rend capable si possible", async () => {
+    const autre = appareil('autre'), vieux = appareil('vieux', { secret: undefined })
+    await inscrire(appareil('mac'))
+    const publique = serveur.publique
+    const { codes } = await creerCodes()
+    serveur.passkeys.autre = serveur.passkeys.vieux = null
+    await quitter()
+    expect(await connecter(vieux, codes[1])).toBe('sans_prf')
+    expect([await cleOuverte(), serveur.passkeys.vieux]).toEqual([publique, null])
+    await quitter()
+    expect(await connecter(autre, codes[1])).toBe('ouvertes')
+    await quitter()
+    expect(await connecter(autre)).toBe('ouvertes')
+  })
+
+  it("d'un autre compte est oubliée à la connexion", async () => {
+    await garderCle(await creerCle())
+    serveur = { ...serveur, publique: 'autre', passkeys: { vieux: null } }
+    expect(await connecter(appareil('vieux', { secret: undefined }))).toBe('sans_prf')
+    expect(await cleOuverte()).toBeUndefined()
+  })
+
+  it("en panne n'empêche pas de se connecter", async () => {
+    const mac = appareil('mac')
+    await inscrire(mac)
+    await quitter()
+    coupure = 'GET /cle'
+    expect(await connecter(mac)).toBe('fermees')
+  })
+})
+
+describe('codes', () => {
+  it("sont refusés tant que la clé n'est pas ouverte : ils n'ouvriraient pas les positions", async () => {
+    await inscrire(appareil('mac'))
+    await quitter()
+    expect(await lireCompte('', signal)).toMatchObject({ confirme: false }) // le site redemande d'abord la passkey
+    await expect(creerCodes()).rejects.toThrow('Confirmez')
+    await garderCle(await creerCle()) // celle d'un autre compte
+    await expect(creerCodes()).rejects.toThrow('Confirmez')
+    expect(serveur.codes).toEqual({})
+  })
+
+  it('sans clé, rouvrent seulement le compte', async () => {
+    await inscrire(appareil('vieux', { secret: undefined }))
+    const { codes, ouvrentPositions } = await creerCodes()
+    expect(ouvrentPositions).toBe(false)
+    expect(serveur.codes[await prouver(codes[0])]).toBeNull()
+  })
+})

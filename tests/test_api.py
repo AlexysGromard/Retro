@@ -40,7 +40,8 @@ def test_etat_reprend_la_derniere_valeur_connue(base, api):
     base.enregistrer(identifiant, complet, "2026-12-01T08:10:00+00:00")
     # Relevé partiel : la position n'a pas pu être lue
     base.enregistrer(identifiant, Etat(kilometrage=112, autonomie=390, carburant=29), "2026-12-01T09:00:00+00:00")
-    assert api.get(f"/api/vehicules/{identifiant}/etat").json() == {
+    etat = api.get(f"/api/vehicules/{identifiant}/etat").json()
+    assert etat | {"position": api.en_clair(identifiant, etat["position"])} == {
         "releveLe": "2026-12-01T09:00:00Z",
         "kilometrage": 112,
         "autonomieKm": 390,
@@ -51,7 +52,7 @@ def test_etat_reprend_la_derniere_valeur_connue(base, api):
     base.enregistrer(identifiant, Etat(latitude=48.0, longitude=-1.6), "2026-12-01T10:00:00+00:00")
     etat = api.get(f"/api/vehicules/{identifiant}/etat").json()
     assert (etat["kilometrage"], etat["releveLe"]) == (112, "2026-12-01T09:00:00Z")
-    assert etat["position"] == {"latitude": 48.0, "longitude": -1.6, "transmiseLe": None}
+    assert api.en_clair(identifiant, etat["position"]) == {"latitude": 48.0, "longitude": -1.6, "transmiseLe": None}
 
 
 def test_etat_vide_sans_releve(base, api):
@@ -89,7 +90,8 @@ def test_releves_d_une_periode_avec_celui_d_avant(base, api):
     # Bornes incluses, quel que soit leur fuseau horaire
     assert [r["kilometrage"] for r in lire(depuis="2026-12-03T09:00:00+01:00", jusqua="2026-12-04T09:00:00+01:00")] == [103, 104]
     assert len(lire(depuis="2020-01-01T00:00:00Z")) == 5
-    assert lire(depuis="2027-01-01T00:00:00Z") == [
+    (dernier,) = lire(depuis="2027-01-01T00:00:00Z")
+    assert [dernier | {"position": api.en_clair(identifiant, dernier["position"])}] == [
         {
             "depuis": "2026-12-05T08:00:00Z",
             "jusqua": "2026-12-05T09:00:00Z",
@@ -115,7 +117,7 @@ def test_vehicule_inconnu(base, api, donnee):
 def test_date_de_position_inutilisable_ignoree(base, api, date):
     identifiant = clio(base)
     base.enregistrer(identifiant, Etat(100, 47.2, -1.5, date), "2026-12-01T08:00:00+00:00")
-    assert api.get(f"/api/vehicules/{identifiant}/etat").json()["position"] == {
+    assert api.en_clair(identifiant, api.get(f"/api/vehicules/{identifiant}/etat").json()["position"]) == {
         "latitude": 47.2,
         "longitude": -1.5,
         "transmiseLe": None,

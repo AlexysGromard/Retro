@@ -7,6 +7,7 @@ import aiohttp
 import pytest
 from faux_renault import personne, voiture
 from marshmallow import ValidationError
+from proprietaire import Proprietaire
 from renault_api.exceptions import NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaResponseException
 from renault_api.kamereon.exceptions import (
@@ -21,6 +22,8 @@ from retro.base import Base
 from retro.coffre import Coffre, chiffrer, nommer
 from retro.collecteur import DELAI_LISTE, Collecteur, tourner
 from retro.reglages import Reglages
+
+MOI = Proprietaire()
 
 
 class FauxVehicule:
@@ -103,8 +106,8 @@ def ouvrir(tmp_path, *identifiants):
     base = Base(tmp_path / "b.sqlite")
     with base.cnx:
         base.cnx.executemany(
-            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, 't0')",
-            [(i, i.encode()) for i in identifiants or ["retro-abc234"]],
+            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le, cle_positions) VALUES (?, ?, 't0', ?)",
+            [(i, i.encode(), MOI.publique) for i in identifiants or ["retro-abc234"]],
         )
         if not identifiants:  # connexion des premiers tests, numéro 0
             base.cnx.execute(
@@ -114,7 +117,9 @@ def ouvrir(tmp_path, *identifiants):
 
 
 def releves(base):
-    return base.cnx.execute("SELECT kilometrage, latitude, autonomie FROM releves").fetchall()
+    """Kilométrage, latitude et autonomie de chaque relevé."""
+    lignes = base.cnx.execute("SELECT vehicule_id, kilometrage, position, autonomie FROM releves")
+    return [(km, position and MOI.ouvrir(voiture, position)[0], autonomie) for voiture, km, position, autonomie in lignes]
 
 
 def test_releve_enregistre_puis_deduplique(tmp_path):

@@ -14,6 +14,8 @@ const nouveauCode = () =>
 
 export const nouveauxCodes = () => Array.from({ length: NOMBRE }, nouveauCode)
 
+export const CODE_INCOMPLET = 'Ce code n\'est pas complet : il compte 25 lettres et chiffres.'
+
 /** « ABCDE-FGHJK-… », plus facile à recopier */
 export const presenter = (code: string) => code.match(/.{5}/g)!.join('-')
 
@@ -25,7 +27,7 @@ export function lireCode(saisie: string): string | undefined {
 
 /**
  * Valeur tirée du code, qui suffit au serveur pour le reconnaître.
- * On ne peut pas remonter au code, qui ouvrira aussi la clé des positions, avec un autre usage (#37).
+ * On ne peut pas remonter au code, qui ouvre aussi la clé des positions, avec un autre usage (cle.ts).
  */
 export async function prouver(code: string): Promise<string> {
   const texte = new TextEncoder()
