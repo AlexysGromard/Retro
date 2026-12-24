@@ -9,7 +9,7 @@
 
 /* Reste visible pendant qu'on parcourt les trajets. Le contour cache la liste qui passe dessous. */
 @media (min-height: 640px) {
-  .carte { position: sticky; top: 16px; z-index: 1; box-shadow: 0 0 0 16px var(--panneau); }
+  .carte { position: sticky; top: 16px; max-height: 45vh; z-index: 1; box-shadow: 0 0 0 16px var(--panneau); }
 }
 
 .vide {

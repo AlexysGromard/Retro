@@ -28,12 +28,14 @@ function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
 }
 
 /** Carte de la position et des trajets, chargée à part par CartePosition. */
-export default function CarteInteractive({ voiture, trajets, choisi, vue }: {
+export default function CarteInteractive({ voiture, trajets, choisi, vue, suivre }: {
   voiture: Coordonnees
   trajets: Trajet[]
   choisi: Trajet | undefined
   /** Change quand la carte doit montrer d'autres trajets : une autre période, ou la fin de son chargement */
   vue: string
+  /** Garder la voiture au centre quand elle bouge */
+  suivre: boolean
 }) {
   /** Zone du fond de carte : undefined pendant le chargement, null s'il est absent */
   const [zone, setZone] = useState<Zone | null>()
@@ -48,16 +50,15 @@ export default function CarteInteractive({ voiture, trajets, choisi, vue }: {
     return () => { actif = false }
   }, [])
 
-  // Suit la voiture quand un nouveau relevé la déplace, sauf si l'utilisateur regarde un trajet plus ancien
+  // Suit la voiture quand un nouveau relevé la déplace
   const [longitude, latitude] = voiture
-  const dernierChoisi = choisi === trajets[0]
   const centre = useRef(`${longitude},${latitude}`)
   useEffect(() => {
     const nouveau = `${longitude},${latitude}`
     if (nouveau === centre.current) return
     centre.current = nouveau
-    if (dernierChoisi) carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
-  }, [longitude, latitude, dernierChoisi])
+    if (suivre) carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
+  }, [longitude, latitude, suivre])
 
   // Cadre le trajet choisi, ou tous ceux de la période, mais pas à chaque relecture des données.
   // Ceux du départ sont déjà visibles dans la vue de départ.

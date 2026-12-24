@@ -108,7 +108,11 @@ describe('chargerAnciens', () => {
     let t = new Date(2026, 5, 1).getTime()
     while (t < new Date(2026, 10, 1).getTime()) {
       const repos = hasard(20) === 0 ? hasard(120) * HEURE : (5 + hasard(900)) * 60_000
-      releves.push({ depuis: new Date(t), jusqua: new Date(t + repos), kilometrage: km, position: { coordonnees: LIEUX[lieu], transmiseLe: new Date(t - 60_000) } })
+      const muet = hasard(12) // parfois, Renault ne donne pas le compteur ou la position
+      releves.push({
+        depuis: new Date(t), jusqua: new Date(t + repos), kilometrage: muet === 1 ? null : km,
+        position: muet === 2 ? null : { coordonnees: LIEUX[lieu], transmiseLe: new Date(t - 60_000) },
+      })
       km += 1 + hasard(30)
       lieu = (lieu + 1 + hasard(2)) % 3
       t += repos + (hasard(15) === 0 ? 5 * HEURE : (10 + hasard(40)) * 60_000)
@@ -116,7 +120,7 @@ describe('chargerAnciens', () => {
     return releves
   }
 
-  /** Répond comme retro/api.py : bornes comprises, avec le dernier relevé d'avant la période. */
+  /** Répond comme retro/api.py : bornes comprises, avec le dernier état connu avant et le premier après. */
   async function servir(releves: Releve[]) {
     const cle = await creerCle()
     await garderCle(cle)
@@ -125,11 +129,12 @@ describe('chargerAnciens', () => {
     vi.stubGlobal('fetch', vi.fn(async (adresse: string) => {
       const p = new URL(adresse, 'http://localhost').searchParams
       const depuis = new Date(p.get('depuis')!), jusqua = new Date(p.get('jusqua')!)
-      const avant = releves.findLastIndex((r) => r.depuis <= depuis)
-      const lus = releves.slice(Math.max(avant, 0)).filter((r) => r.depuis <= jusqua)
+      const connus: ((r: Releve) => boolean)[] = [() => true, (r) => r.kilometrage !== null, (r) => r.position !== null]
+      const lus = releves.filter((r) => (r.depuis >= depuis && r.depuis <= jusqua) || connus.some((connu) =>
+        r === releves.findLast((x) => x.depuis <= depuis && connu(x)) || r === releves.find((x) => x.depuis > jusqua && connu(x))))
       demandes.push(lus.length)
       return Response.json(lus.map((r) => ({
-        ...r, position: { chiffree: chiffres[LIEUX.indexOf(r.position!.coordonnees)], transmiseLe: r.position!.transmiseLe },
+        ...r, position: r.position && { chiffree: chiffres[LIEUX.indexOf(r.position.coordonnees)], transmiseLe: r.position.transmiseLe },
       })))
     }))
     return demandes
@@ -152,6 +157,27 @@ describe('chargerAnciens', () => {
       // Chaque étape ajoute des trajets plus anciens, sans changer les précédents
       for (const etape of etapes) expect(etape).toEqual(voulus.slice(voulus.length - etape.length))
     }
+  })
+
+  /** Un jour de septembre, à cette heure */
+  const a = (j: number, h: number, m = 0) => new Date(2026, 8, j, h, m)
+  const garee = (depuis: Date, jusqua: Date, kilometrage: number, lieu: number | null, transmiseLe: Date | null): Releve =>
+    ({ depuis, jusqua, kilometrage, position: lieu === null ? null : { coordonnees: LIEUX[lieu], transmiseLe } })
+
+  it.each<[string, Releve[]]>([
+    ["les relevés s'arrêtent des jours après l'arrivée", [
+      garee(a(1, 8), a(7, 7), 100, 0, a(1, 7)), garee(a(10, 8), a(12, 8), 120, 1, a(7, 9))]],
+    ["ils s'arrêtent juste après l'arrivée", [
+      garee(a(1, 8), a(7, 7), 100, 0, a(1, 7)), garee(a(7, 9, 5), a(7, 9, 5), 120, 1, a(7, 9)), garee(a(10, 8), a(12, 8), 120, 1, a(10, 7))]],
+    ["deux relevés portent la même heure", [
+      garee(a(1, 8), a(7, 7), 100, 0, a(1, 7)), garee(a(7, 9), a(7, 9), 120, 0, a(1, 7)), garee(a(7, 9), a(12, 8), 120, 1, a(7, 8, 58))]],
+    ["la position manquait depuis des jours", [
+      garee(a(1, 8), a(3, 7), 100, 0, a(1, 7)), garee(a(3, 7, 5), a(7, 7), 100, null, null), garee(a(7, 9), a(12, 8), 120, 1, a(7, 8, 58))]],
+  ])('retrouve un trajet quand %s', async (_quoi, releves) => {
+    await servir(releves)
+    const attendus = reconstituer(releves).trajets
+    expect(attendus).toMatchObject([{ distanceKm: 20, provisoire: false }])
+    expect((await tout(chargerAnciens(1, a(7, 0), a(8, 0), signal))).at(-1)).toEqual(attendus)
   })
 
   it('lit une longue période par lots, la plus récente en premier', async () => {

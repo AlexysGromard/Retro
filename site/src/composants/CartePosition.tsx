@@ -34,6 +34,8 @@ export function CartePosition({ vehiculeId, etat, fiche, maintenant, absence }: 
   const ouvert = ouvertId?.ancre === ancre ? trajets.find((t) => t.id === ouvertId.id) : undefined
   // Sans période ni choix, le dernier trajet est mis en avant, même s'il vient d'arriver
   const choisi = ouvert ?? (plage ? undefined : trajets[0])
+  // Une période se recadre quand elle a fini de charger, ou quand un trajet vient d'arriver
+  const vue = plage ? [ancre, complet, trajets[0]?.fin.getTime()].join() : 'derniers'
   const { gareeDepuis } = fiche
   const position = etat.position
 
@@ -47,7 +49,7 @@ export function CartePosition({ vehiculeId, etat, fiche, maintenant, absence }: 
         {position ? (
           <Suspense>
             <CarteInteractive voiture={position.coordonnees} trajets={trajets} choisi={choisi}
-              vue={plage ? `${ancre} ${complet}` : 'derniers'} />
+              vue={vue} suivre={!plage && choisi === trajets[0]} />
           </Suspense>
         ) : (
           <p className={styles.vide}>

@@ -253,7 +253,7 @@ du propriétaire les ouvre.
 | `/api/vehicules` | Véhicules suivis par le compte connecté, ou qui ont un historique ; `connecte` vaut `false` s'ils ne transmettent rien |
 | `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
 | `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
-| `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua` ; le site en déduit les trajets |
+| `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua`, avec le dernier état connu avant et le premier après ; le site en déduit les trajets |
 
 ### Tests
 

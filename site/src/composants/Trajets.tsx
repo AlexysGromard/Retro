@@ -89,7 +89,8 @@ function Total({ plage, trajets, complet, historique }: { plage: Plage; trajets:
   if (trajets.length) return <><strong>{kilometres(trajets.reduce((somme, t) => somme + t.distanceKm, 0))} km</strong> en {nombre}</>
   const km = auCompteur(historique, plage.debut, plage.fin)
   return km > 0
-    ? `Aucun trajet à montrer. La voiture a fait ${kilometres(km)} km, mais ses positions manquent : pas relevées, ou effacées depuis.`
+    // Le compteur compte au jour du relevé, qui peut venir après l'arrivée
+    ? `Aucun trajet arrivé pendant cette période. Le compteur a pourtant augmenté de ${kilometres(km)} km : les positions manquent, ou le trajet est affiché plus tôt.`
     : 'Aucun trajet pendant cette période.'
 }
 

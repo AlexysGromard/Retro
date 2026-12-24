@@ -58,7 +58,7 @@ export async function chargerVehicules(_cle: string, signal: AbortSignal): Promi
 
 export const adresseImage = (vehiculeId: number) => `/api/vehicules/${vehiculeId}/image`
 
-/** Relevés du plus ancien au plus récent, avec le dernier d'avant `depuis`. */
+/** Relevés du plus ancien au plus récent, avec le dernier état connu avant `depuis` et le premier après `jusqua`. */
 async function lireReleves(vehiculeId: number, depuis: Date, jusqua: Date | null, signal: AbortSignal): Promise<Releve[]> {
   const fin = jusqua ? `&jusqua=${jusqua.toISOString()}` : ''
   const [releves, lirePosition] = await Promise.all([
@@ -101,18 +101,18 @@ export async function chargerFiche(vehiculeId: number, signal: AbortSignal): Pro
  * Chaque étape donne tous les trajets trouvés jusque-là, du plus ancien au plus récent.
  */
 export async function* chargerAnciens(vehiculeId: number, debut: Date, fin: Date, signal: AbortSignal): AsyncGenerator<Trajet[]> {
-  let releves: Releve[] = []
+  const releves = new Map<string, Releve>()
   let jusqua = minuit(fin, JOURS_DE_MARGE)
   for (let lot = fin; lot > debut;) {
     const avant = minuit(lot, -JOURS_PAR_LOT)
     lot = avant > debut ? avant : debut
     const depuis = minuit(lot, -JOURS_DE_MARGE)
     const lus = await lireReleves(vehiculeId, depuis, jusqua, signal)
-    // Le lot précédent commence par le dernier relevé d'avant sa période : il est aussi dans celui-ci
-    const suite = releves
-    releves = suite.length ? [...lus.filter((r) => r.depuis < suite[0].depuis), ...suite] : lus
+    // Les relevés qui entourent un lot sont aussi dans le lot voisin
+    for (const r of lus) releves.set([r.depuis.getTime(), r.kilometrage, r.position?.coordonnees, r.position?.transmiseLe?.getTime()].join(), r)
     jusqua = depuis
     // Un trajet peut toucher deux lots : tout est reconstitué ensemble
-    yield reconstituer(releves).trajets.filter((t) => t.fin >= lot && t.fin < fin)
+    const ordonnes = [...releves.values()].sort((a, b) => a.depuis.getTime() - b.depuis.getTime())
+    yield reconstituer(ordonnes).trajets.filter((t) => t.fin >= lot && t.fin < fin)
   }
 }

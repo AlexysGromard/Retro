@@ -262,18 +262,22 @@ def creer_api(
     def releves(
         vehicule_id: SonVehicule, cnx: Lecture, depuis: AwareDatetime, jusqua: AwareDatetime | None = None
     ) -> list[Releve]:
-        """Relevés d'une période, du plus ancien au plus récent.
+        """Relevés d'une période, du plus ancien au plus récent, avec de quoi reconstituer les trajets qui touchent ses bords.
 
-        Le dernier relevé d'avant la période est inclus : il indique d'où part le premier trajet.
+        Avant elle, le dernier relevé, le dernier compteur et la dernière position disent d'où part le premier trajet.
+        Après elle, les premiers montrent un trajet que Rétro n'a vu que plus tard, faute de relevés.
         """
-        debut = en_utc(depuis)
-        fin = en_utc(jusqua) if jusqua else "9999"
+        avant = "horodatage <= :debut", "horodatage DESC, id DESC"
+        apres = "horodatage > :fin", "horodatage, id"
+        bords = " UNION ALL ".join(
+            f"SELECT * FROM (SELECT id FROM releves WHERE vehicule_id = :vehicule AND {ou} AND {connu} ORDER BY {ordre} LIMIT 1)"
+            for ou, ordre in (avant, apres)
+            for connu in ("TRUE", "kilometrage IS NOT NULL", "position IS NOT NULL")
+        )
         lignes = cnx.execute(
             "SELECT horodatage, verifie_le, kilometrage, position, position_le FROM releves "
-            "WHERE vehicule_id = :vehicule AND horodatage <= :fin AND horodatage >= COALESCE("
-            "(SELECT MAX(horodatage) FROM releves WHERE vehicule_id = :vehicule AND horodatage <= :debut), :debut) "
-            "ORDER BY horodatage, id",
-            {"vehicule": vehicule_id, "debut": debut, "fin": fin},
+            f"WHERE vehicule_id = :vehicule AND (horodatage BETWEEN :debut AND :fin OR id IN ({bords})) ORDER BY horodatage, id",
+            {"vehicule": vehicule_id, "debut": en_utc(depuis), "fin": en_utc(jusqua) if jusqua else "9999"},
         )
         return [
             Releve(

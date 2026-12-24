@@ -52,7 +52,7 @@
   align-items: center;
   gap: 12px;
   text-align: left;
-  scroll-margin-top: 420px; /* au clavier, ne pas s'arrêter sous la carte */
+  scroll-margin-top: calc(45vh + 40px); /* au clavier, ne pas s'arrêter sous la carte */
 }
 .pastille { width: 10px; height: 10px; border-radius: 50%; background: #77758a; flex: none; }
 .trajet[data-choisi] .pastille { background: var(--accent-clair); }

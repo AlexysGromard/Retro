@@ -100,9 +100,9 @@ def test_releves_d_une_periode_avec_celui_d_avant(base, api):
     # Le relevé du 2 est antérieur à la période : il donne le point de départ du premier trajet
     assert [r["kilometrage"] for r in lire(depuis="2026-12-03T00:00:00Z")] == [102, 103, 104, None]
     # Bornes incluses, quel que soit leur fuseau horaire
-    assert [r["kilometrage"] for r in lire(depuis="2026-12-03T09:00:00+01:00", jusqua="2026-12-04T09:00:00+01:00")] == [103, 104]
+    assert [r["kilometrage"] for r in lire(depuis="2026-12-03T09:00:00+01:00", jusqua="2026-12-04T09:00:00+01:00")] == [103, 104, None]
     assert len(lire(depuis="2020-01-01T00:00:00Z")) == 5
-    (dernier,) = lire(depuis="2027-01-01T00:00:00Z")
+    *_, dernier = lire(depuis="2027-01-01T00:00:00Z")
     assert [dernier | {"position": api.en_clair(identifiant, dernier["position"])}] == [
         {
             "depuis": "2026-12-05T08:00:00Z",
@@ -117,6 +117,31 @@ def test_releves_d_une_periode_avec_celui_d_avant(base, api):
 def test_releves_refuse_une_date_inutilisable(base, api, depuis):
     identifiant = clio(base)
     assert api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": depuis}).status_code == 422
+
+
+def test_releves_encadres_par_ce_que_l_on_sait_avant_et_apres(base, api):
+    """Sans le compteur et la position d'avant et d'après, un trajet au bord d'une coupure ne se retrouve pas."""
+    identifiant = clio(base)
+    lieu = {"latitude": 47.2, "longitude": -1.5}
+    for jour, etat in enumerate(
+        [
+            Etat(100, **lieu),  # trop ancien
+            Etat(**lieu, position_le="2026-12-02T07:00:00Z"),  # dernière position
+            Etat(103),  # dernier compteur
+            Etat(autonomie=400),  # dernier relevé
+            Etat(105),  # la période
+            Etat(autonomie=300),
+            Etat(107),
+            Etat(**lieu, position_le="2026-12-08T07:00:00Z"),
+            Etat(109, **lieu),  # trop récent
+        ],
+        start=1,
+    ):
+        base.enregistrer(identifiant, etat, f"2026-12-0{jour}T08:00:00+00:00")
+    lus = api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": "2026-12-05T00:00:00Z", "jusqua": "2026-12-06T00:00:00Z"}).json()
+    assert [r["depuis"][8:10] for r in lus] == ["02", "03", "04", "05", "06", "07", "08"]
+    ensuite = api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": "2026-12-05T00:00:00Z"}).json()
+    assert [r["depuis"][8:10] for r in ensuite] == ["02", "03", "04", "05", "06", "07", "08", "09"]
 
 
 @pytest.mark.parametrize("donnee", ["etat", "kilometrage", "releves?depuis=2026-12-01T00:00:00Z", "image"])
