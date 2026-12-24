@@ -22,7 +22,7 @@ export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
   throw new ErreurApi()
 }
 
-interface VehiculeApi { id: number; modele: string | null; connecte: boolean }
+interface VehiculeApi { id: number; modele: string | null; connecte: boolean; image: boolean }
 
 interface PositionApi { chiffree: string; transmiseLe: string | null }
 
@@ -51,6 +51,8 @@ export async function chargerVehicules(_cle: string, signal: AbortSignal): Promi
   const vehicules = await lire<VehiculeApi[]>('/vehicules', signal)
   return vehicules.map((v) => ({ ...v, modele: v.modele ?? `Voiture ${v.id}` }))
 }
+
+export const adresseImage = (vehiculeId: number) => `/api/vehicules/${vehiculeId}/image`
 
 export interface Fiche extends Parcours {
   /** null si le véhicule n'a aucun relevé */

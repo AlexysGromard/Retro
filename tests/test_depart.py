@@ -53,6 +53,7 @@ def rouler(reglages, utilisateur, vin):
     base = Base(reglages.base)
     numero = base.vehicule(utilisateur, vin, "Clio", None, None, "2026-12-09T08:10:00+00:00")
     base.enregistrer(numero, Etat(5689, 47.2, -1.5, POSITION_LE), "2026-12-09T08:10:00+00:00")
+    base.enregistrer_image(numero, f"adresse de {vin}", f"image de {vin}".encode())
     base.fermer()
     return numero
 
@@ -366,7 +367,7 @@ def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     tables = {t for t, in lire(reglages, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
         "utilisateurs", "passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault", "releves",
-        "cle_publique", "fermetures", "positions_en_clair",  # une nouvelle table doit être vidée elle aussi
+        "cle_publique", "fermetures", "positions_en_clair", "images",  # une nouvelle table doit être vidée elle aussi
     }
     assert lire(reglages, "SELECT id FROM utilisateurs") == [(2,)]
     for table in ("passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault"):
@@ -374,6 +375,7 @@ def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     assert lire(reglages, "SELECT vin FROM releves JOIN vehicules ON vehicules.id = vehicule_id") == [(AUTRE_VIN,)]
     assert lire(reglages, "SELECT COUNT(*) FROM releves") == [(1,)]
     assert lire(reglages, "SELECT * FROM positions_en_clair") == []
+    assert lire(reglages, "SELECT contenu FROM images") == [(f"image de {AUTRE_VIN}".encode(),)]
     assert lire(reglages, "SELECT * FROM fermetures") == [] == lire(reglages, "PRAGMA foreign_key_check")
     assert not any(r in contenu() for r in reperes)
     assert contenu().count(POSITION_LE.encode()) == 1  # celle de bob

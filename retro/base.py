@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS positions_en_clair (
     latitude REAL NOT NULL,
     longitude REAL NOT NULL
 );
+-- Image donnée par My Renault (retro/image.py). À part, pour ne pas la relire avec chaque liste de voitures.
+CREATE TABLE IF NOT EXISTS images (
+    vehicule_id INTEGER PRIMARY KEY REFERENCES vehicules (id) ON DELETE CASCADE,
+    adresse TEXT NOT NULL,      -- chez Renault : si elle change, l'image aussi
+    contenu BLOB NOT NULL       -- PNG
+);
 CREATE INDEX IF NOT EXISTS releves_par_vehicule ON releves (vehicule_id, horodatage);
 """
 
@@ -320,6 +326,15 @@ class Base:
     def noter_transmet(self, vehicule_id: int, transmet: bool) -> None:
         with self.cnx:
             self.cnx.execute("UPDATE vehicules SET transmet = ? WHERE id = ?", (transmet, vehicule_id))
+
+    def adresse_image(self, vehicule_id: int) -> str | None:
+        """D'où vient l'image enregistrée pour cette voiture."""
+        ligne = self.cnx.execute("SELECT adresse FROM images WHERE vehicule_id = ?", (vehicule_id,)).fetchone()
+        return ligne and ligne[0]
+
+    def enregistrer_image(self, vehicule_id: int, adresse: str, contenu: bytes) -> None:
+        with self.cnx:
+            self.cnx.execute("INSERT OR REPLACE INTO images VALUES (?, ?, ?)", (vehicule_id, adresse, contenu))
 
     def cle_positions(self, utilisateur: int) -> bytes | None:
         """Clé publique du compte, vide tant que son propriétaire ne l'a pas créée sur le site."""

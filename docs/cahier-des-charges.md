@@ -35,7 +35,7 @@ Les données disponibles varient selon le modèle, l'équipement et les services
 |---|---|
 | OBJ-1 | Permettre à chaque client de visualiser sur une carte l'historique de ses trajets. |
 | OBJ-2 | Suivre l'évolution du kilométrage dans le temps (jour, semaine, mois, année). |
-| OBJ-3 | Afficher la voiture en 3D, avec son état, et déclencher le klaxon et l'appel de phares depuis le site, si le véhicule le permet. |
+| OBJ-3 | Afficher l'image de sa propre voiture et déclencher le klaxon et l'appel de phares depuis le site, si le véhicule le permet. |
 | OBJ-4 | Conserver les données de chaque utilisateur sur le long terme, en lui en laissant la maîtrise (export, suppression). |
 | OBJ-5 | Fonctionner avec tout véhicule Renault rattaché à un compte My Renault, sans installation technique pour l'utilisateur. |
 
@@ -47,7 +47,7 @@ Les données disponibles varient selon le modèle, l'équipement et les services
 - Plusieurs utilisateurs, chacun pouvant suivre un ou plusieurs véhicules de son compte.
 - Adaptation des fonctions aux données et commandes disponibles pour chaque véhicule.
 - Stockage historisé des relevés et reconstitution des trajets.
-- Site web avec un espace privé par utilisateur : carte des trajets, suivi du kilométrage, vue 3D avec commandes.
+- Site web avec un espace privé par utilisateur : carte des trajets, suivi du kilométrage, image de la voiture avec commandes.
 
 ### Hors périmètre
 
@@ -68,7 +68,7 @@ Un seul profil : **le client Renault**, qui dispose d'un compte My Renault et d'
 | US-2 | En tant que client, je veux filtrer les trajets par période pour retrouver un déplacement précis. |
 | US-3 | En tant que client, je veux voir mon kilométrage actuel et son évolution pour anticiper l'entretien et estimer mon kilométrage annuel. |
 | US-4 | En tant que client, je veux voir où est garée ma voiture en ce moment. |
-| US-5 | En tant que client, je veux voir ma voiture en 3D et faire klaxonner ou clignoter les phares pour la retrouver sur un parking. |
+| US-5 | En tant que client, je veux voir ma voiture et faire klaxonner ou clignoter les phares pour la retrouver sur un parking. |
 | US-6 | En tant que client, je veux être le seul à pouvoir accéder à mes données et déclencher les commandes de ma voiture. |
 | US-7 | En tant que client, je veux créer un compte et connecter ma voiture My Renault simplement, sans compétence technique. |
 | US-8 | En tant que client, je veux choisir le véhicule affiché si j'en ai plusieurs. |
@@ -109,18 +109,18 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-22 | Le site affiche les distances parcourues par jour, semaine et mois. | S |
 | EF-23 | Le site affiche une projection du kilométrage annuel. | C |
 
-### 5.4 Vue 3D et commandes
+### 5.4 Image de la voiture et commandes
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-30 | Le site affiche un modèle 3D de voiture manipulable (rotation, zoom) : modèle générique par défaut, modèle proche du véhicule si disponible. | S |
-| EF-31 | Un bouton déclenche l'appel de phares ; l'animation 3D allume les phares pendant quelques secondes. | S |
+| EF-30 | Le site affiche l'image que My Renault donne pour chaque véhicule suivi, dans sa couleur et avec ses jantes. Sans image, il affiche une silhouette. | S |
+| EF-31 | Un bouton déclenche l'appel de phares ; une animation le montre sur la voiture pendant quelques secondes. | S |
 | EF-32 | Un bouton déclenche le klaxon ; l'interface affiche un retour visuel (et sonore optionnel). | S |
 | EF-33 | Chaque commande demande une confirmation avant envoi. | M (si EF-31/32) |
-| EF-34 | L'état de verrouillage et des portes est reflété sur le modèle 3D, si les données sont disponibles pour le véhicule (ce n'est pas le cas de la Clio VI, voir 7.3). | C |
+| EF-34 | L'état de verrouillage et des portes est affiché à côté de la voiture, si les données sont disponibles pour le véhicule (ce n'est pas le cas de la Clio VI, voir 7.3). | C |
 | EF-35 | L'interface indique clairement le résultat d'une commande (envoyée, échouée). | S |
 
-> L'API ne renvoie pas l'état réel des phares : l'animation 3D est déclenchée par la commande envoyée, pas par l'état du véhicule.
+> L'API ne renvoie pas l'état réel des phares : l'animation est déclenchée par la commande envoyée, pas par l'état du véhicule.
 
 ### 5.5 Comptes et véhicules
 
@@ -176,7 +176,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|
 | ENF-30 | Le projet reste non commercial. |
 | ENF-31 | Le nom, le logo et l'identité visuelle n'utilisent pas les marques Renault ou My Renault, les noms de modèles ni le logo Renault. Ces noms ne servent qu'à indiquer la compatibilité, avec la mention que Rétro n'est pas un service officiel de Renault. |
-| ENF-32 | Les modèles 3D proviennent de sources dont la licence autorise cet usage dans un service ouvert au public ; aucun fichier CAO ou rendu interne Renault n'est utilisé. |
+| ENF-32 | L'image d'une voiture appartient à Renault : elle vient du compte My Renault de son propriétaire, n'est montrée qu'à lui, et ne figure jamais dans le dépôt. Aucun fichier interne à Renault n'est utilisé. Le droit de l'afficher est à vérifier avant l'ouverture au public. |
 | ENF-33 | Le projet est développé de manière indépendante, sans utiliser de ressources ni d'informations internes de Renault. |
 | ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. |
 | ENF-35 | Le service publie des conditions d'utilisation et une politique de confidentialité avant son ouverture au public. |
@@ -222,7 +222,7 @@ Constats :
 
 ```
 Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
-                                    ├─ Front : carte, graphiques, vue 3D
+                                    ├─ Front : carte, graphiques, image
                                     ├─ API backend (comptes, véhicules)
                                     ├─ Collecteur (tâche périodique)
                                     ├─ Connecteur Renault
@@ -245,7 +245,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 | Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |
 | Itinéraires | OSRM (bonus) | Envisagé |
 | Graphiques | Recharts | Envisagé |
-| 3D | three.js (ou react-three-fiber) + modèles GLB | Envisagé |
+| Image de la voiture | PNG à fond transparent donné par My Renault, téléchargé par le collecteur et servi par Rétro (ENF-36) | Décidé |
 | Authentification | Passkeys (WebAuthn) uniquement : `py_webauthn` côté backend, `@simplewebauthn/browser` côté site | Décidé |
 | Chiffrement des positions | HPKE (RFC 9180, courbe P-256, AES-256-GCM) : `cryptography` côté backend, `hpke` et Web Crypto côté site ; clé ouverte par l'extension PRF des passkeys | Décidé |
 | Déploiement | Docker Compose sur le VPS | Envisagé |
@@ -268,6 +268,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
 - `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `position` (latitude et longitude, chiffrées ensemble), `autonomie`, `carburant`, `batterie`, `verrouillage`.
+- `images` : `vehicule_id`, `adresse` (chez Renault), `contenu` (PNG).
 - `positions_en_clair` : positions relevées avant le chiffrement, en attente de la clé de leur propriétaire ; chiffrées puis effacées dès qu'il la crée.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
 
@@ -299,7 +300,7 @@ Ce que cela ne protège pas :
 | R-2 | Trajets mal détectés (position trop peu fréquente, trajets fusionnés). | Moyen | Moyenne | Valider H-1 et H-2 avant de développer la carte ; ajuster l'algorithme. |
 | R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-09 ; revue de sécurité avant l'ouverture. L'historique des positions reste illisible, même avec la base et toutes les clés du serveur. Un jeton volé s'annule avec `python -m retro.deconnexion` (appel `accounts.logout`) ou un nouveau mot de passe My Renault : toutes les sessions du compte sont fermées. C'est supposé d'après la documentation de SAP, et non vérifié avec un vrai compte. |
 | R-4 | Trop de requêtes vers le cloud Renault à mesure que le nombre d'utilisateurs augmente (blocage). | Élevé | Moyenne | ENF-10 ; ouverture progressive. |
-| R-5 | Modèles 3D introuvables ou de licence incompatible pour une partie de la gamme. | Faible | Élevée | Modèle générique par défaut (EF-30). |
+| R-5 | Image de la voiture absente chez Renault, ou droit de l'afficher refusé pour un service public. | Faible | Moyenne | Silhouette par défaut (EF-30). |
 | R-6 | Aucun mode d'accès ne convient à un service ouvert au public. | Très élevé | À évaluer | Trancher H-4 dès J0, avant de développer le MVP. |
 | R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-09, ENF-34 et ENF-35 ; analyse d'impact à envisager avant l'ouverture. |
 | R-8 | Données absentes ou différentes selon les modèles. | Moyen | Élevée | EF-42 ; tests sur plusieurs modèles et motorisations. |
@@ -310,10 +311,10 @@ Ce que cela ne protège pas :
 |---|---|---|
 | **J0 — Validation** | Choix du mode d'accès aux données Renault ; collecteur minimal testé sur plusieurs modèles avec des propriétaires volontaires. | 1 à 2 semaines de relevés ; H-1 à H-4 tranchées. |
 | **J1 — MVP** | Comptes utilisateurs, connexion à My Renault, choix des véhicules, kilométrage actuel et graphique, position actuelle, carte des trajets (lignes droites). Déploiement sur le VPS pour un groupe de testeurs. | Exigences M des sections 5.1 à 5.3 et 5.5 satisfaites. |
-| **J2 — Vue 3D** | Modèle 3D générique, commandes klaxon et phares avec confirmation et limite de fréquence. | EF-30 à EF-33 et EF-35 satisfaites. |
+| **J2 — Voiture et commandes** | Image de la voiture, commandes klaxon et phares avec confirmation et limite de fréquence. | EF-30 à EF-33 et EF-35 satisfaites. |
 | **J3 — Confort** | Filtres de période, détail des trajets, statistiques, export, passage d'un véhicule à l'autre. | Exigences S restantes satisfaites. |
 | **Ouverture au public** (après J3) | Conditions d'utilisation, politique de confidentialité, revue de sécurité, ouverture progressive. | Exigences des sections 6.1 et 6.4 satisfaites. |
-| **J4 — Bonus** | Itinéraires OSRM, projection annuelle, état des portes en 3D. | Exigences C. |
+| **J4 — Bonus** | Itinéraires OSRM, projection annuelle, état des portes. | Exigences C. |
 
 ## 11. Critères d'acceptation
 
@@ -326,7 +327,7 @@ Le projet est considéré conforme quand :
 - pour un véhicule qui transmet sa position, après une semaine d'utilisation normale, chaque trajet réel d'au moins 1 km apparaît sur la carte avec un départ et une arrivée cohérents ;
 - le kilométrage affiché correspond à celui de l'application My Renault, à un relevé près ;
 - la consultation de l'historique fonctionne même quand le cloud Renault est indisponible ;
-- sur un véhicule compatible, un appui sur « Phares », après confirmation, fait clignoter les phares du véhicule et anime le modèle 3D ;
+- sur un véhicule compatible, un appui sur « Phares », après confirmation, fait clignoter les phares du véhicule et anime la voiture à l'écran ;
 - une seconde commande envoyée au même véhicule dans la minute est refusée ;
 - sans authentification, aucune page ni aucun appel d'API ne renvoie de donnée d'utilisateur ou de véhicule ;
 - le dépôt Git ne contient aucun secret (jeton, mot de passe).
@@ -342,7 +343,8 @@ Le projet est considéré conforme quand :
 - [x] Récupération du compte : codes de récupération imprimables, sans e-mail (EF-48).
 - [x] Passkey qui ne sait pas ouvrir des données chiffrées : tout afficher sauf les positions, et le dire (EF-49).
 - [ ] Nom de domaine et sous-domaine du site ? Les passkeys, et donc la clé des positions, sont liées au domaine : le choisir avant d'inviter des testeurs.
-- [ ] Source et licence des modèles 3D ?
+- [x] Représentation de la voiture : l'image donnée par My Renault, sans modèle 3D (EF-30).
+- [ ] Droit d'afficher cette image dans un service ouvert au public (ENF-32) ?
 - [ ] Géocodage inverse (adresses) : quel service hébergé par Rétro (ENF-36) ? En attendant, aucune adresse n'est affichée.
 
 ## 13. Glossaire

@@ -2,9 +2,9 @@ import { releveAncien } from '../donnees/fraicheur'
 import type { EtatVehicule, Vehicule } from '../donnees/types'
 import { ilYa, nombre } from '../format'
 import styles from './Heros.module.css'
-import { Silhouette } from './Silhouette'
+import { Voiture } from './Voiture'
 
-/** Haut de l'écran : choix du véhicule, kilométrage et silhouette de la voiture. */
+/** Haut de l'écran : choix du véhicule, kilométrage et image de la voiture. */
 export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant }: {
   vehicules: Vehicule[]
   vehicule: Vehicule
@@ -32,7 +32,7 @@ export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant
           {etat?.kilometrage != null && <p className={styles.kilometrage}>{nombre(etat.kilometrage)} <span>km</span></p>}
           <Fraicheur vehicule={vehicule} etat={etat} erreur={erreur} maintenant={maintenant} />
         </div>
-        <Silhouette effet={null} className={styles.voiture} />
+        <Voiture key={vehicule.id} vehicule={vehicule} className={styles.voiture} />
       </div>
     </section>
   )

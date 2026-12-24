@@ -1,0 +1,26 @@
+/* Les images de My Renault font 896 × 504, sur fond transparent, avec du vide autour de la voiture */
+.voiture { position: relative; width: 100%; margin: -6% 0 -5%; }
+
+/* Le sol couvre toute la largeur de l'écran, comme sous la silhouette ; la section coupe ce qui dépasse */
+.voiture::before {
+  content: '';
+  position: absolute;
+  inset: 72% -100vw -100vh;
+  background: linear-gradient(#08080b99, #08080b 12px);
+}
+
+.voiture img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  transform: scale(1.12);
+  transform-origin: 50% 72%;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.voiture .affichee { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .voiture img { transition: none; }
+}

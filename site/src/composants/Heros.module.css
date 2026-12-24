@@ -41,7 +41,7 @@
 .vehicule:disabled { color: #d4d2dc; }
 .vehicule[aria-pressed='true'] { border-color: #ffffff; background: #ffffff; color: #111115; font-weight: 600; }
 
-/* Au-dessus du sol dessiné par la silhouette */
+/* Au-dessus du sol dessiné sous la voiture */
 .infos { grid-area: infos; align-self: center; position: relative; z-index: 1; }
 .nom { font-size: 20px; line-height: 1.2; font-weight: 600; }
 .kilometrage {

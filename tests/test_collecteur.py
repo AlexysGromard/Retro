@@ -18,9 +18,11 @@ from renault_api.kamereon.exceptions import (
 )
 
 from retro import collecteur as module
+from retro import image
 from retro.base import Base
 from retro.coffre import Coffre, chiffrer, nommer
 from retro.collecteur import DELAI_LISTE, Collecteur, tourner
+from retro.image import ImageRefusee
 from retro.reglages import Reglages
 
 MOI = Proprietaire()
@@ -802,3 +804,93 @@ def test_voitures_deja_lues_gardees_si_le_quota_est_depasse(tmp_path):
     with pytest.raises(QuotaLimitException):
         asyncio.run(Collecteur(FauxClient([clio, zoe]), base, 1).cycle(0))
     assert list(base.vehicules(1)) == ["VF1ATEST000001234"]
+
+
+# Image de la voiture
+
+IMAGE, AUTRE_IMAGE = "https://3dv.renault.com/x?configuration=BLEU", "https://3dv.renault.com/x?configuration=ROUGE"
+
+
+@pytest.fixture
+def photos(monkeypatch):
+    """Ce que chaque adresse renvoie, et les adresses demandées."""
+    photos = SimpleNamespace(reponses={IMAGE: b"bleue", AUTRE_IMAGE: b"rouge"}, demandes=[], pendant=lambda: None)
+
+    async def telecharger(adresse):
+        photos.demandes.append(adresse)
+        photos.pendant()
+        if isinstance(reponse := photos.reponses[adresse], Exception):
+            raise reponse
+        return reponse
+
+    monkeypatch.setattr(image, "telecharger", telecharger)
+    return photos
+
+
+def images(reglages):
+    return [contenu for contenu, in lire(reglages, "SELECT contenu FROM images")]
+
+
+def test_image_des_voitures_choisies_seulement(reglages, renault, photos):
+    renault.comptes["alice"] = personne(voiture("VF1ATEST000001234", image=IMAGE), voiture("VF1BTEST000004321", image=AUTRE_IMAGE))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(
+        reglages, listees(reglages, 1), lambda: photos.demandes == [], lambda: choisir(reglages, "VF1ATEST000001234"),
+        lambda: images(reglages) == [b"bleue"],
+    )
+    assert photos.demandes == [IMAGE]
+
+
+@pytest.mark.parametrize("reponse", [None, TimeoutError(IMAGE), ImageRefusee("réponse 400"), RuntimeError(IMAGE)], ids=repr)
+def test_sans_image_le_releve_est_enregistre(reglages, renault, photos, caplog, reponse):
+    caplog.set_level("INFO", logger="retro")
+    photos.reponses[IMAGE] = reponse
+    renault.comptes["alice"] = personne(voiture("VF1ATEST000001234", image=reponse and IMAGE))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(
+        reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1ATEST000001234"),
+        lambda: "image" in caplog.text, lambda: kilometrages(reglages, ALICE) == [5689],
+    )
+    assert images(reglages) == [] and statut(reglages, ALICE) == ("active", 1)
+    assert "BLEU" not in caplog.text and "VF1ATEST" not in caplog.text
+
+
+class VoitureEnPhoto(FauxVehicule):
+    def __init__(self, vin="VF1ATEST000001234", adresse=IMAGE):
+        super().__init__(vin, COCKPIT, POSITION)
+        self.details.get_picture = lambda: adresse
+
+
+def test_image_demandee_une_fois_puis_seulement_si_elle_change(tmp_path, photos):
+    base = ouvrir(tmp_path)
+    client = FauxClient([VoitureEnPhoto()])
+    collecteur = Collecteur(client, base, 1)
+    enregistrees = lambda: base.cnx.execute("SELECT contenu FROM images").fetchall()  # noqa: E731
+    for horloge in (0, 600, DELAI_LISTE, DELAI_LISTE + 600):
+        asyncio.run(collecteur.cycle(horloge))
+    asyncio.run(Collecteur(client, base, 1).cycle(0))  # après un redémarrage
+    assert photos.demandes == [IMAGE]
+
+    client.vehicules = [VoitureEnPhoto(adresse=AUTRE_IMAGE)]
+    asyncio.run(collecteur.cycle(2 * DELAI_LISTE))
+    assert enregistrees() == [(b"rouge",)]
+
+    # Renault retire parfois une image : la précédente reste, et un essai par jour suffit
+    client.vehicules, photos.reponses[IMAGE] = [VoitureEnPhoto()], ImageRefusee("réponse 400")
+    for horloge in (3 * DELAI_LISTE, 3 * DELAI_LISTE + 600):
+        asyncio.run(collecteur.cycle(horloge))
+    assert enregistrees() == [(b"rouge",)]
+    assert photos.demandes == [IMAGE, AUTRE_IMAGE, IMAGE]
+
+
+def test_image_arrivee_apres_un_depart_jamais_enregistree(tmp_path, photos):
+    base = ouvrir(tmp_path)
+
+    def partir():
+        with base.cnx:
+            base.cnx.execute("DELETE FROM connexions_renault")
+
+    photos.pendant = partir
+    asyncio.run(Collecteur(FauxClient([VoitureEnPhoto()]), base, 1).cycle(0))
+    assert photos.demandes == [IMAGE]
+    assert base.cnx.execute("SELECT * FROM images").fetchall() == []

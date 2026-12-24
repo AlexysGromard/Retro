@@ -26,6 +26,7 @@ from renault_api.kamereon.exceptions import (
 )
 from renault_api.renault_client import RenaultClient
 
+from retro import image
 from retro.base import Base, Etat
 from retro.coffre import Coffre, CoffreError
 from retro.reglages import Reglages
@@ -89,6 +90,7 @@ class Collecteur:
         self.prochains: dict[str, float] = {}  # par VIN. Gardé si la voiture est décochée puis recochée.
         self.sans_donnees: set[str] = set()
         self.essayees: set[str] = set()  # depuis la dernière liste terminée
+        self.illustrees: set[str] = set()  # image déjà cherchée depuis cette liste
 
     async def lister(self) -> bool:
         """Cherche les voitures du compte. Renvoie False s'il faut recommencer bientôt."""
@@ -131,7 +133,7 @@ class Collecteur:
             if not self.base.existe(self.connexion):
                 return True
             self.essayees.add(vin)  # après un quota dépassé, on continue avec les suivantes
-        self.vehicules, self.sans_donnees, self.essayees = vehicules, set(), set()
+        self.vehicules, self.sans_donnees, self.essayees, self.illustrees = vehicules, set(), set(), set()
         self.base.noter_liste(self.connexion, maintenant())
         journal.info("Compte %d : %d véhicule(s) chez Renault", self.utilisateur, len(vehicules))
         return not echec and not panne
@@ -201,6 +203,26 @@ class Collecteur:
         nouveau = self.base.enregistrer(numero, Etat(**valeurs), maintenant())
         self.base.noter_transmet(numero, True)
         journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
+        if vehicule.vin not in self.illustrees:
+            self.illustrees.add(vehicule.vin)
+            await self.illustrer(vehicule, details, numero)
+
+    async def illustrer(self, vehicule, details, numero: int) -> None:
+        """Enregistre l'image de la voiture si elle est nouvelle. Une panne laisse la précédente, et ne gêne pas les relevés."""
+        try:
+            try:
+                adresse = details.get_picture()
+            except Exception:  # renault-api ne prévoit pas l'absence d'image
+                adresse = None
+            if not adresse:
+                journal.info("%s : My Renault ne donne pas d'image", nom(vehicule, details))
+            elif adresse != self.base.adresse_image(numero):
+                contenu = await image.telecharger(adresse)
+                if self.base.a_relever(self.connexion, vehicule.vin):  # peut avoir changé pendant le téléchargement
+                    self.base.enregistrer_image(numero, adresse, contenu)
+        except Exception as exc:
+            raison = exc if isinstance(exc, image.ImageRefusee) else resumer(exc)
+            journal.warning("%s : image non téléchargée (%s), nouvel essai plus tard", nom(vehicule, details), raison)
 
     async def cycle(self, horloge: float) -> bool:
         """Fait ce qui est dû à cette heure. Renvoie False si Renault n'a pas été sollicité."""

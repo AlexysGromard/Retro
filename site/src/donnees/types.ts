@@ -5,6 +5,8 @@ export interface Vehicule {
   modele: string
   /** false si le véhicule ne transmet aucune donnée (EF-42) */
   connecte: boolean
+  /** true si My Renault a donné une image de cette voiture, à lire avec adresseImage() */
+  image: boolean
 }
 
 /** Coordonnées dans l'ordre de MapLibre : [longitude, latitude] */
