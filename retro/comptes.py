@@ -496,12 +496,15 @@ class Comptes:
             (actuelle,) = cnx.execute("SELECT cle_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
             if (publique is None) != (enveloppes is None) or publique not in (actuelle, None):
                 raise Refus("Ces codes n'ouvriraient pas vos positions. Rechargez la page, puis recommencez.", 409)
-            # Des codes qui ne rouvrent que le compte ne doivent pas en effacer qui ouvrent aussi les positions, même déjà utilisés
-            if publique is None and cnx.execute(
-                "SELECT 1 FROM codes_recuperation WHERE utilisateur_id = ? AND enveloppe IS NOT NULL", (session.utilisateur,)
-            ).fetchone():
-                raise Refus("Ouvrez d'abord vos positions, avec un de vos codes, même déjà utilisé : les nouveaux ne les ouvriraient pas.", 409)
-            cnx.execute("DELETE FROM codes_recuperation WHERE utilisateur_id = ?", (session.utilisateur,))
+            if publique is None:
+                # Les nouveaux n'ouvrent pas les positions : les précédents ne rouvrent plus le compte, mais les ouvrent encore
+                cnx.execute(
+                    "UPDATE codes_recuperation SET utilise_le = COALESCE(utilise_le, ?) WHERE utilisateur_id = ? AND enveloppe IS NOT NULL",
+                    (date(), session.utilisateur),
+                )
+                cnx.execute("DELETE FROM codes_recuperation WHERE utilisateur_id = ? AND enveloppe IS NULL", (session.utilisateur,))
+            else:
+                cnx.execute("DELETE FROM codes_recuperation WHERE utilisateur_id = ?", (session.utilisateur,))
             cnx.executemany(
                 "INSERT INTO codes_recuperation (empreinte, utilisateur_id, enveloppe) VALUES (?, ?, ?)",
                 [

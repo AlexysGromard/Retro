@@ -40,17 +40,19 @@ ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une s
 ses codes.
 
 **Les positions sont chiffrées dès l'inscription**, sans rien à régler ni code de plus : seuls les passkeys et ces mêmes
-codes de récupération les ouvrent, dans le navigateur. La
-personne qui héberge Rétro ne peut pas relire l'historique, ni le retrouver si tout est perdu. Toutes les passkeys ne
-savent pas ouvrir des données chiffrées : celles du trousseau iCloud (macOS 15 et iOS 18 ou plus récents) et du
-gestionnaire de mots de passe de Google le savent, pas celles que Chrome enregistre dans son profil sur Mac. Avec une
-passkey qui ne le sait pas, tout marche sauf les positions, et le site le dit.
+codes de récupération les ouvrent, dans le navigateur. La personne qui héberge Rétro ne peut pas relire l'historique,
+ni le retrouver si tout est perdu.
+
+Toutes les passkeys ne savent pas ouvrir des données chiffrées : celles du trousseau iCloud (macOS 15 et iOS 18 ou plus
+récents) et du gestionnaire de mots de passe de Google le savent, pas celles que Chrome enregistre dans son profil sur
+Mac. Avec une passkey qui ne le sait pas, tout marche sauf les positions, et le site le dit.
 
 Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
 nouvelle, qui ouvre aussi les positions, puis ne sert plus à se connecter.
+
 En dernier recours, sans passkey ni code, la commande ci-dessous crée un code de secours pour le compte choisi dans la
-liste. **Il rouvre le compte, pas les positions** : ni les anciennes ni les suivantes. Pour en enregistrer de nouveau,
-supprimer le compte et en créer un autre.
+liste. **Il rouvre le compte, pas les positions** : ni les anciennes ni les suivantes. Un code
+retrouvé plus tard les ouvre encore, dans « Mon compte ». Sinon, supprimer le compte et en créer un autre.
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker

@@ -39,7 +39,7 @@ export function App() {
       ? <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
       : <Accueil etape="connexion" supprime={ancre === '#supprime'} onFini={reessayer} />
   }
-  if (ancre === '#compte') return <Compte renault={acces.renault} onCodes={setCodes} />
+  if (ancre === '#compte') return <Compte renault={acces.renault} onCodes={setCodes} onChange={reessayer} />
   if (ancre === '#my-renault') return <MyRenault onChange={reessayer} />
   return (
     <>

@@ -15,7 +15,11 @@ import styles from './Compte.module.css'
 const jour = (date: string) => new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 /** Passkeys, codes de récupération et suppression du compte (EF-45). Les modifier demande une passkey vérifiée il y a peu (EF-47, EF-48). */
-export function Compte({ renault, onCodes }: { renault: StatutRenault | null; onCodes: (codes: CodesCrees) => void }) {
+export function Compte({ renault, onCodes, onChange }: {
+  renault: StatutRenault | null; onCodes: (codes: CodesCrees) => void
+  /** Les rappels des autres pages dépendent de ce compte */
+  onChange: () => void
+}) {
   const { donnees: compte, erreur: coupure, reessayer } = useActualisation('compte', lireCompte)
   const { enCours, erreur, lancer, annuler } = useDemande()
   const [ouverte, setOuverte] = useState<{ id: number; pour: 'renommer' | 'supprimer' }>()
@@ -24,7 +28,12 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
 
   async function modifier(demande: Demande, agir: (annulation: AbortSignal) => Promise<unknown>) {
     if (await lancer(demande, agir)) setOuverte(undefined)
+    actualiser()
+  }
+
+  function actualiser() {
     reessayer()
+    onChange()
   }
 
   if (!compte) {
@@ -58,7 +67,7 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       )}
       <p role="alert" className={styles.erreur}>{erreur}</p>
 
-      <Positions compte={compte} onChange={reessayer} />
+      <Positions compte={compte} onChange={actualiser} />
 
       <Panneau titre="Passkeys" precision={passkeys.length > 1 && `${passkeys.length} passkeys`}>
         <p className={styles.doux}>
@@ -126,12 +135,12 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
           <p>
             {codesSansPositions
               ? 'De nouveaux codes rouvriraient votre compte, mais pas vos positions. Pour qu\'ils les ouvrent aussi, ouvrez-les d\'abord, plus haut.'
-              : 'Pour en créer de nouveaux, ouvrez d\'abord vos positions, plus haut : ces codes devront les ouvrir aussi.'}
+              : 'Si vous avez encore vos codes, ouvrez d\'abord vos positions, plus haut : sinon, les nouveaux rouvriront votre compte, mais pas vos positions.'}
           </p>
         )}
-        {confirme && (transmissible || !chiffrees || codesSansPositions) && (
+        {confirme && (
           <div className={styles.boutons}>
-            <Bouton discret={codesBons} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
+            <Bouton discret={codesBons || (chiffrees && !transmissible)} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
               {codesRestants > 0 ? 'Remplacer mes codes' : 'Créer mes codes'}
             </Bouton>
           </div>

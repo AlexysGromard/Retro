@@ -257,14 +257,12 @@ describe('codes', () => {
     expect(serveur.codes).toEqual({})
   })
 
-  it("rouvrent seulement le compte si plus rien n'ouvre la clé, sans remplacer de meilleurs codes", async () => {
+  it("rouvrent seulement le compte si rien n'ouvre la clé ici", async () => {
     await inscrire(appareil('perdue'))
     await creerCodes()
     serveur.passkeys.secours = null
     await quitter()
     await connecter(appareil('secours'))
-    await expect(creerCodes()).rejects.toThrow('Confirmez')
-    serveur.codes = {}
     expect((await creerCodes()).ouvrentPositions).toBe(false)
     expect(Object.keys(serveur.codes)).toHaveLength(10)
   })

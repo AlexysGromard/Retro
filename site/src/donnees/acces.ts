@@ -219,10 +219,10 @@ async function ouvrirPositions(passkey: string, secret: Secret | undefined, code
 /** Crée des codes de récupération, qui annulent les précédents. Ils ouvrent aussi les positions, si la clé du compte est ouverte. */
 export async function creerCodes(): Promise<CodesCrees> {
   const { signal } = new AbortController()
-  const [{ identifiant, positions, codesOuvrentPositions }, { publique }] = await Promise.all([lireCompte('', signal), lire<CleApi>('/cle', signal)])
+  const [{ identifiant, positions }, { publique }] = await Promise.all([lireCompte('', signal), lire<CleApi>('/cle', signal)])
   const cle = cleEnMemoire()?.publique === publique ? cleEnMemoire() : undefined
-  // Sans la clé, les nouveaux codes ne rouvrent que le compte : c'est mieux que rien si les précédents ne faisaient pas plus
-  if (publique && !cle && (positions === 'protegees' || codesOuvrentPositions)) throw new Refus('Confirmez d\'abord avec votre passkey.')
+  // Si rien ne l'ouvre ici, les nouveaux codes ne rouvriront que le compte. Le serveur garde alors de quoi l'ouvrir avec les précédents.
+  if (publique && !cle && positions === 'protegees') throw new Refus('Confirmez d\'abord avec votre passkey.')
   const codes = nouveauxCodes()
   const enveloppes = cle
     ? await Promise.all(codes.map((code) => fermerEnveloppe(cle, { usage: 'code', valeur: new TextEncoder().encode(code) })))

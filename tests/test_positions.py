@@ -225,9 +225,15 @@ def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_r
     with pytest.raises(Refus, match="déjà servi"):  # il ne rouvre plus le compte
         comptes.commencer_recuperation(preuves[0], "ici")
     assert comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")["enveloppe"] == b64(gardees[0])
-    # Recréer des codes maintenant effacerait le seul moyen d'ouvrir les positions
-    with pytest.raises(Refus, match="Ouvrez d'abord"):
-        comptes.remplacer_codes(session, dix())
+    # Recréer des codes maintenant n'efface pas ce qui ouvre encore les positions
+    nouvelles = dix()
+    comptes.remplacer_codes(session, nouvelles)
+    comptes.remplacer_codes(session, nouvelles := dix())
+    assert etat(comptes, session)["codesRestants"] == 10 and not etat(comptes, session)["codesOuvrentPositions"]
+    for i in (0, 7):
+        assert comptes.ouvrir_avec_code(comptes.session(session), preuves[i], "ici")["enveloppe"] == b64(gardees[i])
+        with pytest.raises(Refus, match="déjà servi"):
+            comptes.commencer_recuperation(preuves[i], "ici")
     comptes.proteger(session, appareil.identifiant, protection(moi))
     with pytest.raises(Refus):
         comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")
@@ -256,7 +262,7 @@ def test_codes_refuses_s_ils_n_ouvrent_pas_la_cle_du_compte(comptes):
     moi, preuves = Proprietaire(), dix()
     _, session, _ = inscrire(comptes, moi)
     comptes.remplacer_codes(session, preuves, moi.publique, enveloppes())
-    for publique, gardees in ((None, None), (Proprietaire().publique, enveloppes()), (moi.publique, None), (None, enveloppes())):
+    for publique, gardees in ((Proprietaire().publique, enveloppes()), (moi.publique, None), (None, enveloppes())):
         with pytest.raises(Refus, match="positions"):
             comptes.remplacer_codes(session, dix(), publique, gardees)
     assert comptes.commencer_recuperation(preuves[0], "ici")  # les précédents marchent toujours
@@ -379,7 +385,7 @@ def test_adresses_de_la_cle(connecte, tmp_path):
     codes = {"preuves": preuves, "publique": envoi["publique"], "enveloppes": gardees}
     assert site.put("/api/codes", json=codes | {"enveloppes": gardees[:9]}).status_code == 422
     assert site.put("/api/codes", json=codes).status_code == 204
-    assert site.put("/api/codes", json={"preuves": preuves}).status_code == 409
+    assert site.put("/api/codes", json=codes | {"publique": None}).status_code == 409
     assert site.post("/api/cle/code", json={"preuve": preuves[1]}).json()["enveloppe"] == gardees[1]
     assert site.post("/api/recuperation/options", json={"preuve": preuves[2]}).json()["cle"]["enveloppe"] == gardees[2]
 

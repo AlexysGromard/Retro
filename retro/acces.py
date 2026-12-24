@@ -96,7 +96,7 @@ class CodePresente(BaseModel):
 
 class NouveauxCodes(BaseModel):
     preuves: Annotated[list[Preuve], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)]
-    # Vides si le compte n'a pas de clé, ou si plus rien ne l'ouvre
+    # Vides si le compte n'a pas de clé, ou si ce navigateur n'a pas pu l'ouvrir
     publique: ClePublique | None = None
     enveloppes: Annotated[list[Enveloppe], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)] | None = None
 
