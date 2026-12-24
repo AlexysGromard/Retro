@@ -143,9 +143,9 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ID | Exigence |
 |---|---|
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. Pour le véhicule d'un autre, Rétro répond comme s'il n'existait pas. |
-| ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
+| ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. Sans la clé, rien n'est collecté ni enregistré en clair. |
 | ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Le serveur ne reçoit jamais un code de récupération, seulement une valeur que le navigateur en tire ; il n'en enregistre que l'empreinte et limite la fréquence des tentatives. Ajouter, renommer ou supprimer une passkey et remplacer ses codes demandent une passkey vérifiée depuis moins de 5 minutes. Le PDF est créé dans le navigateur. |
-| ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
+| ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git, et la clé des jetons n'est ni dans la base ni dans ses sauvegardes. On peut la changer sans reconnecter les comptes. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
 | ENF-06 | Les commandes sont limitées en fréquence pour chaque véhicule (par exemple une commande par minute). |
@@ -275,7 +275,7 @@ Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des
 |---|---|---|---|---|
 | R-1 | Renault modifie ou bloque l'accès à son API et la collecte s'arrête pour tous les utilisateurs. | Élevé | Moyenne | Privilégier une voie officielle (H-4) ; connecteur isolé ; collecte tolérante aux pannes (EF-04) ; historique conservé. |
 | R-2 | Trajets mal détectés (position trop peu fréquente, trajets fusionnés). | Moyen | Moyenne | Valider H-1 et H-2 avant de développer la carte ; ajuster l'algorithme. |
-| R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-07 ; revue de sécurité avant l'ouverture. |
+| R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-07 ; revue de sécurité avant l'ouverture. Un jeton volé s'annule : l'appel `accounts.logout`, ou un nouveau mot de passe My Renault, ferme toutes les sessions du compte (documentation de SAP, à confirmer avec `outils/test_annulation.py`). |
 | R-4 | Trop de requêtes vers le cloud Renault à mesure que le nombre d'utilisateurs augmente (blocage). | Élevé | Moyenne | ENF-10 ; ouverture progressive. |
 | R-5 | Modèles 3D introuvables ou de licence incompatible pour une partie de la gamme. | Faible | Élevée | Modèle générique par défaut (EF-30). |
 | R-6 | Aucun mode d'accès ne convient à un service ouvert au public. | Très élevé | À évaluer | Trancher H-4 dès J0, avant de développer le MVP. |

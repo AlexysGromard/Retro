@@ -51,8 +51,7 @@ uv run python -m retro.comptes                     # sans Docker
 Plusieurs personnes peuvent créer un compte, et chacune ne voit que ses voitures. Si une voiture change de
 propriétaire, le nouveau part d'un historique vide.
 
-**Ne pas encore mettre Rétro en ligne** : tout le monde pourrait s'y inscrire, et l'accès à My Renault n'est pas
-encore chiffré.
+**Ne pas encore mettre Rétro en ligne** : tout le monde pourrait s'y inscrire.
 
 ### 3. Connecter son compte My Renault
 
@@ -64,7 +63,7 @@ uv run python -m retro.connexion                           # sans Docker
 ```
 
 La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregistre que le jeton de
-session, dans un fichier lisible par son seul propriétaire. Le mot de passe n'est jamais écrit.
+session, chiffré. Le mot de passe n'est jamais écrit.
 La voiture apparaît une minute plus tard au maximum, sans rien relancer. Seul le compte Rétro choisi la voit.
 
 Pour l'instant, Rétro ne relève qu'un compte My Renault à la fois.
@@ -97,6 +96,34 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale un accès expiré, refaire la connexion : la collecte reprend dans l'heure.
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
+
+## Protéger l'accès à sa voiture
+
+Le jeton My Renault donne accès à la position de la voiture et à ses commandes. Rétro le chiffre dans
+`secrets/renault.json`, avec une clé créée à la première connexion et rangée à part : `~/.config/retro/cle`, ou le
+volume `cle` avec Docker.
+
+- **Ne pas sauvegarder la clé avec le reste** : ensemble, ils ouvrent l'accès. Une clé perdue n'est pas grave, il
+  suffit de refaire la connexion à My Renault. D'ici là, rien n'est collecté, et l'historique reste consultable.
+- **Chiffrer le disque de l'ordinateur** (FileVault sur Mac) : une copie du disque entier contient aussi la clé.
+- **Changer de clé**, sans refaire la connexion ni arrêter Rétro :
+
+```sh
+docker compose exec collecteur python -m retro.cle   # avec Docker
+uv run python -m retro.cle                           # sans Docker
+```
+
+### Si un accès est volé
+
+Changer de clé ne suffit pas : le voleur a peut-être déjà lu le jeton.
+
+1. Sur le site ou l'application My Renault, choisir « Mot de passe oublié » et enregistrer un nouveau mot de passe.
+   D'après SAP, qui gère ces comptes pour Renault, cela ferme toutes les sessions, y compris celle du voleur et celle
+   de Rétro. Un accès qu'il venait d'ouvrir peut encore marcher un moment.
+2. Changer de clé avec la commande ci-dessus.
+3. Refaire la connexion de Rétro à My Renault.
+
+`uv run python -m outils.test_annulation` vérifie sur son propre compte que Renault refuse bien un jeton annulé.
 
 ## Développer
 

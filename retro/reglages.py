@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from retro.coffre import Coffre
+
 # ENF-10 : pas plus d'un relevé toutes les 5 minutes par véhicule
 INTERVALLE_MINIMUM = 300
 # Telle que le navigateur l'écrit : sans chemin ni « / » final. Les passkeys refusent les adresses IP,
@@ -15,7 +17,7 @@ ORIGINE = re.compile(r"http://localhost(:\d+)?|https://([a-z0-9-]+\.)+[a-z]{2,}(
 @dataclass(frozen=True)
 class Reglages:
     base: Path
-    coffre: Path
+    coffre: Coffre
     intervalle: int
     port: int = 8000
     adresse: str = "127.0.0.1"
@@ -39,7 +41,11 @@ class Reglages:
         origine = origine.removesuffix(":443" if origine.startswith("https") else ":80")
         return cls(
             base=Path(os.environ.get("RETRO_BASE", "donnees/retro.sqlite")),
-            coffre=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
+            coffre=Coffre(
+                chemin=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
+                # Hors du dossier du projet, pour qu'une copie de celui-ci ne donne pas accès aux voitures (ENF-03)
+                cle=Path(os.environ.get("RETRO_CLE") or Path.home() / ".config/retro/cle"),
+            ),
             intervalle=intervalle,
             port=port,
             # Réservé à compose.yaml : ailleurs, le site doit rester derrière HTTPS

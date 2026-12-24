@@ -12,7 +12,6 @@ import signal
 import sqlite3
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 
 import aiohttp
 from renault_api.exceptions import EndpointNotAvailableError, NotAuthenticatedException, RenaultException
@@ -25,8 +24,8 @@ from renault_api.kamereon.exceptions import (
 )
 from renault_api.renault_client import RenaultClient
 
-from retro import coffre
 from retro.base import Base, Etat
+from retro.coffre import Coffre, CoffreError
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.collecteur")
@@ -80,35 +79,35 @@ async def patienter(arret: asyncio.Event, delai: float) -> None:
         pass
 
 
-def proprietaire(chemin: Path, acces: dict, base: Base) -> int:
+def proprietaire(coffre: Coffre, acces: dict, base: Base) -> int:
     """Compte Rétro à qui vont les relevés faits avec cet accès. Jamais deviné : ils ne doivent pas aller à un autre."""
     comptes = base.utilisateurs()
     if not comptes:
-        raise coffre.CoffreError("Aucun compte Rétro : créez d'abord le vôtre sur le site.")
+        raise CoffreError("Aucun compte Rétro : créez d'abord le vôtre sur le site.")
     if "compte" not in acces and len(comptes) == 1:  # accès enregistré avant que Rétro accepte plusieurs comptes
         acces["compte"] = next(iter(comptes))
         journal.info("Accès My Renault attribué au seul compte Rétro, %s", acces["compte"])
         try:
-            coffre.ecrire(chemin, acces)
+            coffre.ecrire(acces)
         except OSError as exc:  # sans gravité : à refaire au prochain lancement
             journal.warning("Attribution non enregistrée (%s)", exc)
     if acces.get("compte") not in comptes:
-        raise coffre.CoffreError(
+        raise CoffreError(
             "L'accès My Renault enregistré n'appartient à aucun compte Rétro : refaites la connexion (python -m retro.connexion)."
         )
     return comptes[acces["compte"]]
 
 
-async def attendre_acces(chemin: Path, base: Base, arret: asyncio.Event) -> tuple[dict, int] | None:
+async def attendre_acces(coffre: Coffre, base: Base, arret: asyncio.Event) -> tuple[dict, int] | None:
     """Accès enregistré par retro.connexion et compte Rétro à qui il appartient ; None si l'arrêt est demandé avant."""
     signale = None
     while not arret.is_set():
         try:
-            acces = coffre.lire(chemin)
-            return acces, proprietaire(chemin, acces, base)
-        except (coffre.CoffreError, OSError, sqlite3.Error) as exc:
+            acces = coffre.lire()
+            return acces, proprietaire(coffre, acces, base)
+        except (CoffreError, OSError, sqlite3.Error) as exc:
             # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
-            raison = str(exc) if isinstance(exc, coffre.CoffreError) else f"Accès ou base illisible ({exc})."
+            raison = str(exc) if isinstance(exc, CoffreError) else f"Accès ou base illisible ({exc})."
             if raison != signale:
                 signale = raison
                 journal.warning("%s La collecte démarrera ensuite toute seule.", raison)

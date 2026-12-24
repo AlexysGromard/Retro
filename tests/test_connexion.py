@@ -4,21 +4,30 @@ import sys
 
 import pytest
 
-from retro import coffre, connexion
+from retro import connexion
 from retro.base import Base
+from retro.coffre import Coffre
 
 
 @pytest.fixture
-def lancer(tmp_path, monkeypatch):
+def coffre(tmp_path):
+    return Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "ailleurs" / "cle")
+
+
+@pytest.fixture
+def lancer(tmp_path, monkeypatch, coffre):
     """Lance « python -m retro.connexion » avec ces comptes Rétro, en tapant ces réponses."""
 
     async def fausse_connexion(locale):
+        connexions.append(locale)
         return {"locale": locale, "login_token": "nouveau"}
 
+    connexions = []
     monkeypatch.setattr(connexion, "connecter", fausse_connexion)
     monkeypatch.setattr(sys, "argv", ["connexion"])
     monkeypatch.setenv("RETRO_BASE", str(tmp_path / "b.sqlite"))
-    monkeypatch.setenv("RETRO_COFFRE", str(tmp_path / "secrets" / "renault.json"))
+    monkeypatch.setenv("RETRO_COFFRE", str(coffre.chemin))
+    monkeypatch.setenv("RETRO_CLE", str(coffre.cle))
 
     def lancer(comptes, *reponses):
         if comptes:
@@ -33,13 +42,13 @@ def lancer(tmp_path, monkeypatch):
         monkeypatch.setattr("builtins.input", lambda _: next(reponses))
         return connexion.main()
 
+    lancer.connexions = connexions
     return lancer
 
 
 @pytest.fixture
-def acces(tmp_path):
-    chemin = tmp_path / "secrets" / "renault.json"
-    return lambda: coffre.lire(chemin) if chemin.exists() else None
+def acces(coffre):
+    return lambda: coffre.lire() if coffre.chemin.exists() else None
 
 
 def test_compte_toujours_demande(lancer, acces, capsys):
@@ -48,9 +57,9 @@ def test_compte_toujours_demande(lancer, acces, capsys):
     assert "retro-deux" in capsys.readouterr().out.splitlines()[-1]  # rappelé à la fin
 
 
-def test_testeur_sans_compte_ne_prend_pas_celui_d_un_autre(lancer, acces, tmp_path):
+def test_testeur_sans_compte_ne_prend_pas_celui_d_un_autre(lancer, acces, coffre):
     # Même s'il n'y a qu'un compte : ses voitures iraient chez quelqu'un d'autre
-    coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     with pytest.raises(SystemExit, match="créez"):
         lancer(["retro-un"], "")
     assert acces()["login_token"] == "ancien"
@@ -63,13 +72,27 @@ def test_rien_sans_compte_retro(lancer, acces, tmp_path):
 
 
 @pytest.mark.parametrize(("reponse", "garde"), [("non", "retro-un"), ("oui", "retro-deux")])
-def test_acces_d_un_autre_compte_remplace_seulement_apres_accord(lancer, acces, tmp_path, reponse, garde):
-    coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+def test_acces_d_un_autre_compte_remplace_seulement_apres_accord(lancer, acces, coffre, reponse, garde):
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     assert lancer(["retro-un", "retro-deux"], "2", reponse) == (0 if reponse == "oui" else 1)
     assert acces()["compte"] == garde
 
 
-def test_reconnexion_du_meme_compte_sans_avertissement(lancer, acces, tmp_path):
-    coffre.ecrire(tmp_path / "secrets" / "renault.json", {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+def test_reconnexion_du_meme_compte_sans_avertissement(lancer, acces, coffre):
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     assert lancer(["retro-un"], "1") == 0
     assert acces()["login_token"] == "nouveau"
+
+
+def test_cle_perdue_une_nouvelle_connexion_suffit(lancer, acces, coffre):
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+    coffre.cle.unlink()
+    assert lancer(["retro-un"], "1") == 0
+    assert acces()["login_token"] == "nouveau"
+
+
+def test_mot_de_passe_jamais_demande_si_l_acces_ne_peut_pas_etre_chiffre(lancer, acces, coffre, capsys):
+    coffre.cle.parent.write_text("un fichier à la place du dossier")
+    assert lancer(["retro-un"], "1") == 1
+    assert lancer.connexions == [] and acces() is None
+    assert "chiffré" in capsys.readouterr().out
