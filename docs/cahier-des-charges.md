@@ -127,7 +127,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ID | Exigence | Priorité |
 |---|---|---|
 | EF-40 | Un client peut créer un compte Rétro, se connecter et se déconnecter. La connexion se fait uniquement par passkey : Rétro ne propose aucun mot de passe. | M |
-| EF-41 | L'utilisateur connecte son compte My Renault et choisit les véhicules à suivre. | M |
+| EF-41 | L'utilisateur connecte son compte My Renault depuis le site, avec le code reçu par e-mail si Renault en demande un, et choisit les véhicules à suivre. Rien n'est relevé avant ce choix. Une reconnexion garde l'historique et les véhicules choisis. | M |
 | EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. Un véhicule du compte qui ne transmet aucune donnée est affiché comme non connecté, sans bloquer les autres. | M |
 | EF-43 | L'utilisateur peut passer d'un véhicule à l'autre. | S |
 | EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. | M |
@@ -143,7 +143,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ID | Exigence |
 |---|---|
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. Pour le véhicule d'un autre, Rétro répond comme s'il n'existait pas. |
-| ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. Sans la clé, la collecte ne démarre pas et rien n'est enregistré en clair. |
+| ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. Le mot de passe est transmis à Renault ; si un code est demandé, il reste en mémoire 10 minutes au plus. Le site chiffre les jetons avec une clé publique, et seul le collecteur a la clé qui les relit. Connecter un compte demande une passkey vérifiée depuis moins de 5 minutes, et le nombre de tentatives est limité. |
 | ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Le serveur ne reçoit jamais un code de récupération, seulement une valeur que le navigateur en tire ; il n'en enregistre que l'empreinte et limite la fréquence des tentatives. Ajouter, renommer ou supprimer une passkey et remplacer ses codes demandent une passkey vérifiée depuis moins de 5 minutes. Le PDF est créé dans le navigateur. |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git, et la clé des jetons n'est ni dans la base ni dans ses sauvegardes. On peut la changer sans reconnecter les comptes. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
@@ -237,7 +237,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 |---|---|---|
 | Site | React, TypeScript, Vite | Décidé |
 | Backend / API | Python, FastAPI | Envisagé |
-| Collecteur | Conteneur dédié, seul à lire l'accès à My Renault ; sans Docker, il tourne avec le site dans un même programme | Décidé |
+| Collecteur | Conteneur dédié, seul à lire les accès à My Renault ; chaque compte est relevé séparément ; sans Docker, il tourne avec le site dans un même programme | Décidé |
 | Connecteur Renault | API officielle si disponible, sinon `renault-api` sous réserve de H-4 | À décider |
 | Base de données | SQLite pendant les essais avec quelques testeurs ; PostgreSQL à prévoir si Rétro devient public | Décidé |
 | Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |
@@ -260,8 +260,9 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
-- `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
-- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
+- `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton chiffré, effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
+- `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
+- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur), `transmet` (fournit des données ou non), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
 

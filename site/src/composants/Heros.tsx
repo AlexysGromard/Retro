@@ -46,7 +46,7 @@ function Fraicheur({ vehicule, etat, erreur, maintenant }: {
   if (!vehicule.connecte) texte = 'Cette voiture ne transmet pas de données.'
   else if (erreur) texte = 'Données indisponibles'
   else if (etat === undefined) texte = 'Chargement…'
-  else if (etat === null) texte = 'Aucun relevé pour cette voiture.'
+  else if (etat === null) texte = 'Premier relevé en attente. S\'il ne vient pas d\'ici une minute, la collecte est peut-être arrêtée.'
   else texte = `${etat.kilometrage == null ? 'Kilométrage non transmis. ' : ''}Relevé ${ilYa(etat.releveLe, maintenant)}`
   const ancien = etat != null && releveAncien(etat, maintenant)
 

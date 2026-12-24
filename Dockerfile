@@ -21,8 +21,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY retro ./retro
 COPY --from=site /site/dist ./site/dist
-RUN mkdir -p donnees secrets cles && chown retro:retro donnees secrets cles && chmod 700 secrets cles
+RUN mkdir -p donnees cles && chown retro:retro donnees cles && chmod 700 cles
 
 USER retro
-ENV RETRO_BASE=/app/donnees/retro.sqlite RETRO_COFFRE=/app/secrets/renault.json RETRO_CLES=/app/cles PYTHONUNBUFFERED=1
+ENV RETRO_BASE=/app/donnees/retro.sqlite RETRO_CLES=/app/cles PYTHONUNBUFFERED=1
 CMD ["python", "-m", "retro.collecteur"]

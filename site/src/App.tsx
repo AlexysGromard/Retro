@@ -6,6 +6,7 @@ import { useActualisation } from './donnees/useActualisation'
 import { Accueil } from './pages/Accueil'
 import { Codes } from './pages/Codes'
 import { Compte } from './pages/Compte'
+import { MyRenault } from './pages/MyRenault'
 import { Vehicule } from './pages/Vehicule'
 
 /** Montre l'accueil, la voiture ou le compte. L'accès est relu chaque minute : une session fermée ramène à l'accueil. */
@@ -33,6 +34,7 @@ export function App() {
       : <Accueil etape="connexion" onFini={reessayer} />
   }
   if (ancre === '#compte') return <Compte onCodes={setCodes} />
+  if (ancre === '#my-renault') return <MyRenault onChange={reessayer} />
   return (
     <>
       {acces.sansCodes && (
@@ -40,7 +42,7 @@ export function App() {
           Sans codes de récupération en lieu sûr, perdre votre passkey vous ferait perdre votre compte. <a href="#compte">Créer mes codes</a>
         </p>
       )}
-      <Vehicule />
+      <Vehicule renault={acces.renault} />
       <Pied />
     </>
   )
@@ -61,6 +63,7 @@ function Pied() {
   return (
     <footer className={styles.pied}>
       {echec && <p role="alert">Vous êtes toujours connecté : Rétro ne répond pas. Réessayez.</p>}
+      <a className={styles.lien} href="#my-renault">Mes voitures</a>
       <a className={styles.lien} href="#compte">Mon compte</a>
       <button type="button" className={styles.lien} onClick={() => void deconnecter()}>Se déconnecter</button>
     </footer>

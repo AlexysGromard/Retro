@@ -55,18 +55,15 @@ propriétaire, le nouveau part d'un historique vide.
 
 ### 3. Connecter son compte My Renault
 
-Une seule fois, après avoir créé son compte Rétro, dans un autre terminal :
+Sur le site, choisir « Connecter ma voiture », puis donner l'identifiant et le mot de passe de l'application
+My Renault. Si Renault envoie un code par e-mail, le site le demande. Rétro cherche ensuite les voitures du compte :
+cocher celles à suivre. Leur premier relevé arrive dans la minute, et elles restent invisibles pour les autres comptes
+Rétro. La page « Mes voitures » permet de changer ce choix.
 
-```sh
-docker compose exec collecteur python -m retro.connexion   # avec Docker
-uv run python -m retro.connexion                           # sans Docker
-```
+Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange, chiffré.
 
-La connexion demande l'identifiant et le mot de passe My Renault, puis n'enregistre que le jeton de
-session, chiffré. Le mot de passe n'est jamais écrit.
-La voiture apparaît une minute plus tard au maximum, sans rien relancer. Seul le compte Rétro choisi la voit.
-
-Pour l'instant, Rétro ne relève qu'un compte My Renault à la fois.
+Rétro accepte 5 essais de connexion par heure. Si Renault bloque le compte après trop d'erreurs, il attend 30 minutes
+avant de laisser réessayer.
 
 ### 4. Télécharger le fond de carte
 
@@ -94,36 +91,42 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   (`RETRO_INTERVALLE`, 300 secondes au minimum). Il n'envoie aucune commande aux véhicules.
 - **Rien n'est relevé quand l'ordinateur est éteint ou en veille.** Les trajets faits pendant ce temps
   sont regroupés en un seul, avec des heures approximatives.
-- Si Rétro signale un accès expiré, refaire la connexion : la collecte reprend dans l'heure.
+- Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la
+  minute, avec les mêmes voitures et le même historique.
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
 
 ## Protéger l'accès à sa voiture
 
-Le jeton My Renault donne accès à la position de la voiture et à ses commandes. Rétro le chiffre dans
-`secrets/renault.json`, avec une clé créée à la connexion et rangée à part : dans `~/.config/retro/cles`, ou dans le
-volume `cles` avec Docker.
+Le jeton My Renault donne accès à la position de la voiture et à ses commandes. Rétro l'enregistre chiffré dans sa base.
+La clé qui le relit est rangée à part, dans `~/.config/retro/cles`, ou dans le volume `cles` avec Docker. Avec Docker,
+le site n'a pas cette clé : seule la collecte peut relire les accès.
 
 - **Ne pas sauvegarder la clé avec le reste** : ensemble, ils ouvrent l'accès. Sur Mac, Rétro retire lui-même la clé
-  des sauvegardes de Time Machine ; avec un autre outil, exclure ce dossier. Une clé perdue n'est pas grave : la
-  collecte ne redémarre pas, l'historique reste consultable, et il suffit de refaire la connexion à My Renault.
+  des sauvegardes de Time Machine ; avec un autre outil, exclure ce dossier. Une clé perdue n'est pas grave :
+  l'historique reste consultable, et il suffit de se reconnecter à My Renault sur le site.
 - **Chiffrer le disque de l'ordinateur** (FileVault sur Mac) : une copie du disque entier contient aussi la clé.
-- **Changer de clé**, sans refaire la connexion ni arrêter Rétro :
+- **Changer de clé**, sans reconnecter les comptes ni arrêter Rétro :
 
 ```sh
 docker compose exec collecteur python -m retro.cle   # avec Docker
 uv run python -m retro.cle                           # sans Docker
 ```
 
-Avec et sans Docker, Rétro garde deux accès séparés. Si une des deux façons ne sert plus, supprimer son accès :
-`secrets/renault.json`, ou le volume `secrets`.
+### Si l'accès vient d'une version précédente
+
+Avant la connexion sur le site, Rétro gardait un seul accès, dans un fichier à part. Il ne sert plus : se connecter une
+fois sur le site, l'historique est gardé. Supprimer ensuite l'ancien accès :
+
+- sans Docker, le dossier `secrets` du projet et, dans `~/.config/retro/cles`, les fichiers au nom de 16 caractères ;
+- avec Docker, le volume `retro_secrets` : `docker volume rm retro_secrets`.
 
 ### Si un accès est volé
 
 Changer de clé ne suffit pas : le voleur a peut-être déjà lu le jeton.
 
-Même chose si le dossier `secrets` a été copié ou sauvegardé par une version de Rétro qui ne le chiffrait pas encore.
+Même chose si le dossier `secrets` d'une version précédente a été copié ou sauvegardé avant d'être chiffré.
 
-1. Fermer toutes les sessions My Renault, celle du voleur comprise :
+1. Fermer toutes les sessions du compte My Renault, celle du voleur comprise :
 
    ```sh
    docker compose exec collecteur python -m retro.deconnexion   # avec Docker
@@ -132,8 +135,8 @@ Même chose si le dossier `secrets` a été copié ou sauvegardé par une versio
 
    Si la commande échoue, ou si le mot de passe a pu être volé lui aussi, choisir « Mot de passe oublié » sur le site
    ou l'application My Renault et en enregistrer un nouveau.
-2. Se reconnecter dans l'application My Renault, refaire la connexion de Rétro, puis relancer Rétro. Une nouvelle clé
-   est créée au passage.
+2. Changer la clé de Rétro, avec la commande plus haut.
+3. Se reconnecter dans l'application My Renault, puis sur le site de Rétro.
 
 D'après SAP, qui gère ces comptes pour Renault, ces deux moyens ferment les sessions sur tous les appareils. **Cela n'a
 pas été vérifié avec un vrai compte.** `uv run python -m outils.test_annulation` permet de le faire. Un accès que le
@@ -163,7 +166,7 @@ autre compte, elle répond 404, comme si elle n'existait pas.
 
 | Adresse | Contenu |
 |---|---|
-| `/api/vehicules` | Véhicules du compte connecté ; `connecte` vaut `false` s'ils ne transmettent rien |
+| `/api/vehicules` | Véhicules suivis par le compte connecté, ou qui ont un historique ; `connecte` vaut `false` s'ils ne transmettent rien |
 | `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
 | `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
 | `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua` ; le site en déduit les trajets |

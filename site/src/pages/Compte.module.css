@@ -58,3 +58,27 @@
 @media (min-width: 700px) {
   .codes { grid-template-columns: repeat(2, max-content); }
 }
+
+.saisie { margin-top: 16px; display: grid; gap: 8px; }
+.saisie > label { font-weight: 600; }
+.saisie > input {
+  width: 100%;
+  max-width: 440px;
+  min-height: 48px;
+  margin-bottom: 8px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: var(--fond);
+  color: var(--texte);
+  /* À moins de 16 pixels, Safari agrandit la page sur iPhone */
+  font: inherit;
+  font-size: 16px;
+}
+.saisie > .choix + .boutons { margin-top: 16px; }
+.saisie > .choix { min-height: 44px; display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 500; }
+.choix input { flex: none; width: 22px; height: 22px; accent-color: var(--texte); }
+.choix small { display: block; font-size: 14px; font-weight: 400; }
+.explications { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; }
+.discret { width: fit-content; min-height: 44px; padding: 0; border: 0; background: none; color: var(--texte-doux); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.discret:hover { color: var(--texte); }

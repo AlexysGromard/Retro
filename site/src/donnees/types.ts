@@ -3,7 +3,7 @@
 export interface Vehicule {
   id: number
   modele: string
-  /** false si le véhicule n'a jamais transmis de données (EF-42) */
+  /** false si le véhicule ne transmet aucune donnée (EF-42) */
   connecte: boolean
 }
 
