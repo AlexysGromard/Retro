@@ -1,0 +1,13 @@
+.choix { display: flex; gap: 4px; padding: 4px; border-radius: 22px; background: #1f1f26; }
+.option {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--texte);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.option:hover { background: #2c2c35; }
+.option[aria-pressed='true'] { background: #ffffff; color: #111115; }

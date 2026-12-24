@@ -30,5 +30,6 @@ export default defineConfig({
   },
   // Le worker de MapLibre est un module ES
   worker: { format: 'es' },
-  test: { environment: 'node' },
+  // À l'heure de Paris partout, pour vérifier aussi les changements d'heure
+  test: { environment: 'node', env: { TZ: 'Europe/Paris' } },
 })
