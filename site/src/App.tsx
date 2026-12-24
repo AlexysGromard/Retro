@@ -7,6 +7,7 @@ import { useActualisation } from './donnees/useActualisation'
 import { Accueil } from './pages/Accueil'
 import { Codes } from './pages/Codes'
 import { Compte } from './pages/Compte'
+import { Donnees } from './pages/Donnees'
 import { MyRenault } from './pages/MyRenault'
 import { Vehicule } from './pages/Vehicule'
 
@@ -25,6 +26,8 @@ export function App() {
 
   // Avant tout le reste : ces codes ne pourront plus être affichés
   if (codes) return <Codes creation={codes} onFini={() => { setCodes(undefined); reessayer() }} />
+  // Lisible avant de créer un compte
+  if (ancre === '#donnees') return <Donnees />
   if (!acces) {
     return (
       <main className={styles.seul}>
@@ -76,6 +79,7 @@ function Pied() {
       {echec && <p role="alert">Vous êtes toujours connecté : Rétro ne répond pas. Réessayez.</p>}
       <a className={styles.lien} href="#my-renault">Mes voitures</a>
       <a className={styles.lien} href="#compte">Mon compte</a>
+      <a className={styles.lien} href="#donnees">Vos données et mentions légales</a>
       <button type="button" className={styles.lien} onClick={() => void deconnecter()}>Se déconnecter</button>
     </footer>
   )

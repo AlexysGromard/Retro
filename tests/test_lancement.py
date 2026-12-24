@@ -10,11 +10,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
 import pytest
 
 from retro import api
-from retro.reglages import Reglages
+from retro.reglages import Mentions, Reglages
 
 
 def port_libre():
@@ -64,9 +65,11 @@ def attendre_api(port):
 @pytest.mark.parametrize("arret", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name)
 def test_une_commande_lance_et_arrete_tout(lancer, arret):
     port = port_libre()
-    p = lancer(RETRO_PORT=str(port))
+    p = lancer(RETRO_PORT=str(port), RETRO_RESPONSABLE="Camille Exemple")
     code, contenu = attendre_api(port)
     assert code == 401 and "Connectez-vous" in contenu["detail"]  # aucune donnée sans session
+    with urllib.request.urlopen(f"http://localhost:{port}/api/mentions") as reponse:
+        assert json.load(reponse)["responsable"] == "Camille Exemple"
     while "sur le site" not in (ligne := p.stdout.readline()):  # ce qui manque
         assert ligne, "rien n'explique comment connecter sa voiture"
     p.send_signal(arret)
@@ -121,3 +124,16 @@ def test_arret_rapide_meme_si_renault_ne_repond_pas(reglages, monkeypatch):
     debut = time.monotonic()
     assert api.servir(reglages, bloquee) == 0
     assert time.monotonic() - debut < 5 and fermetures == ["base"]
+
+
+@pytest.mark.parametrize(
+    ("origine", "contact", "prevenu"),
+    [("https://retro.exemple.fr", "", True), ("https://retro.exemple.fr", "a@exemple.fr", False), ("http://localhost:8000", "", False)],
+)
+def test_mentions_manquantes_signalees_en_ligne(reglages, caplog, origine, contact, prevenu):
+    async def arreter(arret):
+        signal.raise_signal(signal.SIGINT)
+
+    mentions = Mentions("Camille Exemple", contact, "Hébergeur")
+    assert api.servir(replace(reglages, origine=origine, mentions=mentions), arreter) == 0
+    assert ("RETRO_CONTACT" in caplog.text) == prevenu

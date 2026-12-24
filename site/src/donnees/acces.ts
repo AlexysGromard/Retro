@@ -46,6 +46,8 @@ interface CompteApi {
   codesGardes: boolean
   /** Faux pour des codes créés avant la clé des positions */
   codesOuvrentPositions: boolean
+  /** Durée de conservation des positions et des trajets */
+  moisPositions: number
   positions: Protection
   /** Clé publique des positions de ce compte */
   publique: string | null
@@ -272,6 +274,16 @@ export async function renommerPasskey(id: number, nom: string): Promise<void> {
 
 export async function supprimerPasskey(id: number): Promise<void> {
   await envoyer('DELETE', `/passkeys/${id}`)
+}
+
+/** Durées de conservation proposées, en mois (retro/acces.py) */
+export const DUREES = [1, 3, 6, 12, 24]
+
+export const enMois = (mois: number) => `${mois} mois`
+
+/** Une durée plus courte efface aussitôt les trajets plus anciens. Refusé si le compte ou la durée affichés ont changé. */
+export async function choisirDuree(compte: string, affichee: number, mois: number): Promise<void> {
+  await envoyer('PUT', '/compte/conservation', { compte, affichee, mois })
 }
 
 /** Efface le compte et toutes ses données, sans retour possible. Refusé si la passkey a ouvert un autre compte que `compte`. */

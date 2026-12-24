@@ -44,7 +44,7 @@ export function CartePosition({ etat, trajets, gareeDepuis, maintenant, absence 
           </Suspense>
         ) : (
           <p className={styles.vide}>
-            {absence === 'non_transmise' && 'Cette voiture ne transmet pas sa position.'}
+            {absence === 'non_transmise' && 'Aucune position connue pour cette voiture.'}
             {absence === 'sans_cle' && 'Vos positions ne sont pas encore enregistrées.'}
             {absence === 'fermee' && <span>Vos positions sont chiffrées, et ce navigateur ne les a pas encore ouvertes. <a href="#compte">Ouvrir mes positions</a></span>}
           </p>

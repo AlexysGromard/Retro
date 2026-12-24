@@ -5,7 +5,7 @@ import sqlite3
 from base64 import urlsafe_b64decode
 from collections.abc import Callable
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as DansAdresse
@@ -26,6 +26,7 @@ journal = logging.getLogger("retro.acces")
 # Une nouvelle adresse est donc protégée d'office, y compris celles du fond de carte, qui révèle une région.
 PUBLIQUES = {
     "/",
+    "/api/mentions",
     "/api/session",
     "/api/inscription",
     "/api/inscription/options",
@@ -134,6 +135,12 @@ class Depart(BaseModel):
     compte: str  # identifiant affiché
     # Demander aussi à Renault de fermer les sessions, y compris celle de l'application du téléphone
     fermer_sessions: Annotated[bool, Field(alias="fermerSessions")]
+
+
+class DureeChoisie(BaseModel):
+    compte: str  # identifiant affiché
+    affichee: int  # durée affichée
+    mois: Literal[1, 3, 6, 12, 24]
 
 
 def codes_utiles(compte: dict[str, Any]) -> bool:
@@ -264,6 +271,10 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     @routes.get("/compte")
     def compte(session: Connectee) -> dict[str, Any]:
         return comptes.compte(session)
+
+    @routes.put("/compte/conservation", status_code=204)
+    def choisir_duree(requete: Request, choix: DureeChoisie) -> None:
+        comptes.choisir_duree(requete.cookies.get(COOKIE_SESSION), choix.mois, attendu=choix.compte, affichee=choix.affichee)
 
     @routes.post("/passkeys/options")
     def commencer_ajout(requete: Request, reponse: Response) -> dict[str, Any]:

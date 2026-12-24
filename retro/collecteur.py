@@ -201,9 +201,10 @@ class Collecteur:
             )
             await self.illustrer(vehicule, details, numero)
             return
-        nouveau = self.base.enregistrer(numero, Etat(**valeurs), maintenant())
+        self.base.enregistrer(numero, Etat(**valeurs), maintenant())
         self.base.noter_transmet(numero, True)
-        journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
+        # Sans dire si la voiture a bougé : ces messages ne s'effacent pas avec ses trajets (ENF-34)
+        journal.info("%s : relevé fait", nom(vehicule, details))
         await self.illustrer(vehicule, details, numero)
 
     async def illustrer(self, vehicule, details, numero: int) -> None:

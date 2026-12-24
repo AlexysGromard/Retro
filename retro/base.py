@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     identifiant_passkey BLOB NOT NULL UNIQUE,  -- « user handle » WebAuthn, tiré au hasard
     cree_le TEXT NOT NULL,
     codes_gardes INTEGER NOT NULL DEFAULT 0,   -- l'utilisateur a dit avoir mis ses codes en lieu sûr
-    cle_positions BLOB                         -- clé publique créée par son navigateur, jamais remplacée (retro/positions.py)
+    cle_positions BLOB,                        -- clé publique créée par son navigateur, jamais remplacée (retro/positions.py)
+    mois_positions INTEGER NOT NULL DEFAULT 12 -- durée de conservation des positions et des trajets (ENF-34)
 );
 CREATE TABLE IF NOT EXISTS passkeys (
     id INTEGER PRIMARY KEY,
@@ -154,6 +155,7 @@ INSERT INTO positions_en_clair SELECT id, latitude, longitude FROM releves WHERE
 ALTER TABLE releves DROP COLUMN latitude;
 ALTER TABLE releves DROP COLUMN longitude;
 """,
+    ("utilisateurs", "mois_positions"): "ALTER TABLE utilisateurs ADD COLUMN mois_positions INTEGER NOT NULL DEFAULT 12",
 }
 
 

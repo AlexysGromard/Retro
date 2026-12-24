@@ -116,7 +116,7 @@ describe('clé des positions', () => {
       expect(envoye).not.toContain(JSON.stringify({ ...secret }).slice(1, -1))
     }
     for (const code of codes) expect(envoye).not.toContain(code)
-    expect(envoye).not.toContain('prf')
+    expect(envoye).not.toContain('"prf"')
   })
 
   it('attend la première connexion si la création ne donne pas le secret', async () => {

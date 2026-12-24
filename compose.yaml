@@ -8,6 +8,9 @@ x-commun: &commun
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "3" } # sinon, les messages s'accumulent sans fin
 
 services:
   collecteur:
@@ -29,6 +32,10 @@ services:
       RETRO_ADRESSE: 0.0.0.0 # à l'intérieur du conteneur seulement
       RETRO_PORT: ${RETRO_PORT:-8000}
       RETRO_ORIGINE: ${RETRO_ORIGINE:-} # http://localhost et le port si elle est vide
+      # Qui répond des données, affiché sur le site (voir le README)
+      RETRO_RESPONSABLE: ${RETRO_RESPONSABLE:-}
+      RETRO_CONTACT: ${RETRO_CONTACT:-}
+      RETRO_HEBERGEUR: ${RETRO_HEBERGEUR:-}
     ports:
       # Sans 127.0.0.1, tout le réseau atteindrait le site, sans HTTPS
       - 127.0.0.1:${RETRO_PORT:-8000}:${RETRO_PORT:-8000}

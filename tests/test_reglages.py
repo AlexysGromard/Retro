@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from retro.reglages import Reglages
+from retro.reglages import Mentions, Reglages
 
 
 def test_valeurs_par_defaut(monkeypatch):
@@ -44,3 +44,12 @@ def test_adresse_du_site_inutilisable_avec_des_passkeys_refusee(monkeypatch, adr
     monkeypatch.setenv("RETRO_ORIGINE", adresse)
     with pytest.raises(ValueError, match="RETRO_ORIGINE"):
         Reglages.depuis_environnement()
+
+
+def test_mentions(monkeypatch):
+    for nom in ("RESPONSABLE", "CONTACT", "HEBERGEUR"):
+        monkeypatch.delenv(f"RETRO_{nom}", raising=False)
+    assert Reglages.depuis_environnement().mentions == Mentions("", "", "")
+    monkeypatch.setenv("RETRO_RESPONSABLE", " Camille Exemple ")
+    monkeypatch.setenv("RETRO_CONTACT", "retro@exemple.fr")
+    assert Reglages.depuis_environnement().mentions == Mentions("Camille Exemple", "retro@exemple.fr", "")

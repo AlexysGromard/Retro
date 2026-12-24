@@ -77,7 +77,21 @@ une empreinte de l'identifiant My Renault, chiffrés ensemble.
 Rétro accepte 5 essais de connexion par heure. Si Renault bloque le compte après trop d'erreurs, il attend 30 minutes
 avant de laisser réessayer.
 
-### 4. Télécharger le fond de carte
+### 4. Dire qui répond des données
+
+À faire avant d'inviter quelqu'un d'autre. La page « Vos données et mentions légales » affiche ces trois réglages. Avec
+Docker, les écrire dans le fichier `.env`, qui n'est pas envoyé sur GitHub ; sans Docker, les ajouter devant la commande.
+
+```sh
+RETRO_RESPONSABLE="Prénom Nom"
+RETRO_CONTACT="adresse créée pour Rétro"
+RETRO_HEBERGEUR="Nom, adresse et téléphone de l'hébergeur"
+```
+
+Ces informations sont visibles par toute personne qui ouvre le site, même sans compte. Ce que Rétro garde, pourquoi et
+combien de temps est décrit dans [docs/donnees-personnelles.md](docs/donnees-personnelles.md).
+
+### 5. Télécharger le fond de carte
 
 Une seule fois, avec `pmtiles` (`brew install pmtiles`, ou [un autre système](https://docs.protomaps.com/pmtiles/cli)),
 pour la zone où roule la voiture. Recharger ensuite la page.
@@ -107,6 +121,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la
   minute, avec les mêmes voitures et le même historique.
+- Les positions et les trajets sont effacés au bout de 12 mois ; il reste ensuite un kilométrage par jour. Chacun change
+  cette durée dans « Mon compte ». La réduire efface tout de suite ce qui dépasse, sans retour possible.
 - Sans clé pour les protéger, les positions ne sont pas enregistrées : le site affiche alors « Protéger mes positions ».
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
 
@@ -220,6 +236,7 @@ du propriétaire les ouvre.
 
 | Adresse | Contenu |
 |---|---|
+| `/api/mentions` | Responsable des données, contact et hébergeur ; la seule lisible sans compte, avec `/api/session` |
 | `/api/vehicules` | Véhicules suivis par le compte connecté, ou qui ont un historique ; `connecte` vaut `false` s'ils ne transmettent rien |
 | `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
 | `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
