@@ -54,7 +54,7 @@ def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
         base.enregistrer(zoe, Etat(kilometrage=compteur), date(days=jours))
 
     # Une voiture sans services connectés
-    base.vehicule(utilisateur, "EXEMPLE0000000003", "Twingo", None, None, date(days=2))
+    base.noter_transmet(base.vehicule(utilisateur, "EXEMPLE0000000003", "Twingo", None, None, date(days=2)), False)
 
 
 def main() -> None:

@@ -1,4 +1,4 @@
-"""Ferme toutes les sessions My Renault du compte, si l'accès a pu être volé.
+"""Ferme toutes les sessions My Renault d'un compte, si son accès a pu être volé.
 
     uv run python -m retro.deconnexion
 
@@ -21,13 +21,14 @@ from renault_api.gigya.schemas import GigyaResponseSchema
 from renault_api.helpers import get_api_keys
 from renault_api.renault_client import RenaultClient
 
+from retro.base import Base
 from retro.coffre import CoffreError
+from retro.comptes import choisir_compte
 from retro.reglages import Reglages
+from retro.renault import SESSION_FERMEE, code_gigya
 
 ESSAIS = 3
 DELAI_ESSAI = 20  # l'annulation peut mettre un moment à atteindre tous les serveurs
-# Les seuls codes que renault-api traite comme une session fermée. Les autres peuvent être une panne passagère.
-SESSION_FERMEE = (403005, 403013)
 AUTRE_MOYEN = "Changez plutôt votre mot de passe My Renault, avec « Mot de passe oublié » sur leur site ou leur application."
 
 
@@ -52,7 +53,7 @@ async def accepte(client: RenaultClient) -> bool:
         await client.get_api_accounts()
         return True
     except NotAuthenticatedException as exc:
-        code = getattr(exc.__cause__, "error_code", None)
+        code = code_gigya(exc)
         if code not in SESSION_FERMEE:
             raise NonConcluant(f"réponse inattendue de Renault, code {code}") from exc
         return False
@@ -79,12 +80,18 @@ async def deconnecter(acces: dict) -> bool:
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING)
+    reglages = Reglages.depuis_environnement()
+    compte, utilisateur = choisir_compte(reglages.base)
+    base = Base(reglages.base)
+    trouve = next(((cle, acces) for _, u, _, cle, acces in base.connexions() if u == utilisateur), None)
+    base.fermer()
     try:
-        acces = Reglages.depuis_environnement().coffre.lire()
+        if not trouve:
+            raise CoffreError(f"Aucun accès My Renault utilisable pour le compte {compte}.")
+        acces = reglages.coffre.ouvrir(compte, *trouve)
     except (CoffreError, OSError) as exc:
         print(f"{exc}\nSans accès enregistré, Rétro ne peut pas fermer les sessions. {AUTRE_MOYEN}")
         return 1
-    print(f"Accès enregistré pour le compte Rétro {acces.get('compte', 'inconnu')}.")
     print("Toutes les sessions My Renault seront fermées, y compris dans l'application de votre téléphone.")
     if input("Tapez « oui » pour continuer : ").strip().lower() != "oui":
         print("Rien n'a été fermé.")
@@ -104,7 +111,7 @@ def main() -> int:
         print(f"ATTENTION : Renault accepte toujours l'accès de Rétro. {AUTRE_MOYEN}")
         return 1
     print("Les sessions sont fermées : Renault refuse maintenant l'accès de Rétro.")
-    print("Pour reprendre la collecte, refaites la connexion (python -m retro.connexion), puis relancez Rétro.")
+    print("Pour reprendre la collecte, reconnectez votre compte My Renault sur le site.")
     return 0
 
 

@@ -17,11 +17,15 @@ ORIGINE = re.compile(r"http://localhost(:\d+)?|https://([a-z0-9-]+\.)+[a-z]{2,}(
 @dataclass(frozen=True)
 class Reglages:
     base: Path
-    coffre: Coffre
+    cles: Path
     intervalle: int
     port: int = 8000
     adresse: str = "127.0.0.1"
     origine: str = "http://localhost:8000"
+
+    @property
+    def coffre(self) -> Coffre:
+        return Coffre(self.base, self.cles)
 
     @classmethod
     def depuis_environnement(cls) -> "Reglages":
@@ -41,11 +45,8 @@ class Reglages:
         origine = origine.removesuffix(":443" if origine.startswith("https") else ":80")
         return cls(
             base=Path(os.environ.get("RETRO_BASE", "donnees/retro.sqlite")),
-            coffre=Coffre(
-                chemin=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
-                # Hors du dossier du projet, pour qu'une copie de celui-ci ne donne pas accès aux voitures (ENF-03)
-                cles=Path(os.environ.get("RETRO_CLES") or Path.home() / ".config/retro/cles"),
-            ),
+            # Hors du dossier du projet, pour qu'une copie de celui-ci ne donne pas accès aux voitures (ENF-03)
+            cles=Path(os.environ.get("RETRO_CLES") or Path.home() / ".config/retro/cles"),
             intervalle=intervalle,
             port=port,
             # Réservé à compose.yaml : ailleurs, le site doit rester derrière HTTPS

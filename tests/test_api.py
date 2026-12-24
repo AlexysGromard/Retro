@@ -22,7 +22,7 @@ def clio(base):
 
 
 def test_vehicules_sans_vin_et_non_connecte_signale(base, api):
-    base.vehicule(1, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01T08:00:00+00:00")
+    base.noter_transmet(base.vehicule(1, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01T08:00:00+00:00"), False)
     identifiant = clio(base)
     base.enregistrer(identifiant, Etat(kilometrage=100), "2026-12-01T08:00:00+00:00")
     reponse = api.get("/api/vehicules")

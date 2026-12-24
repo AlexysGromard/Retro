@@ -19,10 +19,9 @@ services:
       RETRO_INTERVALLE: "600"
     volumes:
       - donnees:/app/donnees
-      - secrets:/app/secrets
-      - cles:/app/cles # à part : une copie du volume secrets ne suffit pas à lire l'accès
+      - cles:/app/cles # à part : une copie de la base ne suffit pas à lire les accès
 
-  # Le site et l'API, sans les volumes secrets et cles : seul le collecteur lit le jeton My Renault
+  # Le site et l'API, sans le volume cles : ils chiffrent les accès My Renault, seul le collecteur les relit
   site:
     <<: *commun
     command: python -m retro.api
@@ -34,11 +33,10 @@ services:
       # Sans 127.0.0.1, tout le réseau atteindrait le site, sans HTTPS
       - 127.0.0.1:${RETRO_PORT:-8000}:${RETRO_PORT:-8000}
     volumes:
-      # L'API y écrit les comptes et les sessions, et lit les relevés
+      # L'API y écrit les comptes, les sessions et les accès chiffrés, et lit les relevés
       - donnees:/app/donnees
       - ./site/public/carte:/app/site/public/carte:ro
 
 volumes:
   donnees:
-  secrets:
   cles:

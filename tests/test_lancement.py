@@ -14,7 +14,6 @@ import urllib.request
 import pytest
 
 from retro import api
-from retro.coffre import Coffre
 from retro.reglages import Reglages
 
 
@@ -28,9 +27,10 @@ def lancer(tmp_path):
     processus = []
 
     def lancer(module="retro", **variables):
+        # Dossier déjà créé : sinon, sur Mac, le retirer des sauvegardes prend dix secondes au premier lancement
+        (tmp_path / "cles").mkdir(mode=0o700, exist_ok=True)
         env = os.environ | {
             "RETRO_BASE": str(tmp_path / "b.sqlite"),
-            "RETRO_COFFRE": str(tmp_path / "absent.json"),
             "RETRO_CLES": str(tmp_path / "cles"),
             "PYTHONUNBUFFERED": "1",
         }
@@ -67,11 +67,11 @@ def test_une_commande_lance_et_arrete_tout(lancer, arret):
     p = lancer(RETRO_PORT=str(port))
     code, contenu = attendre_api(port)
     assert code == 401 and "Connectez-vous" in contenu["detail"]  # aucune donnée sans session
+    while "sur le site" not in (ligne := p.stdout.readline()):  # ce qui manque
+        assert ligne, "rien n'explique comment connecter sa voiture"
     p.send_signal(arret)
     sortie, _ = p.communicate(timeout=10)
     assert p.returncode in (0, -signal.SIGTERM)
-    assert f"http://localhost:{port}" in sortie  # l'adresse à ouvrir
-    assert "retro.connexion" in sortie  # ce qui manque
     assert "Rétro est arrêté" in sortie and "Traceback" not in sortie
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=1)
@@ -85,13 +85,12 @@ def test_port_deja_pris_rien_ne_demarre(lancer):
     assert p.returncode == 1
     assert str(port) in sortie and "déjà" in sortie and "Traceback" not in sortie
     # Un second Rétro doublerait les appels à Renault (ENF-10) : son collecteur ne doit pas démarrer
-    assert "retro.connexion" not in sortie
+    assert "Collecteur" not in sortie
 
 
 @pytest.fixture
 def reglages(tmp_path):
-    coffre = Coffre(tmp_path / "absent.json", tmp_path / "cles")
-    return Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600, port=port_libre())
+    return Reglages(base=tmp_path / "b.sqlite", cles=tmp_path / "cles", intervalle=600, port=port_libre())
 
 
 def test_base_inutilisable_expliquee_au_lancement(reglages, caplog):

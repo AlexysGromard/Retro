@@ -107,8 +107,8 @@ def test_releves_deja_collectes_repris(tmp_path, comptes, proprietaire):
         Base(chemin).fermer()
     base = Base(chemin)
     assert base.cnx.execute("SELECT * FROM vehicules ORDER BY id").fetchall() == [
-        (3, proprietaire, VIN, "Clio", "CL61VP", "GASLN", "2026-12-01"),
-        (5, proprietaire, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01"),
+        (3, proprietaire, VIN, "Clio", "CL61VP", "GASLN", "2026-12-01", 1, 1, 1),
+        (5, proprietaire, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01", 1, 0, 1),  # sans relevé
     ]
     assert base.cnx.execute("SELECT id, vehicule_id, kilometrage FROM releves").fetchall() == [(7, 3, 100)]
     assert base.cnx.execute("PRAGMA foreign_key_check").fetchall() == []

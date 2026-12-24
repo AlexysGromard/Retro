@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import aiohttp
 import pytest
+from faux_renault import personne, voiture
 from marshmallow import ValidationError
 from renault_api.exceptions import NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaResponseException
@@ -17,8 +18,8 @@ from renault_api.kamereon.exceptions import (
 
 from retro import collecteur as module
 from retro.base import Base
-from retro.coffre import Coffre
-from retro.collecteur import DELAI_LISTE, AccesExpire, Collecteur, tourner
+from retro.coffre import Coffre, chiffrer, nommer
+from retro.collecteur import DELAI_LISTE, Collecteur, tourner
 from retro.reglages import Reglages
 
 
@@ -79,6 +80,24 @@ COCKPIT = SimpleNamespace(totalMileage=5689, fuelAutonomy=176, fuelQuantity=9)
 POSITION = SimpleNamespace(gpsLatitude=47.2, gpsLongitude=-1.5, lastUpdateTime="2026-12-09T08:00:00Z")
 
 
+ENREGISTRER = Collecteur.enregistrer_vehicule  # remplacée dans les premiers tests
+
+
+@pytest.fixture(autouse=True)
+def voitures_choisies(monkeypatch, request):
+    """Dans ces premiers tests, toute voiture trouvée est suivie, et ce qu'elle transmet est déjà connu."""
+    if "renault" not in request.fixturenames:
+        enregistrer = Collecteur.enregistrer_vehicule
+
+        def choisir(self, vehicule, details, suivi=True):
+            numero = enregistrer(self, vehicule, details, True)
+            if self.base.vehicules(self.utilisateur)[vehicule.vin][2] is None:
+                self.base.noter_transmet(numero, True)
+            return numero
+
+        monkeypatch.setattr(Collecteur, "enregistrer_vehicule", choisir)
+
+
 def ouvrir(tmp_path, *identifiants):
     """Base avec un compte Rétro, numéro 1, ou avec ceux qui sont indiqués."""
     base = Base(tmp_path / "b.sqlite")
@@ -128,7 +147,7 @@ def test_donnees_partielles_enregistrees(tmp_path):
 
 def test_acces_refuse_signale(tmp_path):
     client = FauxClient([], erreur=GigyaResponseException(403005, "Unauthorized user"))
-    with pytest.raises(AccesExpire):
+    with pytest.raises((GigyaResponseException, NotAuthenticatedException)):
         asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).cycle(0))
 
 
@@ -142,7 +161,6 @@ def test_autre_erreur_renault_remontee(tmp_path):
     "panne",
     [
         FailedForwardException("err.tech.wired.kamereon-proxy", "panne"),
-        QuotaLimitException("err.func.wired.overloaded", "quota"),
         KamereonResponseException("502000", "code inconnu"),
         aiohttp.ClientError(),
         TimeoutError(),
@@ -179,325 +197,511 @@ def test_acces_expire_pendant_un_releve_signale(tmp_path):
     collecteur = Collecteur(FauxClient([clio]), ouvrir(tmp_path), 1)
     asyncio.run(collecteur.cycle(0))
     clio.panne = NotAuthenticatedException("Authentication expired.")
-    with pytest.raises(AccesExpire):
+    with pytest.raises((GigyaResponseException, NotAuthenticatedException)):
         asyncio.run(collecteur.cycle(600))
     clio.panne = None
     asyncio.run(collecteur.cycle(4200))
     assert clio.appels == 3
 
 
-def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypatch):
-    ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
-    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-    jetons = []
+def test_quota_depasse_arrete_les_appels_du_compte(tmp_path):
+    base = ouvrir(tmp_path)
+    clio, autre = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), FauxVehicule("VF1CTEST000005678", COCKPIT, POSITION)
+    collecteur = Collecteur(FauxClient([clio, autre]), base, 1)
+    clio.panne = QuotaLimitException("err.func.wired.overloaded", "quota")
+    with pytest.raises(QuotaLimitException):
+        asyncio.run(collecteur.cycle(0))
+    assert (clio.appels, autre.appels) == (1, 0)
+
+
+def test_compte_avec_beaucoup_de_voitures_releve_moins_souvent(tmp_path):
+    vehicules = [FauxVehicule(f"VF1A{i}", COCKPIT, POSITION) for i in range(10)]
+    collecteur = Collecteur(FauxClient(vehicules), ouvrir(tmp_path), 1)
+    for horloge in range(0, 3600, 5):
+        asyncio.run(collecteur.cycle(horloge))
+    assert sum(v.appels for v in vehicules) * module.APPELS_PAR_RELEVE <= module.APPELS_PAR_HEURE
+
+
+# Collecte complète, avec la vraie bibliothèque et un faux Renault
+
+
+@pytest.fixture
+def reglages(tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "DELAI_BASE", 0.02)
+    monkeypatch.setattr(module, "DECALAGE", 0)
+    monkeypatch.setattr(module, "PREMIERE_PAUSE", 0.05)
+    ouvrir(tmp_path, "retro-alice", "retro-bob").fermer()
+    reglages = Reglages(base=tmp_path / "b.sqlite", cles=tmp_path / "cles", intervalle=600)
+    reglages.coffre.preparer()
+    return reglages
+
+
+ALICE, BOB = 1, 2
+
+
+def connecter(reglages, renault, utilisateur, identifiant):
+    """Ce que fait le site après une connexion réussie. Renvoie le jeton."""
+    compte = {ALICE: "retro-alice", BOB: "retro-bob"}[utilisateur]
+    jeton = f"jeton-secret-{len(renault.jetons)}"
+    renault.jetons[jeton] = identifiant
+    base = Base(reglages.base)
+    with base.cnx:
+        ((cle,),) = base.cnx.execute("SELECT valeur FROM cle_publique")
+        base.cnx.execute("DELETE FROM connexions_renault WHERE utilisateur_id = ?", (utilisateur,))
+        base.cnx.execute(
+            "INSERT INTO connexions_renault (utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, ?, 't0')",
+            (utilisateur, nommer(cle), chiffrer(cle, compte, {"locale": "fr_FR", "login_token": jeton})),
+        )
+    base.fermer()
+    return jeton
+
+
+def lire(reglages, requete, *valeurs):
+    base = Base(reglages.base)
+    with base.cnx:
+        lignes = base.cnx.execute(requete, valeurs).fetchall()
+    base.fermer()
+    return lignes
+
+
+def choisir(reglages, *vins):
+    for vin in vins:
+        lire(reglages, "UPDATE vehicules SET suivi = 1 WHERE vin = ?", vin)
+
+
+def kilometrages(reglages, utilisateur):
+    return [k for k, in lire(
+        reglages, "SELECT kilometrage FROM releves JOIN vehicules ON vehicules.id = vehicule_id WHERE utilisateur_id = ?", utilisateur
+    )]
+
+
+def collecter(reglages, *etapes):
+    """Lance la collecte. Chaque étape est une action, ou une condition à attendre."""
 
     async def scenario():
         arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            jetons.append(self.client.session.login_token)
-            if len(jetons) == 1:
-                coffre.ecrire({"locale": "fr_FR", "login_token": "nouveau"})
-                raise AccesExpire
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
-        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
-
-    asyncio.run(scenario())
-    assert jetons == ["ancien", "nouveau"]
-
-
-def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
-    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
-    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-    cycles = []
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            cycles.append((self.utilisateur, list(self.vehicules)))
-            if len(cycles) == 1:
-                coffre.ecrire({"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"})
-                self.vehicules = ["véhicule de l'ancien compte"]
-                raise AccesExpire
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
-        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
-
-    asyncio.run(scenario())
-    assert cycles == [(1, []), (2, [])]  # ni la voiture ni le propriétaire d'avant
-
-
-def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
-    ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
-    jetons = []
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            jetons.append(self.client.session.login_token)
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
         collecte = asyncio.create_task(tourner(reglages, arret))
-        await asyncio.sleep(0.2)
-        assert not collecte.done()
-        coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"})
-        await asyncio.wait_for(collecte, timeout=5)
+        try:
+            for etape in etapes:
+                fin = time.monotonic() + 5
+                while (resultat := etape()) is False:
+                    assert not collecte.done() and time.monotonic() < fin, "rien ne s'est passé"
+                    await asyncio.sleep(0.02)
+                assert resultat is None or resultat is True
+        finally:
+            arret.set()
+            await asyncio.wait_for(collecte, timeout=5)
 
     asyncio.run(scenario())
-    assert jetons == ["jeton"]
-    assert caplog.text.count("retro.connexion") == 1  # signalé une fois, pas à chaque essai
 
 
-def collecter_un_cycle(tmp_path, monkeypatch, acces, pendant_l_attente=None):
-    """Lance la collecte ; renvoie le compte à qui iraient les relevés, ou None si elle attend toujours."""
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"} | acces)
-    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
-    proprietaires = []
+def listees(reglages, nombre):
+    return lambda: lire(reglages, "SELECT COUNT(*) FROM connexions_renault WHERE listee_le IS NOT NULL") == [(nombre,)]
+
+
+def statut(reglages, utilisateur):
+    return lire(reglages, "SELECT statut, acces IS NOT NULL FROM connexions_renault WHERE utilisateur_id = ?", utilisateur)[0]
+
+
+def test_deux_comptes_releves_chacun_pour_soi(reglages, renault):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "bob": personne(voiture("VF1B", "Zoé"))}
+    renault.comptes["bob"].voitures["VF1B"]["cockpit"] = {"totalMileage": 42}
+    collecter(
+        reglages,
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: connecter(reglages, renault, BOB, "bob") and None,
+        listees(reglages, 2),
+        lambda: choisir(reglages, "VF1A", "VF1B"),
+        lambda: kilometrages(reglages, ALICE) == [5689] and kilometrages(reglages, BOB) == [42],
+    )
+
+
+@pytest.mark.parametrize("panne", ["session fermée", "quota", "Gigya", "réponse illisible"])
+def test_un_compte_en_erreur_ne_bloque_pas_l_autre(reglages, renault, panne):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "bob": personne(voiture("VF1B"))}
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    renault.refus |= {
+        "session fermée": {("accounts.getAccountInfo", "alice"): 403005},
+        "quota": {("alice", "alice"): "err.func.wired.overloaded"},
+        "Gigya": {("accounts.getAccountInfo", "alice"): 500001},
+        "réponse illisible": {("alice", "alice"): 12},
+    }[panne]
+    collecter(
+        reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1B"), lambda: kilometrages(reglages, BOB) == [5689]
+    )
+    assert kilometrages(reglages, ALICE) == []
+
+
+def test_rien_n_est_releve_avant_le_choix(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"), voiture("VF1B", "Twingo", transmet=False), voiture("VF1C"))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(
+        reglages, listees(reglages, 1),
+        lambda: time.sleep(0.2),
+        lambda: kilometrages(reglages, ALICE) == [],
+        lambda: choisir(reglages, "VF1A"),
+        lambda: kilometrages(reglages, ALICE) == [5689],
+    )
+    assert lire(reglages, "SELECT vin, suivi, transmet FROM vehicules ORDER BY vin") == [("VF1A", 1, 1), ("VF1B", None, 0), ("VF1C", None, 1)]
+    assert renault.appels["cockpit", "VF1C"] == 1  # l'essai seulement
+
+
+def test_cocher_et_decocher_ne_sollicite_pas_renault(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    bascules = [
+        lambda: (lire(reglages, "UPDATE vehicules SET suivi = 1 - suivi"), time.sleep(0.05)) and None for _ in range(8)
+    ]
+    collecter(
+        reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1A"), lambda: kilometrages(reglages, ALICE) == [5689], *bascules
+    )
+    assert renault.appels["cockpit", "VF1A"] == 2  # l'essai puis le relevé
+
+
+def test_acces_ferme_par_renault_efface_puis_reconnexion(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    jeton = connecter(reglages, renault, ALICE, "alice")
+    appels = []
+    collecter(
+        reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1A"), lambda: kilometrages(reglages, ALICE) == [5689],
+        lambda: renault.jetons.pop(jeton) and None,
+        lambda: connecter(reglages, renault, ALICE, "inconnu") and renault.jetons.popitem() and None,
+        lambda: statut(reglages, ALICE) == ("a_reconnecter", 0),
+        lambda: appels.append(renault.appels.total()),
+        lambda: time.sleep(0.2),
+        lambda: appels == [renault.appels.total()],  # plus aucun appel avec un accès refusé
+        lambda: renault.comptes["alice"].voitures["VF1A"].update(cockpit={"totalMileage": 6000}),
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: kilometrages(reglages, ALICE) == [5689, 6000],  # même voiture, historique gardé, choix gardé
+    )
+    assert statut(reglages, ALICE) == ("active", 1)
+
+
+def test_panne_de_gigya_ne_demande_pas_de_se_reconnecter(reglages, renault):
+    # Tout le monde ressaisirait son mot de passe en même temps
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    renault.refus["accounts.getAccountInfo"] = renault.refus["accounts.getJWT"] = 403048
+    collecter(
+        reglages,
+        lambda: renault.appels.total() >= 3,
+        lambda: statut(reglages, ALICE) == ("active", 1),
+        lambda: renault.refus.clear(),
+        listees(reglages, 1),
+    )
+
+
+def test_compte_a_valider_chez_renault_signale_puis_repris(reglages, renault, monkeypatch):
+    monkeypatch.setattr(module, "PAUSE_MAXIMALE", 0.05)
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    renault.refus["accounts.getAccountInfo"] = 403100
+    collecter(
+        reglages,
+        lambda: statut(reglages, ALICE) == ("a_valider", 1),
+        lambda: renault.refus.clear(),
+        lambda: statut(reglages, ALICE) == ("active", 1),
+    )
+
+
+def test_attente_qui_double_apres_chaque_refus(tmp_path, monkeypatch):
+    pauses = []
+
+    async def dormir(duree):
+        pauses.append(duree)
+        if len(pauses) == 8:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    client = FauxClient([], erreur=RenaultException("panne"))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).tourner())
+    assert pauses == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+
+
+def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch):
+    lances = []
+
+    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage):
+        lances.append((utilisateur, decalage))
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "suivre", suivre)
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    base = Base(reglages.base)
 
     async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            proprietaires.append(self.utilisateur)
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
-        await asyncio.sleep(0.1)
-        if pendant_l_attente:
-            assert not collecte.done()
-            pendant_l_attente()
-            await asyncio.sleep(0.1)
-        arret.set()
-        await asyncio.wait_for(collecte, timeout=5)
+        collecte = module.Collecte(base, reglages.coffre, 600)
+        await collecte.ajuster(30)
+        ancienne = collecte.taches[1]
+        await asyncio.sleep(0)
+        connecter(reglages, renault, ALICE, "alice")
+        await collecte.ajuster()
+        await asyncio.sleep(0)
+        assert ancienne.cancelled() and len(collecte.taches) == 2
+        await collecte.arreter()
 
     asyncio.run(scenario())
-    return proprietaires[0] if proprietaires else None
+    base.fermer()
+    assert lances == [(ALICE, 0), (BOB, 30), (ALICE, 0)]
 
 
-def test_releves_donnes_au_compte_de_l_acces(tmp_path, monkeypatch):
-    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
-    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-deux"}) == 2
+@pytest.mark.parametrize("erreur", [RenaultException("détails"), TimeoutError()], ids=["Renault", "réseau"])
+def test_voiture_aux_details_illisibles_sans_bloquer_les_autres(tmp_path, erreur):
+    base = ouvrir(tmp_path)
+    ancienne = FauxVehicule("VF1BTEST000004321", COCKPIT, POSITION)
+
+    async def panne():
+        raise erreur
+
+    ancienne.get_details = panne
+    collecteur = Collecteur(FauxClient([ancienne, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base, 1)
+    asyncio.run(collecteur.cycle(0))
+    assert releves(base) == [(5689, 47.2, 176)]
+    del ancienne.get_details
+    asyncio.run(collecteur.cycle(module.PAUSE_MAXIMALE))  # sans attendre le lendemain
+    assert len(releves(base)) == 2
+    ancienne.get_details = panne
+    with pytest.raises(type(erreur)):  # et non « aucune voiture »
+        asyncio.run(Collecteur(FauxClient([ancienne]), ouvrir(tmp_path, "autre"), 2).cycle(0))
 
 
-def test_acces_d_un_compte_disparu_jamais_donne_a_un_autre(tmp_path, monkeypatch, caplog):
-    # Base recréée ou compte supprimé : le compte suivant ne doit pas recevoir la voiture de l'ancien
-    ouvrir(tmp_path, "retro-nouveau").fermer()
-    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-ancien"}) is None
-    assert "retro.connexion" in caplog.text
+def test_panne_d_un_seul_des_comptes_de_la_personne(tmp_path):
+    # Une personne peut avoir plusieurs comptes chez Renault : une voiture non listée n'est pas forcément partie
+    base = ouvrir(tmp_path)
+    base.vehicule(1, "VF1BTEST000004321", "Twingo", None, None, "t0")
+    client = FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
+    en_panne = FauxCompte([])
+
+    async def panne():
+        raise RenaultException("panne")
+
+    async def comptes():
+        return [FauxCompte(client.vehicules), en_panne]
+
+    en_panne.get_api_vehicles, client.get_api_accounts = panne, comptes
+    asyncio.run(Collecteur(client, base, 1).cycle(0))
+    assert base.cnx.execute("SELECT presente FROM vehicules").fetchall() == [(1,), (1,)]
+    base.noter_presence(1, set())
+    asyncio.run(Collecteur(client, base, 1).cycle(0))
+    assert base.cnx.execute("SELECT vin FROM vehicules WHERE presente").fetchall() == [("VF1ATEST000001234",)]
 
 
-def test_acces_enregistre_avant_les_comptes_garde_son_proprietaire(tmp_path, monkeypatch, caplog):
-    # Sans compte Rétro, rien n'est collecté : les relevés n'appartiendraient à personne
-    creer = lambda: ouvrir(tmp_path, "retro-un").fermer()  # noqa: E731
-    assert collecter_un_cycle(tmp_path, monkeypatch, {}, pendant_l_attente=creer) == 1
-    assert "créez" in caplog.text
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    assert coffre.lire() == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
+def test_quota_depasse_pendant_les_essais(tmp_path, monkeypatch):
+    # Avec peu d'appels permis à chaque fois, la liste finit quand même par aboutir
+    base = ouvrir(tmp_path)
+    monkeypatch.setattr(Collecteur, "enregistrer_vehicule", ENREGISTRER)
+    vehicules = [FauxVehicule(f"VF1A{i}") for i in range(5)]
+    collecteur, restants = Collecteur(FauxClient(vehicules), base, 1), [0]
+
+    def compter(lire):
+        async def limite():
+            restants[0] -= 1
+            if restants[0] < 0:
+                raise QuotaLimitException("err.func.wired.overloaded", "quota")
+            return await lire()
+
+        return limite
+
+    for vehicule in vehicules:
+        vehicule.get_cockpit = compter(vehicule.get_cockpit)
+    for _ in range(2):
+        restants[0] = 2
+        with pytest.raises(QuotaLimitException):
+            asyncio.run(collecteur.cycle(0))
+    restants[0] = 2
+    asyncio.run(collecteur.cycle(0))
+    assert [v.appels for v in vehicules] == [1] * 5
 
 
-def test_proprietaire_impossible_a_noter_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
-    # Disque plein : le site s'arrête avec la collecte, et l'historique ne serait plus consultable (ENF-11)
-    ouvrir(tmp_path, "retro-un").fermer()
-
-    def plein(self, compte):
-        raise OSError("disque plein")
-
-    monkeypatch.setattr(Coffre, "attribuer", plein)
-    assert collecter_un_cycle(tmp_path, monkeypatch, {}) == 1
-    assert "disque plein" in caplog.text
-
-
-def attendre_puis(tmp_path, monkeypatch, pendant_l_attente):
-    """Lance la collecte avec ce qui est déjà enregistré ; renvoie le jeton utilisé, ou None si elle attend toujours."""
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
-    jetons = []
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            jetons.append(self.client.session.login_token)
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
-        await asyncio.sleep(0.1)
-        assert not collecte.done()
-        pendant_l_attente(coffre)
-        await asyncio.sleep(0.1)
-        arret.set()
-        await asyncio.wait_for(collecte, timeout=5)
-
-    asyncio.run(scenario())
-    return jetons[0] if jetons else None
+def test_liste_en_panne_sans_arreter_les_releves(tmp_path):
+    client = FauxClient([clio := FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
+    collecteur = Collecteur(client, ouvrir(tmp_path), 1)
+    asyncio.run(collecteur.cycle(0))
+    client.erreur = RenaultException("panne")
+    asyncio.run(collecteur.cycle(DELAI_LISTE))
+    asyncio.run(collecteur.cycle(DELAI_LISTE + 600))
+    assert clio.appels == 3
+    client.erreur = None
+    asyncio.run(collecteur.cycle(DELAI_LISTE + module.PAUSE_MAXIMALE))
+    assert client.listes == 2
 
 
-def test_acces_en_clair_chiffre_des_le_demarrage(tmp_path, monkeypatch):
-    # Même sans compte Rétro : le jeton ne reste pas lisible en attendant
-    chemin = tmp_path / "secrets" / "renault.json"
-    chemin.parent.mkdir()
-    chemin.touch(0o600)
-    chemin.write_text('{"locale": "fr_FR", "login_token": "jeton-secret"}')
+def test_voiture_decochee_pendant_son_releve(tmp_path):
+    base = ouvrir(tmp_path)
+    clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
 
-    def verifier(coffre):
-        assert "jeton-secret" not in chemin.read_text()
-        ouvrir(tmp_path, "retro-un").fermer()
+    async def decocher():
+        with base.cnx:
+            base.cnx.execute("UPDATE vehicules SET suivi = 0")
+        return POSITION
 
-    assert attendre_puis(tmp_path, monkeypatch, verifier) == "jeton-secret"
+    clio.get_location = decocher
+    asyncio.run(Collecteur(FauxClient([clio]), base, 1).cycle(0))
+    assert releves(base) == []
 
 
-def test_site_disponible_pendant_que_l_acces_est_chiffre(tmp_path, monkeypatch):
+def test_changer_de_compte_my_renault(reglages, renault):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "alice2": personne(voiture("VF1B", "Zoé"))}
+    connecter(reglages, renault, ALICE, "alice")
+    presentes = lambda: lire(reglages, "SELECT vin, suivi FROM vehicules WHERE presente ORDER BY vin")  # noqa: E731
+    collecter(
+        reglages, listees(reglages, 1), lambda: presentes() == [("VF1A", None)], lambda: choisir(reglages, "VF1A"),
+        lambda: kilometrages(reglages, ALICE) == [5689],
+        lambda: connecter(reglages, renault, ALICE, "alice2") and None,
+        listees(reglages, 1),
+        lambda: presentes() == [("VF1B", None)],
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+        lambda: presentes() == [("VF1A", 1)],  # de retour, avec le même choix
+    )
+
+
+def test_services_connectes_actives_plus_tard(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A", transmet=False))
+    connecter(reglages, renault, ALICE, "alice")
+    transmet = lambda: lire(reglages, "SELECT transmet FROM vehicules")  # noqa: E731
+    collecter(
+        reglages, listees(reglages, 1), lambda: transmet() == [(0,)],
+        lambda: renault.comptes["alice"].voitures.update([voiture("VF1A")]),
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: transmet() == [(1,)],
+    )
+
+
+def test_cle_abimee_remplacee_pour_la_connexion_suivante(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    (fichier,) = reglages.cles.iterdir()
+    connecter(reglages, renault, ALICE, "alice")
+    fichier.write_text("")
+    publiee = lire(reglages, "SELECT valeur FROM cle_publique")
+    collecter(
+        reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1),
+        lambda: lire(reglages, "SELECT valeur FROM cle_publique") != publiee,
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+    )
+
+
+def test_cle_perdue_pendant_que_retro_tourne(reglages, renault, caplog):
+    caplog.set_level("INFO")
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    collecter(
+        reglages, lambda: "démarré" in caplog.text,
+        lambda: [f.unlink() for f in reglages.cles.iterdir()] and None,
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: statut(reglages, ALICE) == ("a_reconnecter", 1),
+        lambda: any(reglages.cles.iterdir()),
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+    )
+
+
+def test_acces_illisible_signale_meme_apres_une_panne_de_la_base(reglages, renault, monkeypatch):
+    connecter(reglages, renault, ALICE, "alice")
+    for fichier in reglages.cles.iterdir():
+        fichier.unlink()
+    noter, pannes = Base.noter_connexion, [sqlite3.OperationalError("disque plein")]
+
+    def bancal(*arguments, **options):
+        if pannes:
+            raise pannes.pop()
+        noter(*arguments, **options)
+
+    monkeypatch.setattr(Base, "noter_connexion", bancal)
+    collecter(reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1))
+
+
+def test_peu_de_voitures_essayees_a_la_fois(reglages, renault):
+    renault.comptes["alice"] = personne(*(voiture(f"VF1A{i:02}") for i in range(module.ESSAIS_MAXIMUM + 3)))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(reglages, listees(reglages, 1))
+    assert renault.appels["cockpit"] == module.ESSAIS_MAXIMUM
+
+
+def test_panne_de_la_liste_jamais_prise_pour_un_compte_sans_voiture(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    renault.refus["vehicles"] = "err.tech.500"
+    collecter(
+        reglages,
+        lambda: renault.appels["vehicles"] >= 2,
+        lambda: lire(reglages, "SELECT listee_le FROM connexions_renault") == [(None,)],
+        lambda: renault.refus.clear(),
+        listees(reglages, 1),
+    )
+
+
+def test_compte_sans_voiture(reglages, renault):
+    renault.comptes["alice"] = personne()
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(reglages, listees(reglages, 1))
+    assert lire(reglages, "SELECT * FROM vehicules") == []
+
+
+def test_cle_absente_attendue_sans_rien_effacer(reglages, renault, tmp_path, caplog):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    reglages.cles.rename(tmp_path / "rangees")
+
+    def remettre():
+        for fichier in (tmp_path / "rangees").iterdir():
+            fichier.rename(reglages.cles / fichier.name)
+
+    collecter(reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1), remettre, lambda: statut(reglages, ALICE) == ("active", 1))
+    assert caplog.text.count("introuvable") == 1  # signalé une fois, pas à chaque essai
+
+
+def test_changer_de_cle_pendant_la_collecte(reglages, renault):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "bob": personne(voiture("VF1B"))}
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(
+        reglages, listees(reglages, 1),
+        lambda: reglages.coffre.changer_cle() or None,
+        lambda: connecter(reglages, renault, BOB, "bob") and None,
+        listees(reglages, 2),
+        lambda: statut(reglages, ALICE) == ("active", 1),
+    )
+
+
+def test_secrets_absents_du_journal(reglages, renault, caplog):
+    caplog.set_level("DEBUG")
+    renault.comptes["alice"] = personne(voiture("VF1ATEST000001234"))
+    jeton = connecter(reglages, renault, ALICE, "alice")
+    renault.refus["cockpit"] = renault.refus["location"] = "err.tech.500"
+    collecter(reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1ATEST000001234"), lambda: "aucune donnée" in caplog.text)
+    ecrit = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("retro"))
+    assert jeton not in ecrit and "VF1ATEST000001234" not in ecrit and "47.2" not in ecrit
+
+
+def test_site_disponible_pendant_la_preparation_de_la_cle(reglages, monkeypatch):
     # Sur Mac, exclure la clé des sauvegardes peut prendre dix secondes, et la collecte tourne avec le site
-    ouvrir(tmp_path, "retro-un").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"})
-    lire = Coffre.lire
-    monkeypatch.setattr(Coffre, "lire", lambda self: (time.sleep(0.5), lire(self))[1])
+    monkeypatch.setattr(Coffre, "preparer", lambda self: time.sleep(0.5))
 
     async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
-        attentes = []
-        while not collecte.done():
+        arret, attentes = asyncio.Event(), []
+        collecte = asyncio.create_task(tourner(reglages, arret))
+        for _ in range(30):
             debut = time.monotonic()
             await asyncio.sleep(0.01)
             attentes.append(time.monotonic() - debut)
+        arret.set()
         await collecte
         return max(attentes)
 
     assert asyncio.run(scenario()) < 0.25
 
 
-def test_cle_perdue_rien_n_est_collecte_ni_ecrit_en_clair(tmp_path, monkeypatch, caplog):
-    ouvrir(tmp_path, "retro-un").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"})
-    avant = coffre.chemin.read_text()
-    coffre.cles.rename(tmp_path / "rangees")
-
-    def remettre(coffre):
-        assert coffre.chemin.read_text() == avant and not coffre.cles.exists()
-        assert caplog.text.count("introuvable") == 1 and "retro.connexion" in caplog.text
-        (tmp_path / "rangees").rename(coffre.cles)
-
-    assert attendre_puis(tmp_path, monkeypatch, remettre) == "jeton-secret"
-
-
-@pytest.mark.parametrize("panne", [NotAuthenticatedException, RenaultException, aiohttp.ClientError, ValueError])
-def test_jeton_absent_du_journal(tmp_path, monkeypatch, caplog, panne):
-    # Une bibliothèque peut mettre dans son erreur l'adresse ou le contenu d'une requête
-    caplog.set_level("DEBUG")
-    ouvrir(tmp_path, "retro-un").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "device_ids": {"gmid": "appareil-secret"}, "compte": "retro-un"})
-    appels = []
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def comptes(self):
-            appels.append(self.session.login_token)
-            if len(appels) == 2:
-                arret.set()
-            raise panne(f"login_token={self.session.login_token}&gmid={self.session.device_ids['gmid']}")
-
-        monkeypatch.setattr(module.RenaultClient, "get_api_accounts", comptes)
-        monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-        await asyncio.wait_for(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=0), arret), timeout=5)
-
-    asyncio.run(scenario())
-    assert appels == ["jeton-secret"] * 2 and caplog.records
-    (cle,) = (f.read_text() for f in coffre.cles.iterdir())
-    assert not any(secret in caplog.text for secret in ("jeton-secret", "appareil-secret", cle))
-
-
-def test_base_illisible_pendant_l_attente_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
-    ouvrir(tmp_path, "retro-un").fermer()
-    lire, pannes = Base.utilisateurs, [sqlite3.OperationalError("disk I/O error")]
-    monkeypatch.setattr(Base, "utilisateurs", lambda self: lire(self) if not pannes else (_ for _ in ()).throw(pannes.pop()))
-    assert collecter_un_cycle(tmp_path, monkeypatch, {"compte": "retro-un"}) == 1
-    assert "disk I/O error" in caplog.text
-
-
-def test_acces_sans_proprietaire_avec_plusieurs_comptes_refuse(tmp_path, monkeypatch, caplog):
-    ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
-    assert collecter_un_cycle(tmp_path, monkeypatch, {}) is None
-    assert "retro.connexion" in caplog.text
-
-
-def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_path, monkeypatch):
-    ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
-    monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
-    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            coffre.chemin.unlink()
-            raise AccesExpire
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
-        collecte = asyncio.create_task(tourner(reglages, arret))
-        await asyncio.sleep(0.2)
-        assert not collecte.done()
-        arret.set()
-        await asyncio.wait_for(collecte, timeout=5)
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "panne", [ValueError("réponse incomplète"), sqlite3.OperationalError("disque plein")], ids=lambda exc: type(exc).__name__
-)
-def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog, panne):
-    # Le site s'arrête avec la collecte : une panne de Renault ne doit pas fermer l'historique (ENF-11)
-    ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
-    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"})
-    cycles = []
-
-    async def scenario():
-        arret = asyncio.Event()
-
-        async def cycle(self, horloge):
-            cycles.append(horloge)
-            if len(cycles) == 1:
-                raise panne
-            arret.set()
-
-        monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=0)
-        await asyncio.wait_for(tourner(reglages, arret), timeout=5)
-
-    asyncio.run(scenario())
-    assert len(cycles) == 2 and type(panne).__name__ in caplog.text
+@pytest.mark.parametrize("ou", ["connexions", "vehicules", "noter_connexion"])
+def test_base_en_panne_sans_arreter_la_collecte(reglages, renault, monkeypatch, ou):
+    # Le site s'arrête avec la collecte : l'historique ne serait plus consultable (ENF-11)
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    vraie, pannes = getattr(Base, ou), [sqlite3.OperationalError("disk I/O error")] * 2
+    monkeypatch.setattr(Base, ou, lambda self, *a, **k: vraie(self, *a, **k) if not pannes else (_ for _ in ()).throw(pannes.pop()))
+    collecter(reglages, lambda: not pannes, listees(reglages, 1), lambda: statut(reglages, ALICE) == ("active", 1))
 
 
 def test_acces_expire_pendant_la_liste_signale(tmp_path):
@@ -509,5 +713,5 @@ def test_acces_expire_pendant_la_liste_signale(tmp_path):
         async def get_api_accounts(self):
             return [CompteExpire()]
 
-    with pytest.raises(AccesExpire):
+    with pytest.raises(NotAuthenticatedException):
         asyncio.run(Collecteur(ClientExpire(), ouvrir(tmp_path), 1).cycle(0))

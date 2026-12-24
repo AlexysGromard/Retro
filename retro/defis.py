@@ -12,6 +12,7 @@ DEFIS_MAXIMUM = 10_000
 # Freine un robot qui essaie des codes au hasard (ENF-08), même si leur longueur suffit à les protéger
 ESSAIS_MAXIMUM = 10
 DUREE_ESSAIS = 15 * 60
+TROP_D_ESSAIS = "Trop d'essais. Réessayez dans un quart d'heure."
 
 Usage = Literal["inscription", "connexion", "ajout", "recuperation"]
 
@@ -63,20 +64,28 @@ class Defis:
 
 
 class Essais:
-    """Compte les essais ratés de chaque adresse, et n'en accepte plus aucun quand il y en a trop."""
+    """Compte les essais de chaque clé, une adresse ou un compte par exemple, et les refuse quand il y en a trop."""
 
-    def __init__(self) -> None:
+    def __init__(self, maximum: int = ESSAIS_MAXIMUM, duree: int = DUREE_ESSAIS, refus: str = TROP_D_ESSAIS) -> None:
+        self.maximum, self.duree, self.refus = maximum, duree, refus
         self.verrou = threading.Lock()
         self.dates: dict[str, list[float]] = {}
 
-    def verifier(self, adresse: str) -> None:
-        """À appeler avant de chercher le code : un bon code est refusé aussi, sinon un robot ne serait pas freiné."""
-        with self.verrou:
-            recents = {a: [d for d in dates if d > time.time() - DUREE_ESSAIS] for a, dates in self.dates.items()}
-            self.dates = {a: dates for a, dates in recents.items() if dates}
-            if len(self.dates.get(adresse, [])) >= ESSAIS_MAXIMUM:
-                raise Refus("Trop d'essais. Réessayez dans un quart d'heure.", 429)
+    def _recents(self) -> dict[str, list[float]]:
+        recents = {cle: [d for d in dates if d > time.time() - self.duree] for cle, dates in self.dates.items()}
+        self.dates = {cle: dates for cle, dates in recents.items() if dates}
+        return self.dates
 
-    def noter(self, adresse: str) -> None:
+    def verifier(self, cle: str) -> None:
+        """À appeler avant l'essai : un essai juste est refusé aussi, sinon un robot ne serait pas freiné."""
         with self.verrou:
-            self.dates.setdefault(adresse, []).append(time.time())
+            if len(self._recents().get(cle, [])) >= self.maximum:
+                raise Refus(self.refus, 429)
+
+    def noter(self, cle: str) -> None:
+        with self.verrou:
+            self.dates.setdefault(cle, []).append(time.time())
+
+    def nombre_de_cles(self) -> int:
+        with self.verrou:
+            return len(self._recents())

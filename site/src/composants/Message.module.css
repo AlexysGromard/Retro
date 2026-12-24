@@ -3,6 +3,8 @@
 .texte { margin-top: 12px; color: var(--texte-doux); }
 .texte code { color: var(--texte); overflow-wrap: anywhere; }
 .bouton {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
   margin-top: 24px;
   padding: 0 20px;
@@ -11,5 +13,7 @@
   background: #ffffff;
   color: #111115;
   font-weight: 600;
+  text-decoration: none;
 }
-.bouton:hover { background: #e6e3ee; }
+/* La couleur aussi : sinon, un lien prend au survol celle des liens */
+.bouton:hover { background: #e6e3ee; color: #111115; }

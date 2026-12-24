@@ -1,43 +1,205 @@
-import fcntl
 import json
 import os
+import sqlite3
 import stat
-import threading
-import traceback
+from contextlib import closing
 
 import pytest
 
 from retro import cle, coffre
-from retro.coffre import Coffre, CoffreError
+from retro.base import Base
+from retro.coffre import Coffre, CoffreError, chiffrer, nommer
 
 EXCLURE = coffre.exclure_des_sauvegardes  # remplacée dans les autres tests (conftest.py)
-ACCES = {"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"}
+ACCES = {"locale": "fr_FR", "login_token": "jeton-secret"}
 
 
 @pytest.fixture
 def mon_coffre(tmp_path):
-    return Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "ailleurs" / "cles")
+    base = Base(tmp_path / "b.sqlite")
+    with base.cnx:
+        base.cnx.executemany(
+            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, 't0')",
+            [("retro-un", b"1"), ("retro-deux", b"2")],
+        )
+    base.fermer()
+    mon_coffre = Coffre(tmp_path / "b.sqlite", tmp_path / "ailleurs" / "cles")
+    mon_coffre.preparer()
+    return mon_coffre
 
 
-def en_clair(mon_coffre, texte=None):
-    """Fichier d'accès tel que Rétro l'enregistrait avant de le chiffrer."""
-    mon_coffre.chemin.parent.mkdir(mode=0o700, exist_ok=True)
-    mon_coffre.chemin.write_text(json.dumps(ACCES) if texte is None else texte)
-    mon_coffre.chemin.chmod(0o600)
+def requete(coffre, texte, *valeurs):
+    with closing(sqlite3.connect(coffre.base)) as cnx, cnx:
+        return cnx.execute(texte, valeurs).fetchall()
 
 
-def seule_cle(mon_coffre):
+def publique(coffre):
+    return requete(coffre, "SELECT valeur FROM cle_publique")[0][0]
+
+
+def deposer(coffre, utilisateur=1, compte="retro-un"):
+    """Comme le site, qui n'a que la clé publique."""
+    cle = publique(coffre)
+    requete(
+        coffre, "INSERT INTO connexions_renault (utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, ?, 't0')",
+        utilisateur, nommer(cle), chiffrer(cle, compte, ACCES),
+    )
+
+
+def ouvrir(coffre):
+    base = Base(coffre.base)
+    ouverts = {compte: coffre.ouvrir(compte, cle, acces) for _, _, compte, cle, acces in base.connexions()}
+    base.fermer()
+    return ouverts
+
+
+def noms(coffre):
+    return sorted(f.name for f in coffre.cles.iterdir())
+
+
+def test_acces_ouvert_par_la_seule_cle_privee_rangee_a_part(mon_coffre):
+    deposer(mon_coffre)
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES}
     (fichier,) = mon_coffre.cles.iterdir()
-    return fichier
+    assert stat.S_IMODE(fichier.stat().st_mode) == 0o600 and stat.S_IMODE(mon_coffre.cles.stat().st_mode) == 0o700
+    base = b"".join(f.read_bytes() for f in mon_coffre.base.parent.glob("b.sqlite*"))
+    assert b"jeton-secret" not in base
+    assert bytes.fromhex(fichier.read_text()) not in base and fichier.read_text().encode() not in base
 
 
-def test_acces_chiffre_et_reserve_au_proprietaire(mon_coffre):
-    mon_coffre.ecrire(ACCES)
-    assert mon_coffre.lire() == ACCES
-    for fichier in (mon_coffre.chemin, seule_cle(mon_coffre)):
-        assert stat.S_IMODE(fichier.stat().st_mode) == 0o600
-        assert stat.S_IMODE(fichier.parent.stat().st_mode) == 0o700
-        assert "jeton-secret" not in fichier.read_text() and "retro-un" not in fichier.read_text()
+def test_acces_d_un_autre_compte_inutilisable(mon_coffre):
+    # Quelqu'un qui peut modifier la base s'attribue l'accès, donc la voiture, d'un autre
+    deposer(mon_coffre)
+    requete(mon_coffre, "UPDATE connexions_renault SET utilisateur_id = 2")
+    with pytest.raises(CoffreError, match="ne s'ouvre pas"):
+        ouvrir(mon_coffre)
+
+
+@pytest.mark.parametrize("abimer", [lambda a: a[:-1] + bytes([a[-1] ^ 1]), lambda a: b"", lambda a: a[:20]])
+def test_acces_abime_refuse(mon_coffre, abimer):
+    deposer(mon_coffre)
+    ((acces,),) = requete(mon_coffre, "SELECT acces FROM connexions_renault")
+    requete(mon_coffre, "UPDATE connexions_renault SET acces = ?", abimer(acces))
+    with pytest.raises(CoffreError, match="ne s'ouvre pas"):
+        ouvrir(mon_coffre)
+
+
+def test_cle_gardee_d_un_lancement_a_l_autre(mon_coffre):
+    avant = noms(mon_coffre), publique(mon_coffre)
+    mon_coffre.preparer()
+    assert (noms(mon_coffre), publique(mon_coffre)) == avant
+
+
+def test_cle_perdue_puis_remise_en_place(mon_coffre, tmp_path):
+    # Dossier ou volume oublié au lancement : rien n'est effacé, et de nouvelles connexions sont possibles
+    deposer(mon_coffre)
+    mon_coffre.cles.rename(tmp_path / "rangees")
+    mon_coffre.preparer()
+    deposer(mon_coffre, 2, "retro-deux")
+    with pytest.raises(CoffreError, match="introuvable"):
+        ouvrir(mon_coffre)
+    for fichier in (tmp_path / "rangees").iterdir():
+        fichier.rename(mon_coffre.cles / fichier.name)
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES, "retro-deux": ACCES}
+
+
+def test_cle_lisible_par_d_autres_refusee(mon_coffre):
+    deposer(mon_coffre)
+    (fichier,) = mon_coffre.cles.iterdir()
+    fichier.chmod(0o644)
+    with pytest.raises(CoffreError, match="chmod 600"):
+        ouvrir(mon_coffre)
+
+
+@pytest.mark.parametrize("contenu", ["", "pas une clé", "ab", "12" * 32], ids=["vide", "texte", "courte", "autre clé"])
+def test_cle_abimee_expliquee(mon_coffre, contenu):
+    deposer(mon_coffre)
+    (fichier,) = mon_coffre.cles.iterdir()
+    fichier.write_text(contenu)
+    with pytest.raises(CoffreError, match="abîmée"):
+        ouvrir(mon_coffre)
+
+
+@pytest.mark.parametrize("nom", ["../../etc/passwd", "", "0" * 16])
+def test_nom_de_cle_trafique_dans_la_base(mon_coffre, nom):
+    deposer(mon_coffre)
+    requete(mon_coffre, "UPDATE connexions_renault SET cle = ?", nom)
+    with pytest.raises(CoffreError, match="inattendu"):
+        ouvrir(mon_coffre)
+
+
+# Changement de clé
+
+
+@pytest.fixture
+def changer(mon_coffre, monkeypatch):
+    monkeypatch.setenv("RETRO_BASE", str(mon_coffre.base))
+    monkeypatch.setenv("RETRO_CLES", str(mon_coffre.cles))
+    return cle.main
+
+
+def test_changer_de_cle(mon_coffre, changer, capsys):
+    deposer(mon_coffre)
+    deposer(mon_coffre, 2, "retro-deux")
+    ancienne, ((copie,),) = noms(mon_coffre), requete(mon_coffre, "SELECT acces FROM connexions_renault WHERE utilisateur_id = 1")
+    assert changer() == 0
+    assert noms(mon_coffre) != ancienne and len(noms(mon_coffre)) == 1
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES, "retro-deux": ACCES}
+    with pytest.raises(CoffreError):  # une copie volée de la base ne s'ouvre plus
+        mon_coffre.ouvrir("retro-un", noms(mon_coffre)[0], copie)
+    assert nommer(publique(mon_coffre)) == noms(mon_coffre)[0]  # le site utilise la nouvelle
+    assert "jeton-secret" not in capsys.readouterr().out
+
+
+def test_changer_de_cle_garde_celle_d_un_acces_illisible(mon_coffre, changer, tmp_path, capsys):
+    deposer(mon_coffre)
+    (perdue,) = mon_coffre.cles.iterdir()
+    perdue.rename(tmp_path / "rangee")
+    mon_coffre.preparer()
+    deposer(mon_coffre, 2, "retro-deux")
+    assert changer() == 1 and "1 accès" in capsys.readouterr().out
+    (tmp_path / "rangee").rename(perdue)
+    assert changer() == 0
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES, "retro-deux": ACCES}
+
+
+def test_aucune_connexion_pendant_le_changement_de_cle(mon_coffre, changer, monkeypatch):
+    # Elle serait chiffrée avec la clé qui va être supprimée
+    vraie, refus = coffre.enregistrer, []
+
+    def ecrire_en_meme_temps(*arguments):
+        vraie(*arguments)
+        with closing(sqlite3.connect(mon_coffre.base, timeout=0)) as cnx:
+            try:
+                cnx.execute("DELETE FROM connexions_renault")
+            except sqlite3.OperationalError as exc:
+                refus.append(exc.sqlite_errorname)
+
+    monkeypatch.setattr(coffre, "enregistrer", ecrire_en_meme_temps)
+    assert changer() == 0 and refus == ["SQLITE_BUSY"]
+
+
+@pytest.mark.parametrize("moment", ["enregistrer", "chiffrer"])
+def test_panne_pendant_le_changement(mon_coffre, changer, monkeypatch, capsys, moment):
+    deposer(mon_coffre)
+
+    def panne(*_):
+        raise OSError("disque plein")
+
+    with monkeypatch.context() as m:
+        m.setattr(coffre, moment, panne)
+        assert changer() == 1 or moment == "chiffrer"
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES}
+    mon_coffre.preparer()
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES}
+
+
+def test_changer_sans_base_n_en_cree_pas(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RETRO_BASE", str(tmp_path / "faute" / "b.sqlite"))
+    assert cle.main() == 1 and not (tmp_path / "faute").exists()
+
+
+# Fichiers
 
 
 @pytest.mark.parametrize("reste", [False, True], ids=["neuf", "reste d'une coupure"])
@@ -57,218 +219,47 @@ def test_jamais_lisible_par_d_autres_meme_un_instant(tmp_path, monkeypatch, rest
     assert droits == [0o600] and (tmp_path / "x").read_text() == "secret"
 
 
-def test_fichier_lisible_par_d_autres_refuse(mon_coffre):
-    mon_coffre.ecrire(ACCES)
-    for fichier in (mon_coffre.chemin, seule_cle(mon_coffre)):
-        fichier.chmod(0o644)
-        with pytest.raises(CoffreError, match="chmod 600"):
-            mon_coffre.lire()
-        fichier.chmod(0o600)
-
-
-def test_fichier_absent(mon_coffre):
-    with pytest.raises(CoffreError, match="retro.connexion"):
-        mon_coffre.lire()
-
-
-def test_copie_illisible_sans_la_cle(mon_coffre, tmp_path):
-    mon_coffre.ecrire(ACCES)
-    voleur = Coffre(mon_coffre.chemin, tmp_path / "cles-du-voleur")
-    with pytest.raises(CoffreError, match="introuvable"):
-        voleur.lire()
-    voleur.cles.mkdir()
-    fausse = voleur.cles / seule_cle(mon_coffre).name
-    fausse.touch(0o600)
-    fausse.write_bytes(coffre.Fernet.generate_key())
-    with pytest.raises(CoffreError, match="ne s'ouvre pas avec sa clé"):
-        voleur.lire()
-
-
-@pytest.mark.parametrize(
-    "contenu",
-    ["", '{"login_token": "jeton-sec', "[]", "{}", '{"chiffre": 3}', '{"cle": 3, "chiffre": "x"}', '{"cle": "../../x", "chiffre": "x"}'],
-)
-def test_fichier_abime(mon_coffre, contenu):
-    en_clair(mon_coffre, contenu)
-    with pytest.raises(CoffreError, match="retro.connexion") as erreur:
-        mon_coffre.lire()
-    assert "jeton-sec" not in "".join(traceback.format_exception(erreur.value))
-    mon_coffre.ecrire(ACCES)
-    assert mon_coffre.lire() == ACCES
-
-
-def test_nom_de_cle_trafique_ne_supprime_rien_d_autre(mon_coffre, tmp_path):
-    mon_coffre.preparer()
-    precieux = tmp_path / "ailleurs" / "precieux"
-    precieux.touch()
-    en_clair(mon_coffre, '{"cle": "../precieux", "chiffre": "x"}')
-    mon_coffre.ecrire(ACCES)
-    assert precieux.exists()
-
-
-@pytest.mark.parametrize("contenu", ["", "trop-court"])
-def test_cle_abimee(mon_coffre, contenu):
-    mon_coffre.ecrire(ACCES)
-    seule_cle(mon_coffre).write_text(contenu)
-    with pytest.raises(CoffreError, match="abîmée"):
-        mon_coffre.lire()
-    mon_coffre.ecrire(ACCES)  # une nouvelle connexion suffit
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
-
-
-def test_acces_en_clair_repris_puis_efface(mon_coffre, caplog):
-    en_clair(mon_coffre)
-    provisoire = mon_coffre.chemin.with_suffix(".tmp")  # reste d'un enregistrement interrompu
-    provisoire.write_text(json.dumps(ACCES))
-    assert mon_coffre.lire() == ACCES
-    assert [f.name for f in mon_coffre.chemin.parent.iterdir()] == ["renault.json"]
-    assert "jeton-secret" not in mon_coffre.chemin.read_text()
-    # Ses anciennes copies restent lisibles : le dire, une fois
-    assert mon_coffre.lire() == ACCES and caplog.text.count("Si un accès est volé") == 1
-
-
-def test_acces_en_clair_refuse_s_il_ne_peut_pas_etre_chiffre(mon_coffre):
-    en_clair(mon_coffre)
-    mon_coffre.cles.parent.write_text("un fichier à la place du dossier")
-    with pytest.raises(OSError):
-        mon_coffre.lire()
-    assert json.loads(mon_coffre.chemin.read_text()) == ACCES  # rien n'est perdu
-
-
-def test_changement_de_cle(mon_coffre, tmp_path):
-    mon_coffre.ecrire(ACCES)
-    copie = Coffre(tmp_path / "copie.json", mon_coffre.cles)
-    copie.chemin.touch(0o600)
-    copie.chemin.write_text(mon_coffre.chemin.read_text())
-    mon_coffre.changer_cle()
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
-    with pytest.raises(CoffreError, match="introuvable"):
-        copie.lire()
-
-
-def test_deux_copies_de_retro_ont_chacune_leur_cle(mon_coffre, tmp_path):
-    # Le dossier des clés est commun à toute la session de l'ordinateur
-    autre = Coffre(tmp_path / "autre" / "renault.json", mon_coffre.cles)
-    mon_coffre.ecrire(ACCES)
-    autre.ecrire(ACCES | {"compte": "retro-deux"})
-    mon_coffre.changer_cle()
-    assert autre.lire()["compte"] == "retro-deux" and mon_coffre.lire()["compte"] == "retro-un"
-
-
-@pytest.mark.parametrize("ecriture", [1, 2])
-def test_changement_de_cle_interrompu(mon_coffre, monkeypatch, ecriture):
-    mon_coffre.ecrire(ACCES)
-    vraie, appels = coffre.enregistrer, []
-
-    def pleine(chemin, texte):
-        appels.append(chemin)
-        if len(appels) == ecriture:
-            raise OSError("disque plein")
-        vraie(chemin, texte)
-
-    with monkeypatch.context() as m:
-        m.setattr(coffre, "enregistrer", pleine)
-        with pytest.raises(OSError):
-            mon_coffre.changer_cle()
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)  # pas de clé en trop à chaque essai
-
-
-def test_changement_de_cle_refuse_si_l_acces_est_illisible(mon_coffre):
-    mon_coffre.ecrire(ACCES)
-    fichier = seule_cle(mon_coffre)
-    bonne = fichier.read_text()
-    fichier.write_bytes(coffre.Fernet.generate_key())
-    with pytest.raises(CoffreError):
-        mon_coffre.changer_cle()
-    fichier.write_text(bonne)
-    assert mon_coffre.lire() == ACCES
-
-
-def test_un_seul_processus_a_la_fois(mon_coffre):
-    # Sans attendre, un changement de clé remettrait l'ancien jeton à la place de celui d'une connexion faite en même temps
-    mon_coffre.ecrire(ACCES)
-    dossier = os.open(mon_coffre.chemin.parent, os.O_RDONLY)
-    fcntl.flock(dossier, fcntl.LOCK_EX)
-    actions = [mon_coffre.lire, mon_coffre.changer_cle, lambda: mon_coffre.attribuer("x"), lambda: mon_coffre.ecrire(ACCES)]
-    fils = [threading.Thread(target=action) for action in actions]
-    for fil in fils:
-        fil.start()
-        fil.join(0.05)
-    assert all(fil.is_alive() for fil in fils)
-    os.close(dossier)
-    for fil in fils:
-        fil.join(5)
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
-
-
-def test_disque_plein_ne_laisse_aucun_reste(mon_coffre, monkeypatch):
-    # La collecte réessaie toutes les 5 secondes : un reste à chaque essai remplirait le dossier
-    mon_coffre.ecrire(ACCES)
-
-    def plein(fd):
+def test_ecriture_ratee_ne_laisse_pas_la_cle(tmp_path, monkeypatch):
+    def plein(*_):
         raise OSError("disque plein")
 
-    for _ in range(3):
-        with monkeypatch.context() as m, pytest.raises(OSError):
-            m.setattr(coffre.os, "fsync", plein)
-            mon_coffre.changer_cle()
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
-    assert [f.name for f in mon_coffre.chemin.parent.iterdir()] == ["renault.json"]
+    monkeypatch.setattr(coffre.os, "fsync", plein)
+    dossier = tmp_path / "cles"
+    dossier.mkdir()
+    with pytest.raises(OSError):
+        coffre.enregistrer(dossier / "x", "secret")
+    assert list(dossier.iterdir()) == []
 
 
-def test_ancienne_cle_supprimee_meme_apres_une_coupure(mon_coffre, monkeypatch):
-    # Sinon une ancienne copie de l'accès s'ouvrirait toujours
-    mon_coffre.ecrire(ACCES)
-    ancienne = seule_cle(mon_coffre)
-    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
-
-        def coupure(*_, **__):
-            raise KeyboardInterrupt
-
-        m.setattr(coffre.Path, "unlink", coupure)
-        mon_coffre.changer_cle()
+def test_ancien_acces_signale_mais_jamais_supprime(mon_coffre, caplog):
+    ancienne = mon_coffre.cles / "0123456789abcdef"
+    ancienne.write_text("clé d'une version précédente")
+    mon_coffre.preparer()
+    assert "ne sert plus" in caplog.text and str(ancienne) in caplog.text
+    mon_coffre.changer_cle()
     assert ancienne.exists()
-    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre) != ancienne
 
 
-@pytest.mark.parametrize(("systeme", "appels"), [("darwin", 1), ("linux", 0)])
-def test_cles_hors_des_sauvegardes_du_mac(mon_coffre, monkeypatch, systeme, appels):
+def test_cles_exclues_des_sauvegardes_du_mac_une_seule_fois(tmp_path, monkeypatch, caplog):
     commandes = []
     monkeypatch.setattr(coffre, "exclure_des_sauvegardes", EXCLURE)
-    monkeypatch.setattr(coffre.sys, "platform", systeme)
-    monkeypatch.setattr(coffre.subprocess, "run", lambda commande, **_: commandes.append(commande))
-    mon_coffre.ecrire(ACCES)
-    mon_coffre.changer_cle()
-    assert commandes == [["/usr/bin/tmutil", "addexclusion", str(mon_coffre.cles)]] * appels  # une fois
-
-
-def test_sauvegardes_non_reglables_sans_empecher_la_connexion(mon_coffre, monkeypatch, caplog):
-    def absent(*_, **__):
-        raise FileNotFoundError("tmutil")
-
-    monkeypatch.setattr(coffre, "exclure_des_sauvegardes", EXCLURE)
     monkeypatch.setattr(coffre.sys, "platform", "darwin")
-    monkeypatch.setattr(coffre.subprocess, "run", absent)
-    mon_coffre.ecrire(ACCES)
-    assert mon_coffre.lire() == ACCES and str(mon_coffre.cles) in caplog.text
+    monkeypatch.setattr(coffre.subprocess, "run", lambda commande, **_: commandes.append(commande))
+    Base(tmp_path / "b.sqlite").fermer()
+    un = Coffre(tmp_path / "b.sqlite", tmp_path / "cles")
+    un.preparer()
+    un.preparer()
+    assert commandes == [["/usr/bin/tmutil", "addexclusion", str(tmp_path / "cles")]]
+
+    def panne(*_, **__):
+        raise OSError
+
+    monkeypatch.setattr(coffre.subprocess, "run", panne)
+    Coffre(tmp_path / "b.sqlite", tmp_path / "autres").preparer()
+    assert "sauvegardes" in caplog.text and str(tmp_path / "autres") in caplog.text
 
 
-def test_acces_deja_attribue_jamais_donne_a_un_autre(mon_coffre):
-    mon_coffre.ecrire(ACCES)
-    mon_coffre.attribuer("retro-deux")
-    assert mon_coffre.lire()["compte"] == "retro-un"
-
-
-def test_commande_pour_changer_de_cle(mon_coffre, monkeypatch, capsys):
-    monkeypatch.setenv("RETRO_COFFRE", str(mon_coffre.chemin))
-    monkeypatch.setenv("RETRO_CLES", str(mon_coffre.cles))
-    assert cle.main() == 1  # aucun accès enregistré ici
-    mon_coffre.ecrire(ACCES)
-    avant = seule_cle(mon_coffre).read_text()
-    assert cle.main() == 0
-    assert seule_cle(mon_coffre).read_text() != avant and mon_coffre.lire() == ACCES
-    seule_cle(mon_coffre).unlink()
-    assert cle.main() == 1
-    sortie = capsys.readouterr().out
-    assert "Aucun accès" in sortie and "introuvable" in sortie
-    assert "jeton-secret" not in sortie and avant not in sortie
+def test_format_lisible_sans_retro(mon_coffre):
+    # RFC 9180, sans rien d'inventé : une autre bibliothèque saurait ouvrir un accès
+    chiffre = chiffrer(publique(mon_coffre), "retro-un", ACCES)
+    assert len(chiffre) == 32 + len(json.dumps(ACCES)) + 16

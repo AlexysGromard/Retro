@@ -7,7 +7,12 @@ export interface Acces {
   connecte: boolean
   /** Connecté, mais sans code encore valable et mis en lieu sûr */
   sansCodes: boolean
+  /** Connexion à My Renault de ce compte, null s'il n'y en a jamais eu */
+  renault: StatutRenault | null
 }
+
+/** « a_valider » : Renault attend quelque chose de l'utilisateur, sur son propre site */
+export type StatutRenault = 'active' | 'a_reconnecter' | 'a_valider'
 
 export interface Passkey {
   id: number
@@ -44,14 +49,14 @@ class ApiInjoignable extends Error {}
 
 const DELAI_MS = 10_000
 
-async function envoyer(methode: 'POST' | 'PUT' | 'PATCH' | 'DELETE', chemin: string, corps?: unknown): Promise<Response> {
+export async function envoyer(methode: 'POST' | 'PUT' | 'PATCH' | 'DELETE', chemin: string, corps?: unknown, delai = DELAI_MS): Promise<Response> {
   let reponse: Response
   try {
     reponse = await fetch(`/api${chemin}`, {
       method: methode,
       headers: corps === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: corps === undefined ? undefined : JSON.stringify(corps),
-      signal: AbortSignal.timeout(DELAI_MS),
+      signal: AbortSignal.timeout(delai),
     })
   } catch {
     throw new ApiInjoignable()
