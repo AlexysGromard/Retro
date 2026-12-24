@@ -151,6 +151,22 @@ def test_changer_de_cle(mon_coffre, changer, capsys):
     assert "jeton-secret" not in capsys.readouterr().out
 
 
+def test_changer_de_cle_efface_les_anciens_acces_des_fichiers(mon_coffre, changer, caplog):
+    """Sinon, avec l'ancienne clé, une copie de la base faite plus tard les ouvrirait encore."""
+    site = Base(mon_coffre.base)  # Rétro tourne : SQLite ne vide pas le journal tout seul
+    deposer(mon_coffre)
+    ((ancien,),) = requete(mon_coffre, "SELECT acces FROM connexions_renault")
+    fichiers = [f for f in mon_coffre.base.parent.iterdir() if f.is_file()]
+    assert any(ancien in f.read_bytes() for f in fichiers)
+    assert changer() == 0
+    assert not any(ancien in f.read_bytes() for f in fichiers) and not caplog.text
+    lecture = site.cnx.execute("SELECT 1 FROM utilisateurs")  # une lecture en cours empêche de vider le journal
+    assert lecture.fetchone() and changer() == 0
+    assert "relancez" in caplog.text
+    lecture.close()
+    site.fermer()
+
+
 def test_changer_de_cle_garde_celle_d_un_acces_illisible(mon_coffre, changer, tmp_path, capsys):
     deposer(mon_coffre)
     (perdue,) = mon_coffre.cles.iterdir()

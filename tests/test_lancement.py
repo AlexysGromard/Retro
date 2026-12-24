@@ -15,6 +15,7 @@ from dataclasses import replace
 import pytest
 
 from retro import api
+from retro.defis import ESSAIS_MAXIMUM
 from retro.reglages import Mentions, Reglages
 
 
@@ -137,3 +138,37 @@ def test_mentions_manquantes_signalees_en_ligne(reglages, caplog, origine, conta
     mentions = Mentions("Camille Exemple", contact, "Hébergeur")
     assert api.servir(replace(reglages, origine=origine, mentions=mentions), arreter) == 0
     assert ("RETRO_CONTACT" in caplog.text) == prevenu
+
+
+@pytest.mark.parametrize(("proxy", "separes"), [("127.0.0.1", True), ("192.0.2.1", False)])
+def test_essais_comptes_par_visiteur_derriere_le_proxy(lancer, proxy, separes):
+    """Sans le bon proxy, tout le monde a la même adresse : les essais d'un robot bloqueraient les autres."""
+    port = port_libre()
+    lancer("retro.api", RETRO_PORT=str(port), RETRO_PROXY=proxy)
+    attendre_api(port)
+
+    def essayer(adresse):
+        demande = urllib.request.Request(
+            f"http://localhost:{port}/api/recuperation/options",
+            data=json.dumps({"preuve": "A" * 43}).encode(),
+            # Un robot peut écrire ce qu'il veut avant l'adresse ajoutée par le proxy
+            headers={"Origin": f"http://localhost:{port}", "Content-Type": "application/json", "X-Forwarded-For": f"192.0.2.99, {adresse}"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as erreur:
+            urllib.request.urlopen(demande, timeout=5)
+        return erreur.value.code
+
+    assert [essayer("198.51.100.1") for _ in range(ESSAIS_MAXIMUM + 1)] == [403] * ESSAIS_MAXIMUM + [429]
+    assert essayer("198.51.100.2") == (403 if separes else 429)
+
+
+@pytest.mark.parametrize(
+    ("origine", "proxy", "prevenu"),
+    [("https://retro.exemple.fr", "", True), ("https://retro.exemple.fr", "172.18.0.1", False), ("http://localhost:8000", "", False)],
+)
+def test_proxy_manquant_signale_en_ligne(reglages, caplog, origine, proxy, prevenu):
+    async def arreter(arret):
+        signal.raise_signal(signal.SIGINT)
+
+    assert api.servir(replace(reglages, origine=origine, proxy=proxy), arreter) == 0
+    assert ("RETRO_PROXY" in caplog.text) == prevenu

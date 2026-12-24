@@ -2,7 +2,8 @@
 
 La base contient les jetons de session Renault, jamais le mot de passe. Le site les chiffre avec une clé publique, qui
 ne permet pas de les relire. Seul le collecteur a la clé privée, dans un dossier à part : ni une copie de la base ni un
-site piraté n'ouvrent les accès enregistrés. Comme pour les clés SSH, une clé lisible par d'autres utilisateurs est refusée.
+site piraté n'ouvrent les accès déjà enregistrés. Qui peut modifier la base peut en revanche y mettre sa propre clé, et lire
+ceux des connexions suivantes. Comme pour les clés SSH, une clé lisible par d'autres utilisateurs est refusée.
 
 Chiffrement HPKE (RFC 9180) : https://cryptography.io/en/latest/hazmat/primitives/hpke/
 """
@@ -114,6 +115,7 @@ class Coffre:
             exclure_des_sauvegardes(self.cles)
         perdus = 0
         with closing(sqlite3.connect(self.base, isolation_level=None)) as cnx:
+            cnx.execute("PRAGMA secure_delete = ON")
             with cnx:
                 cnx.execute("BEGIN IMMEDIATE")  # aucune connexion ne se fait avec la clé qui va être remplacée
                 publiee = cnx.execute("SELECT valeur FROM cle_publique").fetchone()
@@ -143,6 +145,9 @@ class Coffre:
                 inutiles = [] if seulement_si_absente else [
                     f for f in self.cles.iterdir() if NOM_DE_CLE.fullmatch(f.name) and f.name not in gardees
                 ]
+            # L'ancienne clé a pu être copiée : ce qu'elle ouvre ne doit rester ni dans la base, ni dans son journal
+            if cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                journal.warning("Le journal de la base garde une copie des anciens accès : relancez cette commande.")
             # Une fois le changement enregistré : après une coupure, il reste toujours de quoi ouvrir les accès
             for fichier in inutiles:
                 fichier.unlink(missing_ok=True)

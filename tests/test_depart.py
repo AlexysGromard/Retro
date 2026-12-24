@@ -9,7 +9,7 @@ import pytest
 from faux_renault import CODE, MOT_DE_PASSE, personne, voiture
 from proprietaire import Proprietaire
 
-from retro import collecteur
+from retro import collecteur, urgence
 from retro.base import Base, Etat
 from retro.coffre import Coffre, chiffrer
 from retro.comptes import DUREE_CONFIRMATION
@@ -486,3 +486,70 @@ def test_demande_d_un_autre_site_refusee(site, reglages, partir):
     site.headers["Origin"] = "http://localhost:3000"
     assert partir(site).status_code == 403
     assert len(lire(reglages, "SELECT * FROM utilisateurs")) == 1
+
+
+# Tout couper en cas de fuite (retro/urgence.py)
+
+
+@pytest.fixture
+def deux_comptes(reglages, renault, connecte, monkeypatch):
+    monkeypatch.setenv("RETRO_BASE", str(reglages.base))
+    monkeypatch.setenv("RETRO_CLES", str(reglages.cles))
+    with connecte(reglages.base) as alice, connecte(reglages.base) as bob:
+        connecter(alice, renault, "alice@exemple.fr", voiture("VF1ATEST000001234"))
+        connecter(bob, renault, "bob@exemple.fr", voiture("VF1BTEST000004321"))
+        rouler(reglages, 1, "VF1ATEST000001234")
+        yield alice, bob
+
+
+def repondre(monkeypatch, texte):
+    monkeypatch.setattr("builtins.input", lambda _: texte)
+
+
+def test_tout_couper(deux_comptes, renault, reglages, monkeypatch, capsys):
+    repondre(monkeypatch, "couper")
+    assert urgence.main() == 0
+    sortie = capsys.readouterr().out
+    assert "2 accès" in sortie and "exemple.fr" not in sortie
+    for navigateur in deux_comptes:  # déconnectés du site
+        assert navigateur.get("/api/vehicules").status_code == 401
+    assert lire(reglages, "SELECT COUNT(*) FROM connexions_renault") == [(0,)]  # plus aucun relevé
+    assert lire(reglages, "SELECT COUNT(*) FROM releves") == [(1,)] and lire(reglages, "SELECT COUNT(*) FROM passkeys") == [(2,)]
+    collecter(reglages, plus_de_fermeture(reglages))
+    assert renault.jetons == {}
+
+
+def test_une_connexion_en_cours_n_aboutit_pas(reglages, renault, connecte, monkeypatch):
+    monkeypatch.setenv("RETRO_BASE", str(reglages.base))
+    renault.comptes["alice@exemple.fr"] = personne(voiture("VF1ATEST000001234"), adresses=["a***@exemple.fr"])
+    with connecte(reglages.base) as alice:
+        alice.post("/api/renault/connexion", json={"identifiant": "alice@exemple.fr", "motDePasse": MOT_DE_PASSE})
+        repondre(monkeypatch, "couper")
+        assert urgence.main() == 0
+        assert alice.post("/api/renault/code", json={"code": "123456"}).status_code == 401
+    assert lire(reglages, "SELECT COUNT(*) FROM connexions_renault") == [(0,)]
+
+
+def test_ne_rien_couper_sans_accord(deux_comptes, reglages, monkeypatch, capsys):
+    repondre(monkeypatch, "oui")
+    assert urgence.main() == 1
+    assert "Rien n'a été coupé" in capsys.readouterr().out
+    assert deux_comptes[0].get("/api/vehicules").status_code == 200
+    assert lire(reglages, "SELECT COUNT(*) FROM connexions_renault") == [(2,)]
+
+
+def test_mauvais_dossier_sans_creer_de_base(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RETRO_BASE", str(tmp_path / "ailleurs.sqlite"))
+    assert urgence.main() == 1
+    assert "Aucune base" in capsys.readouterr().out and not (tmp_path / "ailleurs.sqlite").exists()
+
+
+def test_base_occupee_expliquee(deux_comptes, reglages, monkeypatch, capsys):
+    repondre(monkeypatch, "couper")
+    vraie = sqlite3.connect
+    with closing(vraie(reglages.base, isolation_level=None)) as autre:
+        autre.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(sqlite3, "connect", lambda *a, **o: vraie(*a, **{"timeout": 0.05} | o))
+        monkeypatch.setattr("retro.base.ATTENTE_MAXIMALE", 0.1)
+        assert urgence.main() == 1
+    assert "Rien n'a été coupé" in capsys.readouterr().out

@@ -23,6 +23,8 @@ class Appareil:
         self.origine = origine
         self.modele = UUID(modele).bytes  # « AAGUID » : le gestionnaire qui garde la passkey
         self.cle = ec.generate_private_key(ec.SECP256R1())
+        n = self.cle.public_key().public_numbers()
+        self.cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
         self.identifiant = os.urandom(32)
         self.compte = None
         self.compteur = 0  # reste à 0 sur les passkeys synchronisées
@@ -43,9 +45,7 @@ class Appareil:
         }
 
     def creer(self, options, verifie=True):
-        n = self.cle.public_key().public_numbers()
-        cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
-        jointe = self.modele + struct.pack(">H", len(self.identifiant)) + self.identifiant + cose
+        jointe = self.modele + struct.pack(">H", len(self.identifiant)) + self.identifiant + self.cose
         donnees = self._donnees(options["rp"]["id"], verifie, jointe, CLE_JOINTE)
         self.compte = urlsafe_b64decode(options["user"]["id"] + "==")
         return self._reponse(

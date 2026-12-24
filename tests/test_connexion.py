@@ -379,10 +379,25 @@ def test_choisir_ses_voitures_et_pas_celles_d_un_autre(site, coffre):
     bob = base.utilisateurs()[compte(site)]
     zoe = base.vehicule(bob, "VF1C", "Zoé", None, None, "t0")
     assert [v["id"] for v in site.get("/api/renault").json()["vehicules"]] == [zoe]
-    assert site.put("/api/renault/suivis", json={"vehicules": [clio]}).status_code == 204
+    assert site.put("/api/renault/suivis", json={"compte": compte(site), "vehicules": [clio]}).status_code == 204
     assert {vin: v[1] for vin, v in (base.vehicules(alice) | base.vehicules(bob)).items()} == {"VF1A": False, "VF1B": False, "VF1C": False}
-    site.put("/api/renault/suivis", json={"vehicules": [zoe]})
+    site.put("/api/renault/suivis", json={"compte": compte(site), "vehicules": [zoe]})
     assert [v["id"] for v in site.get("/api/vehicules").json()] == [zoe]
+    base.fermer()
+
+
+def test_changer_les_voitures_suivies_demande_la_passkey(site, coffre, avancer):
+    """Un cookie volé ne doit pas suffire à arrêter les relevés."""
+    base = Base(coffre.base)
+    clio = base.vehicule(base.utilisateurs()[compte(site)], "VF1A", "Clio", None, None, "t0")
+    avancer(DUREE_CONFIRMATION + 1)
+    refus = site.put("/api/renault/suivis", json={"compte": compte(site), "vehicules": []})
+    assert refus.status_code == 403 and "passkey" in refus.json()["detail"]
+    # La passkey redemandée a pu ouvrir un autre compte que celui affiché
+    autre_compte(site)
+    refus = site.put("/api/renault/suivis", json={"compte": "retro-affiche", "vehicules": []})
+    assert refus.status_code == 409 and "autre compte" in refus.json()["detail"]
+    assert base.cnx.execute("SELECT id, suivi FROM vehicules").fetchall()[0][:] == (clio, 1)
     base.fermer()
 
 
@@ -397,7 +412,7 @@ def test_tout_decocher_n_est_pas_oublie(site, coffre):
     with base.cnx:  # choisie, puis partie avant son premier relevé : elle ne reste pas sur l'accueil
         base.cnx.execute("UPDATE vehicules SET suivi = 1 WHERE id = ?", (partie,))
     assert site.get("/api/vehicules").json() == []
-    site.put("/api/renault/suivis", json={"vehicules": []})
+    site.put("/api/renault/suivis", json={"compte": compte(site), "vehicules": []})
     assert lire() == [(clio, False)] and base.vehicules(utilisateur)["VF1B"][1] is True
     base.fermer()
 

@@ -58,8 +58,9 @@ export async function deconnecterRenault(compte: string, fermerSessions: boolean
   await envoyer('POST', '/renault/deconnexion', { compte, fermerSessions })
 }
 
-export async function choisirVoitures(vehicules: number[]): Promise<void> {
-  await envoyer('PUT', '/renault/suivis', { vehicules })
+/** Refusé si la passkey a ouvert un autre compte que `compte`. */
+export async function choisirVoitures(compte: string, vehicules: number[]): Promise<void> {
+  await envoyer('PUT', '/renault/suivis', { compte, vehicules })
 }
 
 export const jamaisChoisi = (vehicules: VoitureRenault[]) => vehicules.every((v) => v.suivi === null)

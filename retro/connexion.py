@@ -213,8 +213,8 @@ class Connexions:
         self.comptes.vider_journal()
         journal.info("Compte %d déconnecté de My Renault", session.utilisateur)
 
-    def choisir_voitures(self, jeton: str, voitures: list[int]) -> None:
-        with self.comptes.modifier_compte(jeton, confirmee=False) as (cnx, session):
+    def choisir_voitures(self, jeton: str, voitures: list[int], *, attendu: str) -> None:
+        with self.comptes.modifier_compte(jeton, attendu=attendu) as (cnx, session):
             cnx.execute("UPDATE vehicules SET suivi = 0 WHERE utilisateur_id = ? AND presente", (session.utilisateur,))
             cnx.executemany(
                 "UPDATE vehicules SET suivi = 1 WHERE id = ? AND utilisateur_id = ?", [(v, session.utilisateur) for v in voitures]

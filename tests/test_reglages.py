@@ -53,3 +53,19 @@ def test_mentions(monkeypatch):
     monkeypatch.setenv("RETRO_RESPONSABLE", " Camille Exemple ")
     monkeypatch.setenv("RETRO_CONTACT", "retro@exemple.fr")
     assert Reglages.depuis_environnement().mentions == Mentions("Camille Exemple", "retro@exemple.fr", "")
+
+
+def test_proxy_de_confiance(monkeypatch):
+    monkeypatch.delenv("RETRO_PROXY", raising=False)
+    assert Reglages.depuis_environnement().proxy == ""
+    for proxy in ("172.18.0.1", "172.18.0.0/16", "fd00::1", "203.0.113.7"):
+        monkeypatch.setenv("RETRO_PROXY", f" {proxy} ")
+        assert Reglages.depuis_environnement().proxy == proxy
+
+
+# Croire tout le monde laisserait chacun choisir l'adresse sous laquelle ses essais sont comptés
+@pytest.mark.parametrize("proxy", ["*", "0.0.0.0/0", "::/0", "8.8.8.0/24", "172.18.0.1/16", "caddy", "172.18.0.1,*"])
+def test_proxy_trop_large_ou_illisible_refuse(monkeypatch, proxy):
+    monkeypatch.setenv("RETRO_PROXY", proxy)
+    with pytest.raises(ValueError, match="RETRO_PROXY"):
+        Reglages.depuis_environnement()

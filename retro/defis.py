@@ -12,6 +12,9 @@ DEFIS_MAXIMUM = 10_000
 # Freine un robot qui essaie des codes au hasard (ENF-08), même si leur longueur suffit à les protéger
 ESSAIS_MAXIMUM = 10
 DUREE_ESSAIS = 15 * 60
+# Sans cette limite, un robot effacerait les demandes des autres en remplissant la mémoire
+DEMANDES_MAXIMUM = 60
+TROP_DE_DEMANDES = "Trop de demandes. Réessayez dans cinq minutes."
 TROP_D_ESSAIS = "Trop d'essais. Réessayez dans un quart d'heure."
 
 Usage = Literal["inscription", "connexion", "ajout", "recuperation"]

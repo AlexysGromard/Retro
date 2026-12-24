@@ -51,7 +51,7 @@ export function Donnees() {
             passkeys et vos codes l'ouvrent.
           </dd>
           <dt>Adresse IP</dt>
-          <dd>Jamais enregistrée. Elle reste moins d'une demi-heure en mémoire après un code de récupération faux, pour bloquer les essais répétés.</dd>
+          <dd>Jamais enregistrée. Elle reste moins d'une demi-heure en mémoire après une connexion ou un code de récupération faux, pour freiner les robots.</dd>
           <dt>Dans votre navigateur</dt>
           <dd>
             Un cookie de connexion, 30 jours au plus, un autre pendant l'usage d'une passkey, et la clé de vos positions jusqu'à

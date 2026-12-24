@@ -33,7 +33,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
 | Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
 | Sessions | Rester connecté | 7 jours sans visite, 30 jours au maximum |
-| Adresse IP, en mémoire seulement | Limiter les essais de codes de récupération | Moins d'une demi-heure après un code faux |
+| Adresse IP, en mémoire seulement | Freiner les robots : codes de récupération et demandes de passkey | Moins d'une demi-heure |
 
 Ne sont jamais enregistrés : le mot de passe My Renault, le nom, l'adresse e-mail et le conducteur.
 
@@ -99,10 +99,8 @@ Le nombre de comptes n'est pas limité par Rétro : ne pas donner l'adresse du s
 
 ## En cas de fuite
 
-1. Arrêter Rétro, puis fermer les accès volés (README, « Si un accès est volé »).
-2. Noter ce qui s'est passé, quand, quelles données et combien de personnes.
-3. S'il y a un risque pour les personnes, prévenir la CNIL dans les 72 heures sur [son site](https://www.cnil.fr/fr/notifier-une-violation-de-donnees-personnelles).
-4. Si le risque est élevé, prévenir aussi les personnes. Rétro n'a pas leur adresse : garder à part le contact de chaque testeur.
+Suivre [incident.md](incident.md) : tout couper, prévenir les testeurs, et la CNIL dans les 72 heures. Rétro n'a pas l'adresse
+des testeurs : garder leurs contacts à part.
 
 ## Reste à faire
 

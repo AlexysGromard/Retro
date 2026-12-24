@@ -32,6 +32,7 @@ services:
       RETRO_ADRESSE: 0.0.0.0 # à l'intérieur du conteneur seulement
       RETRO_PORT: ${RETRO_PORT:-8000}
       RETRO_ORIGINE: ${RETRO_ORIGINE:-} # http://localhost et le port si elle est vide
+      RETRO_PROXY: ${RETRO_PROXY:-} # serveur web placé devant Rétro, en ligne seulement (voir le README)
       # Qui répond des données, affiché sur le site (voir le README)
       RETRO_RESPONSABLE: ${RETRO_RESPONSABLE:-}
       RETRO_CONTACT: ${RETRO_CONTACT:-}

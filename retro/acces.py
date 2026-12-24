@@ -5,8 +5,10 @@ import sqlite3
 from base64 import urlsafe_b64decode
 from collections.abc import Callable
 from functools import partial
+from ipaddress import IPv6Address, IPv6Network, ip_address
 from typing import Annotated, Any, Literal
 
+from anyio import from_thread
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as DansAdresse
 from fastapi.exceptions import RequestValidationError
@@ -45,6 +47,21 @@ def connectee(requete: Request) -> Session:
 
 Connectee = Annotated[Session, Depends(connectee)]
 Numero = Annotated[int, DansAdresse(ge=1, le=ID_MAXIMUM)]
+
+
+def visiteur(requete: Request) -> str:
+    """Adresse à laquelle compter les essais. Un abonné choisit librement la seconde moitié de son adresse IPv6."""
+    adresse = requete.client.host if requete.client else ""
+    try:
+        ip = ip_address(adresse)
+    except ValueError:
+        return adresse
+    if isinstance(ip, IPv6Address):
+        return str(ip.ipv4_mapped or IPv6Network((int(ip), 64), strict=False))
+    return str(ip)
+
+
+Visiteur = Annotated[str, Depends(visiteur)]
 
 
 def octets(texte: str) -> bytes:
@@ -128,6 +145,7 @@ class CodeRecu(BaseModel):
 
 
 class VoituresChoisies(BaseModel):
+    compte: str  # identifiant affiché
     vehicules: Annotated[list[Annotated[int, Field(ge=1, le=ID_MAXIMUM)]], Field(max_length=100)]
 
 
@@ -170,7 +188,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         if requete.method not in SANS_EFFET and requete.headers.get("origin") != comptes.origine:
             return JSONResponse({"detail": "Demande envoyée par un autre site"}, 403)
         chemin = requete.scope["path"]
-        if chemin not in PUBLIQUES and not chemin.startswith("/assets/"):
+        if chemin not in PUBLIQUES and (not chemin.startswith("/assets/") or ".." in chemin):
             try:
                 session = await run_in_threadpool(comptes.session, requete.cookies.get(COOKIE_SESSION))
             except sqlite3.DatabaseError as exc:
@@ -191,6 +209,13 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         return JSONResponse({"detail": "Demande incorrecte"}, 422)
 
     routes = APIRouter(prefix="/api")
+
+    def freiner(adresse: Visiteur) -> None:
+        comptes.demandes.verifier(adresse)
+        comptes.demandes.noter(adresse)
+
+    # Chaque demande occupe la mémoire jusqu'à la réponse de l'appareil
+    frein = [Depends(freiner)]
 
     def commencer(reponse: Response, demande: tuple[str, dict[str, Any]]) -> dict[str, Any]:
         """Options à donner à l'appareil ; le jeton de la demande reste dans un cookie."""
@@ -213,7 +238,11 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
             raise HTTPException(400, "Cette passkey n'a pas pu être vérifiée. Réessayez.") from None
 
     def connecter(requete: Request, reponse: Response, jeton: str) -> None:
-        comptes.fermer_session(requete.cookies.get(COOKIE_SESSION))  # la nouvelle session remplace l'ancienne
+        ancien = requete.cookies.get(COOKIE_SESSION)
+        avant, apres = comptes.session(ancien), comptes.session(jeton)
+        comptes.fermer_session(ancien)  # la nouvelle session remplace l'ancienne
+        if avant and (apres is None or apres.utilisateur != avant.utilisateur):
+            from_thread.run(connexions.abandonner, avant.utilisateur)  # un mot de passe My Renault peut être en mémoire
         poser(reponse, COOKIE_SESSION, jeton, DUREE_SESSION)
         retirer(reponse, COOKIE_DEFI)
 
@@ -241,7 +270,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
                 await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
         retirer(reponse, COOKIE_SESSION)
 
-    @routes.post("/inscription/options")
+    @routes.post("/inscription/options", dependencies=frein)
     def commencer_inscription(reponse: Response) -> dict[str, Any]:
         return commencer(reponse, comptes.commencer_inscription())
 
@@ -249,7 +278,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     def terminer_inscription(requete: Request, reponse: Response, passkey: NouvellePasskey) -> None:
         connecter(requete, reponse, creer(requete, comptes.terminer_inscription, passkey))
 
-    @routes.post("/connexion/options")
+    @routes.post("/connexion/options", dependencies=frein)
     def commencer_connexion(requete: Request, reponse: Response) -> dict[str, Any]:
         return commencer(reponse, comptes.commencer_connexion(comptes.session(requete.cookies.get(COOKIE_SESSION))))
 
@@ -257,9 +286,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     def terminer_connexion(requete: Request, reponse: Response, passkey: dict[str, Any]) -> None:
         connecter(requete, reponse, terminer(requete, comptes.terminer_connexion, passkey))
 
-    @routes.post("/recuperation/options")
-    def commencer_recuperation(requete: Request, reponse: Response, code: CodePresente) -> dict[str, Any]:
-        adresse = requete.client.host if requete.client else ""
+    @routes.post("/recuperation/options", dependencies=frein)
+    def commencer_recuperation(adresse: Visiteur, reponse: Response, code: CodePresente) -> dict[str, Any]:
         return commencer(reponse, comptes.commencer_recuperation(code.preuve, adresse))
 
     @routes.post("/recuperation", status_code=204)
@@ -276,7 +304,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     def choisir_duree(requete: Request, choix: DureeChoisie) -> None:
         comptes.choisir_duree(requete.cookies.get(COOKIE_SESSION), choix.mois, attendu=choix.compte, affichee=choix.affichee)
 
-    @routes.post("/passkeys/options")
+    @routes.post("/passkeys/options", dependencies=frein)
     def commencer_ajout(requete: Request, reponse: Response) -> dict[str, Any]:
         return commencer(reponse, comptes.commencer_ajout(requete.cookies.get(COOKIE_SESSION)))
 
@@ -312,8 +340,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         comptes.proteger(requete.cookies.get(COOKIE_SESSION), cle.passkey, cle.protection())
 
     @routes.post("/cle/code")
-    def ouvrir_avec_code(requete: Request, session: Connectee, code: CodePresente) -> dict[str, str | None]:
-        return comptes.ouvrir_avec_code(session, code.preuve, requete.client.host if requete.client else "")
+    def ouvrir_avec_code(session: Connectee, code: CodePresente) -> dict[str, str | None]:
+        return comptes.ouvrir_avec_code(session, code.preuve)
 
     # Connexion à My Renault (EF-41). Chaque réponse décrit où elle en est.
 
@@ -358,6 +386,6 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     @routes.put("/renault/suivis", status_code=204)
     def choisir_voitures(requete: Request, choix: VoituresChoisies) -> None:
-        connexions.choisir_voitures(requete.state.jeton, choix.vehicules)
+        connexions.choisir_voitures(requete.state.jeton, choix.vehicules, attendu=choix.compte)
 
     api.include_router(routes)
