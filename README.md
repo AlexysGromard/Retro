@@ -47,9 +47,10 @@ gestionnaire de mots de passe de Google le savent, pas celles que Chrome enregis
 passkey qui ne le sait pas, tout marche sauf les positions, et le site le dit.
 
 Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
-nouvelle, qui ouvre aussi les positions, puis ne sert plus à se connecter. En dernier recours, sans passkey ni code,
-cette commande crée un code de secours pour le compte choisi dans la liste. **Il rouvre le compte, pas les positions** :
-ni les anciennes ni les suivantes. Pour en enregistrer de nouveau, supprimer le compte et en créer un autre.
+nouvelle, qui ouvre aussi les positions, puis ne sert plus à se connecter.
+En dernier recours, sans passkey ni code, la commande ci-dessous crée un code de secours pour le compte choisi dans la
+liste. **Il rouvre le compte, pas les positions** : ni les anciennes ni les suivantes. Pour en enregistrer de nouveau,
+supprimer le compte et en créer un autre.
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker
