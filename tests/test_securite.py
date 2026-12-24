@@ -30,7 +30,8 @@ def chemin(tmp_path):
 
 
 def adresses(navigateur):
-    return {(methode.upper(), adresse) for adresse, methodes in navigateur.app.openapi()["paths"].items() for methode in methodes}
+    toutes = {(methode.upper(), adresse) for adresse, methodes in navigateur.app.openapi()["paths"].items() for methode in methodes}
+    return toutes - {("GET", "/")}  # message fixe, présent seulement quand le site n'est pas construit
 
 
 @pytest.fixture
