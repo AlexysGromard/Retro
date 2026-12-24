@@ -128,6 +128,11 @@ export async function supprimerPasskey(id: number): Promise<void> {
   await envoyer('DELETE', `/passkeys/${id}`)
 }
 
+/** Efface le compte et toutes ses données, sans retour possible. */
+export async function supprimerCompte(fermerSessions: boolean): Promise<void> {
+  await envoyer('POST', '/compte/suppression', { fermerSessions })
+}
+
 export async function seDeconnecter(): Promise<void> {
   await envoyer('DELETE', '/session')
 }

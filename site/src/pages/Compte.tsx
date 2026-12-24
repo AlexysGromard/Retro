@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
+import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
 import {
-  creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerPasskey, type CodesCrees, type Demande, type Passkey,
+  creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
+  type CodesCrees, type Demande, type Passkey, type StatutRenault,
 } from '../donnees/acces'
 import { useActualisation } from '../donnees/useActualisation'
 import { useDemande } from '../donnees/useDemande'
@@ -11,8 +13,8 @@ import styles from './Compte.module.css'
 
 const jour = (date: string) => new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
-/** Passkeys et codes de récupération. Les modifier demande une passkey vérifiée il y a peu (EF-47, EF-48). */
-export function Compte({ onCodes }: { onCodes: (codes: CodesCrees) => void }) {
+/** Passkeys, codes de récupération et suppression du compte (EF-45). Les modifier demande une passkey vérifiée il y a peu (EF-47, EF-48). */
+export function Compte({ renault, onCodes }: { renault: StatutRenault | null; onCodes: (codes: CodesCrees) => void }) {
   const { donnees: compte, erreur: coupure, reessayer } = useActualisation('compte', lireCompte)
   const { enCours, erreur, lancer, annuler } = useDemande()
   const [ouverte, setOuverte] = useState<{ id: number; pour: 'renommer' | 'supprimer' }>()
@@ -115,6 +117,23 @@ export function Compte({ onCodes }: { onCodes: (codes: CodesCrees) => void }) {
           </div>
         )}
       </Panneau>
+
+      <Depart titre="Supprimer mon compte" resume="Efface votre compte Rétro et toutes ses données. Votre compte My Renault n'est pas supprimé."
+        action="Tout supprimer définitivement" sessions={renault === 'active' || renault === 'a_valider'}
+        agir={supprimerCompte} onEchec={reessayer}
+        // Recharger la page efface aussi les données gardées en mémoire
+        onFini={() => { location.hash = 'supprime'; location.reload() }}>
+        <p><strong>Vous perdrez, sans retour possible :</strong></p>
+        <ul className={styles.explications}>
+          <li>l'historique de vos voitures : kilométrage, positions et trajets ;</li>
+          <li>vos passkeys et vos codes de récupération, qui n'ouvriront plus rien ;</li>
+          <li>l'accès à votre compte My Renault enregistré par Rétro.</li>
+        </ul>
+        <p className={styles.doux}>
+          Rétro ne fait pas encore de sauvegarde. Si la personne qui l'héberge sauvegarde elle-même son ordinateur, vos données
+          y restent jusqu'à ce que cette sauvegarde soit effacée.
+        </p>
+      </Depart>
     </main>
   )
 }

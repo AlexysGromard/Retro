@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useState, type FormEvent } from 'react'
 import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
+import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
 import { demanderPasskey } from '../donnees/acces'
 import {
   A_VALIDER, abandonnerConnexion, attendLaCollecte, choisirVoitures, cocheesAuDepart, connecterRenault, demanderCode,
-  donnerCode, jamaisChoisi, lireRenault, type EtatRenault,
+  deconnecterRenault, donnerCode, jamaisChoisi, lireRenault, type EtatRenault,
 } from '../donnees/renault'
 import { useActualisation } from '../donnees/useActualisation'
 import { useDemande } from '../donnees/useDemande'
@@ -15,6 +16,7 @@ import styles from './Compte.module.css'
 export function MyRenault({ onChange }: { onChange: () => void }) {
   const { donnees: etat, erreur: coupure, reessayer } = useActualisation('renault', lireRenault, attendLaCollecte)
   const [reconnexion, setReconnexion] = useState(false)
+  const [parti, setParti] = useState<string>()
   const demande = useDemande()
   // La collecte peut changer le statut à tout moment : l'accueil doit dire la même chose que cette page
   const signaler = useEffectEvent(onChange)
@@ -23,11 +25,16 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
     if (statut !== undefined) signaler()
   }, [statut])
 
-  /** Relit l'état après chaque essai, même raté : la réponse a pu se perdre. */
-  async function agir(action: (annulation: AbortSignal) => Promise<void>, passkey = false): Promise<boolean> {
-    const reussi = await demande.lancer(passkey ? 'connexion' : 'modification', action)
+  const relire = () => {
     reessayer()
     onChange()
+  }
+
+  /** Relit l'état après chaque essai, même raté : la réponse a pu se perdre. */
+  async function agir(action: (annulation: AbortSignal) => Promise<void>, passkey = false): Promise<boolean> {
+    setParti(undefined)
+    const reussi = await demande.lancer(passkey ? 'connexion' : 'modification', action)
+    relire()
     return reussi
   }
 
@@ -39,6 +46,7 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
     <main className={styles.page}>
       <a className={styles.retour} href="#">← Ma voiture</a>
       <h1 className={styles.titre}>{connecte ? 'Mes voitures' : 'Connecter ma voiture'}</h1>
+      <p role="status" className={styles.annonce}>{!etat.statut && parti}</p>
       {etat.adresses
         ? <Code {...commun} adresses={etat.adresses} onFini={() => setReconnexion(false)} />
         : connecte && !reconnexion
@@ -50,6 +58,19 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
         <button type="button" className={styles.discret} disabled={occupe} onClick={() => setReconnexion(!reconnexion)}>
           {reconnexion ? 'Garder ma connexion actuelle' : 'Me reconnecter, ou changer de compte My Renault'}
         </button>
+      )}
+      {etat.statut && !etat.adresses && !occupe && !reconnexion && (
+        <Depart titre="Déconnecter My Renault" resume="Arrête les relevés. Votre historique reste consultable."
+          action="Déconnecter" sessions={connecte} agir={deconnecterRenault} onEchec={relire}
+          onFini={(fermer) => {
+            setParti(`My Renault est déconnecté, et votre historique est gardé.${fermer ? ' Rétro demande aussi à Renault de fermer vos sessions.' : ''}`)
+            relire()
+          }}>
+          <p>
+            Rétro efface l'accès à votre compte My Renault et ne relève plus vos voitures : les trajets faits ensuite ne
+            seront pas enregistrés. Vous pourrez vous reconnecter plus tard et retrouver votre historique.
+          </p>
+        </Depart>
       )}
     </main>
   )

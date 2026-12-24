@@ -14,18 +14,14 @@ import logging
 import sys
 
 import aiohttp
-from renault_api import gigya
-from renault_api.const import CONF_GIGYA_APIKEY, CONF_GIGYA_URL
 from renault_api.exceptions import NotAuthenticatedException, RenaultException
-from renault_api.gigya.schemas import GigyaResponseSchema
-from renault_api.helpers import get_api_keys
 from renault_api.renault_client import RenaultClient
 
 from retro.base import Base
 from retro.coffre import CoffreError
 from retro.comptes import choisir_compte
 from retro.reglages import Reglages
-from retro.renault import SESSION_FERMEE, code_gigya
+from retro.renault import SESSION_FERMEE, code_gigya, fermer_les_sessions
 
 ESSAIS = 3
 DELAI_ESSAI = 20  # l'annulation peut mettre un moment à atteindre tous les serveurs
@@ -34,18 +30,6 @@ AUTRE_MOYEN = "Changez plutôt votre mot de passe My Renault, avec « Mot de pas
 
 class NonConcluant(Exception):
     pass
-
-
-async def fermer_les_sessions(web: aiohttp.ClientSession, locale: str, jeton: str) -> None:
-    """Appel absent de renault-api."""
-    reglages = await get_api_keys(locale, websession=web)
-    await gigya.request(
-        web,
-        "POST",
-        f"{reglages[CONF_GIGYA_URL]}/accounts.logout",
-        data={"ApiKey": reglages[CONF_GIGYA_APIKEY], "login_token": jeton},
-        schema=GigyaResponseSchema,
-    )
 
 
 async def accepte(client: RenaultClient) -> bool:

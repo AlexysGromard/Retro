@@ -130,8 +130,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-41 | L'utilisateur connecte son compte My Renault depuis le site, avec le code reçu par e-mail si Renault en demande un, et choisit les véhicules à suivre. Rien n'est relevé avant ce choix. Une reconnexion garde l'historique et les véhicules choisis. | M |
 | EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. Un véhicule du compte qui ne transmet aucune donnée est affiché comme non connecté, sans bloquer les autres. | M |
 | EF-43 | L'utilisateur peut passer d'un véhicule à l'autre. | S |
-| EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. | M |
-| EF-45 | L'utilisateur peut supprimer son compte et toutes ses données. | M |
+| EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. L'historique reste consultable. Le site dit d'abord ce qui sera perdu, redemande la passkey, et propose de demander à Renault de fermer les sessions du compte. | M |
+| EF-45 | L'utilisateur peut supprimer son compte et toutes ses données : relevés, trajets, passkeys, codes, sessions et accès My Renault. Même avertissement, même passkey et même choix que pour EF-44. | M |
 | EF-46 | L'utilisateur peut exporter ses relevés et ses trajets dans un format courant (CSV ou JSON). | S |
 | EF-47 | L'utilisateur peut enregistrer plusieurs passkeys, les nommer et les supprimer. Après la création du compte, le site l'invite à en ajouter une seconde, pour ne pas perdre l'accès en changeant d'appareil. | M |
 | EF-48 | Rétro ne demande aucune adresse e-mail. À la création du compte, il génère 10 codes de récupération à usage unique, affichés une seule fois et téléchargeables en PDF avec l'identifiant du compte. Un code sert uniquement à enregistrer une nouvelle passkey, puis il est invalidé. L'utilisateur peut regénérer ses codes, ce qui annule les précédents. L'inscription précise que perdre ses passkeys et ses codes fait perdre le compte. | M |
@@ -158,7 +158,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ENF-10 | La fréquence de collecte respecte les limites du cloud Renault, par compte et pour l'ensemble des utilisateurs ; les appels sont répartis dans le temps. |
 | ENF-11 | Une indisponibilité du cloud Renault n'empêche pas la consultation de l'historique déjà collecté. |
 | ENF-12 | Les pages du site se chargent en moins de 2 s sur une connexion standard. |
-| ENF-13 | La base de données est sauvegardée régulièrement. |
+| ENF-13 | La base de données est sauvegardée régulièrement. Une sauvegarde est gardée 30 jours au plus : les données supprimées par un utilisateur en ont alors disparu. Restaurer une sauvegarde ne fait pas revenir les comptes supprimés ni les accès retirés entre-temps. |
 | ENF-14 | L'ajout d'utilisateurs et de véhicules ne nécessite ni modification du code ni configuration manuelle. |
 
 ### 6.3 Ergonomie
@@ -261,6 +261,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton chiffré, effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
+- `fermetures` : `id`, `compte` (identifiant, sans lien avec `utilisateurs` : le compte est peut-être déjà supprimé), `cle`, `acces` (jeton chiffré), `demandee_le`. Accès retirés du site, que le collecteur doit encore faire annuler par Renault ; effacés dès sa réponse, et après 24 heures dans tous les cas.
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
 - `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.

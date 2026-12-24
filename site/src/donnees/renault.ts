@@ -51,6 +51,11 @@ export async function abandonnerConnexion(): Promise<void> {
   await envoyer('DELETE', '/renault/connexion')
 }
 
+/** Arrête les relevés et efface l'accès enregistré. L'historique reste. */
+export async function deconnecterRenault(fermerSessions: boolean): Promise<void> {
+  await envoyer('POST', '/renault/deconnexion', { fermerSessions })
+}
+
 export async function choisirVoitures(vehicules: number[]): Promise<void> {
   await envoyer('PUT', '/renault/suivis', { vehicules })
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expliquer } from './acces'
-import { attendLaCollecte, cocheesAuDepart, connecterRenault, donnerCode, type EtatRenault, type VoitureRenault } from './renault'
+import { attendLaCollecte, cocheesAuDepart, connecterRenault, deconnecterRenault, donnerCode, type EtatRenault, type VoitureRenault } from './renault'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -44,4 +44,12 @@ it("retire les espaces d'un code copié depuis l'e-mail", async () => {
 it("montre l'explication de l'API après un refus", async () => {
   vi.stubGlobal('fetch', async () => Response.json({ detail: 'Code incorrect.' }, { status: 422 }))
   expect(expliquer(await donnerCode('000000').catch((e: unknown) => e), 'modification')).toBe('Code incorrect.')
+})
+
+it.each([true, false])('déconnecte en transmettant le choix de fermer ou non les sessions chez Renault (%s)', async (fermer) => {
+  const api = vi.fn(async (_adresse: string, _options: RequestInit) => new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', api)
+  await deconnecterRenault(fermer)
+  const [adresse, { method, body }] = api.mock.calls[0]
+  expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/renault/deconnexion', { fermerSessions: fermer }])
 })

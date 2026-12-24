@@ -6,7 +6,7 @@ import pytest
 from renault_api.exceptions import NotAuthenticatedException
 from renault_api.gigya.exceptions import GigyaResponseException
 
-from retro import deconnexion
+from retro import deconnexion, renault
 from retro.base import Base
 from retro.coffre import Coffre, chiffrer, nommer
 
@@ -96,6 +96,6 @@ def test_demande_envoyee_a_renault(monkeypatch):
     async def requete(web, methode, adresse, *, data, schema):
         envois.append((methode, adresse.rsplit("/", 1)[1], data["login_token"], bool(data["ApiKey"])))
 
-    monkeypatch.setattr(deconnexion.gigya, "request", requete)
+    monkeypatch.setattr(renault.gigya, "request", requete)
     asyncio.run(deconnexion.fermer_les_sessions(None, "fr_FR", "jeton"))
     assert envois == [("POST", "accounts.logout", "jeton", True)]

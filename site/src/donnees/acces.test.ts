@@ -1,6 +1,6 @@
 import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { creerCodes, demanderPasskey, expliquer, garderCodes, recupererCompte, type Action } from './acces'
+import { creerCodes, demanderPasskey, expliquer, garderCodes, recupererCompte, supprimerCompte, type Action } from './acces'
 import { prouver } from './codes'
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -121,5 +121,20 @@ describe('expliquer', () => {
     ['connexion', 'NotSupportedError', "n'a pas pu utiliser de passkey"],
   ] as const)('%s : traduit %s', (action, nom, message) => {
     expect(expliquer(erreur(nom), action)).toMatch(message)
+  })
+})
+
+describe('supprimerCompte', () => {
+  it.each([true, false])('transmet le choix de fermer ou non les sessions chez Renault (%s)', async (fermer) => {
+    const api = vi.fn(async (_adresse: string, _options: RequestInit) => vide())
+    vi.stubGlobal('fetch', api)
+    await supprimerCompte(fermer)
+    const [adresse, { method, body }] = api.mock.calls[0]
+    expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/compte/suppression', { fermerSessions: fermer }])
+  })
+
+  it("ne passe pas pour réussie quand l'API refuse", async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ detail: 'Passkey trop ancienne.' }, { status: 403 }))
+    await expect(supprimerCompte(true)).rejects.toThrow()
   })
 })

@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 
 from retro.base import oui_non
 from retro.coffre import chiffrer, nommer
-from retro.comptes import Comptes, Session, date
+from retro.comptes import Comptes, Session, date, demander_fermeture
 from retro.defis import Essais, Refus
 from retro.renault import A_VALIDER, BLOQUE, CAPTCHA, code_gigya, resumer
 
@@ -193,6 +193,24 @@ class Connexions:
         for utilisateur in list(self.tentatives):
             await self._oublier(utilisateur)
 
+    async def deconnecter(self, utilisateur: int, jeton: str, *, fermer_sessions: bool) -> None:
+        """Arrête la collecte et efface l'accès (EF-44). L'historique reste."""
+        async with self._seul(utilisateur):
+            await run_in_threadpool(self._effacer, jeton, fermer_sessions)
+            await self._oublier(utilisateur)
+
+    def _effacer(self, jeton: str, fermer_sessions: bool) -> None:
+        with self.comptes.modifier_compte(jeton) as (cnx, session):
+            if fermer_sessions:
+                demander_fermeture(cnx, session.utilisateur)
+            cnx.execute("DELETE FROM connexions_renault WHERE utilisateur_id = ?", (session.utilisateur,))
+            # Sans historique, il ne resterait que le numéro de série d'une voiture que plus rien ne relève
+            cnx.execute(
+                "DELETE FROM vehicules WHERE utilisateur_id = ? AND id NOT IN (SELECT vehicule_id FROM releves)", (session.utilisateur,)
+            )
+        self.comptes.vider_journal()
+        journal.info("Compte %d déconnecté de My Renault", session.utilisateur)
+
     def choisir_voitures(self, jeton: str, voitures: list[int]) -> None:
         with self.comptes.modifier_compte(jeton, confirmee=False) as (cnx, session):
             cnx.execute("UPDATE vehicules SET suivi = 0 WHERE utilisateur_id = ? AND presente", (session.utilisateur,))
@@ -249,6 +267,7 @@ class Connexions:
             publique = cnx.execute("SELECT valeur FROM cle_publique").fetchone()[0]
             compte = cnx.execute("SELECT identifiant FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()[0]
             cnx.execute("DELETE FROM connexions_renault WHERE utilisateur_id = ?", (session.utilisateur,))
+            cnx.execute("DELETE FROM fermetures WHERE compte = ?", (compte,))  # elle fermerait aussi cette nouvelle session
             cnx.execute(
                 "INSERT INTO connexions_renault (utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, ?, ?)",
                 (session.utilisateur, nommer(publique), chiffrer(publique, compte, acces), date()),

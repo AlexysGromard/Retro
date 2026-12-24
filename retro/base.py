@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS connexions_renault (
     connectee_le TEXT NOT NULL,
     listee_le TEXT                          -- vide tant que les voitures du compte n'ont pas été cherchées
 );
+-- Accès retirés du site, que le collecteur doit encore faire annuler par Renault (24 heures au plus)
+CREATE TABLE IF NOT EXISTS fermetures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compte TEXT NOT NULL,          -- identifiant, nécessaire pour ouvrir l'accès : le compte est peut-être supprimé
+    cle TEXT NOT NULL,
+    acces BLOB NOT NULL,
+    demandee_le INTEGER NOT NULL   -- en secondes
+);
 CREATE TABLE IF NOT EXISTS cle_publique (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     valeur BLOB NOT NULL
@@ -169,6 +177,12 @@ def executer(cnx: sqlite3.Connection, requetes: str) -> None:
         cnx.execute(requete)
 
 
+def preparer_connexion(cnx: sqlite3.Connection) -> None:
+    cnx.execute("PRAGMA foreign_keys = ON")
+    # Une ligne supprimée est remplacée par des zéros. Sinon, une position resterait lisible dans le fichier.
+    cnx.execute("PRAGMA secure_delete = ON")
+
+
 def oui_non(valeur: int | None) -> bool | None:
     return None if valeur is None else bool(valeur)
 
@@ -179,7 +193,7 @@ class Base:
     def __init__(self, chemin: Path) -> None:
         creer(chemin)
         self.cnx = sqlite3.connect(chemin)
-        self.cnx.execute("PRAGMA foreign_keys = ON")
+        preparer_connexion(self.cnx)
 
     def fermer(self) -> None:
         self.cnx.close()
@@ -194,6 +208,28 @@ class Base:
             "SELECT connexions_renault.id, utilisateur_id, identifiant, cle, acces FROM connexions_renault "
             "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL ORDER BY connexions_renault.id"
         ).fetchall()
+
+    def existe(self, connexion: int) -> bool:
+        """Faux si l'utilisateur s'est déconnecté, reconnecté ou a supprimé son compte entre-temps."""
+        return bool(self.cnx.execute("SELECT 1 FROM connexions_renault WHERE id = ?", (connexion,)).fetchone())
+
+    def a_relever(self, connexion: int, vin: str) -> bool:
+        """À vérifier avant de lire la voiture chez Renault, puis avant d'enregistrer la réponse."""
+        return bool(
+            self.cnx.execute(
+                "SELECT 1 FROM vehicules JOIN connexions_renault USING (utilisateur_id) "
+                "WHERE connexions_renault.id = ? AND vin = ? AND suivi",
+                (connexion, vin),
+            ).fetchone()
+        )
+
+    def fermetures(self) -> list[tuple[int, str, str, bytes, int]]:
+        """Accès à faire annuler par Renault : numéro, identifiant du compte, nom de la clé, accès chiffré, date."""
+        return self.cnx.execute("SELECT id, compte, cle, acces, demandee_le FROM fermetures ORDER BY id").fetchall()
+
+    def oublier_fermeture(self, numero: int) -> None:
+        with self.cnx:
+            self.cnx.execute("DELETE FROM fermetures WHERE id = ?", (numero,))
 
     def noter_connexion(self, connexion: int, statut: str, *, fermee: bool = False) -> None:
         """Sans effet si l'utilisateur s'est reconnecté entre-temps. Un accès fermé par Renault ne sert plus : il est effacé."""

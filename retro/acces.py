@@ -84,6 +84,11 @@ class VoituresChoisies(BaseModel):
     vehicules: Annotated[list[Annotated[int, Field(ge=1, le=ID_MAXIMUM)]], Field(max_length=100)]
 
 
+class Depart(BaseModel):
+    # Demander aussi à Renault de fermer les sessions, y compris celle de l'application du téléphone
+    fermer_sessions: Annotated[bool, Field(alias="fermerSessions")]
+
+
 def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     # Sur http://localhost, Safari ignore les cookies « __Host- », et ses anciennes versions les cookies « Secure »
     securise = comptes.origine.startswith("https://")
@@ -255,6 +260,17 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     async def abandonner(session: Connectee) -> dict[str, Any]:
         await connexions.abandonner(session.utilisateur)
         return await run_in_threadpool(connexions.etat, session)
+
+    @routes.post("/renault/deconnexion")
+    async def deconnecter_renault(requete: Request, session: Connectee, choix: Depart) -> dict[str, Any]:
+        await connexions.deconnecter(session.utilisateur, requete.state.jeton, fermer_sessions=choix.fermer_sessions)
+        return await run_in_threadpool(connexions.etat, session)
+
+    @routes.post("/compte/suppression", status_code=204)
+    async def supprimer_compte(requete: Request, reponse: Response, choix: Depart) -> None:
+        utilisateur = await run_in_threadpool(comptes.supprimer_compte, requete.state.jeton, fermer_sessions=choix.fermer_sessions)
+        await connexions.abandonner(utilisateur)  # un mot de passe My Renault peut être en mémoire
+        retirer(reponse, COOKIE_SESSION)
 
     @routes.put("/renault/suivis", status_code=204)
     def choisir_voitures(requete: Request, choix: VoituresChoisies) -> None:
