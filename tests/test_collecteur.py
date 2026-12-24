@@ -340,7 +340,7 @@ def test_rien_n_est_releve_avant_le_choix(reglages, renault):
         lambda: choisir(reglages, "VF1A"),
         lambda: kilometrages(reglages, ALICE) == [5689],
     )
-    assert lire(reglages, "SELECT vin, suivi, transmet FROM vehicules ORDER BY vin") == [("VF1A", 1, 1), ("VF1B", 0, 0), ("VF1C", 0, 1)]
+    assert lire(reglages, "SELECT vin, suivi, transmet FROM vehicules ORDER BY vin") == [("VF1A", 1, 1), ("VF1B", None, 0), ("VF1C", None, 1)]
     assert renault.appels["cockpit", "VF1C"] == 1  # l'essai seulement
 
 
@@ -443,6 +443,136 @@ def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch
     asyncio.run(scenario())
     base.fermer()
     assert lances == [(ALICE, 0), (BOB, 30), (ALICE, 0)]
+
+
+def test_voiture_aux_details_illisibles_sans_bloquer_les_autres(tmp_path):
+    base = ouvrir(tmp_path)
+    ancienne = FauxVehicule("VF1BTEST000004321", COCKPIT, POSITION)
+
+    async def panne():
+        raise RenaultException("détails")
+
+    ancienne.get_details = panne
+    asyncio.run(Collecteur(FauxClient([ancienne, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base, 1).cycle(0))
+    assert releves(base) == [(5689, 47.2, 176)]
+    with pytest.raises(RenaultException):  # et non « aucune voiture »
+        asyncio.run(Collecteur(FauxClient([ancienne]), ouvrir(tmp_path, "autre"), 2).cycle(0))
+
+
+def test_panne_d_un_seul_des_comptes_de_la_personne(tmp_path):
+    # Une personne peut avoir plusieurs comptes chez Renault : une voiture non listée n'est pas forcément partie
+    base = ouvrir(tmp_path)
+    base.vehicule(1, "VF1BTEST000004321", "Twingo", None, None, "t0")
+    client = FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
+    en_panne = FauxCompte([])
+
+    async def panne():
+        raise RenaultException("panne")
+
+    async def comptes():
+        return [FauxCompte(client.vehicules), en_panne]
+
+    en_panne.get_api_vehicles, client.get_api_accounts = panne, comptes
+    asyncio.run(Collecteur(client, base, 1).cycle(0))
+    assert base.cnx.execute("SELECT presente FROM vehicules").fetchall() == [(1,), (1,)]
+
+
+def test_liste_en_panne_sans_arreter_les_releves(tmp_path):
+    client = FauxClient([clio := FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
+    collecteur = Collecteur(client, ouvrir(tmp_path), 1)
+    asyncio.run(collecteur.cycle(0))
+    client.erreur = RenaultException("panne")
+    asyncio.run(collecteur.cycle(DELAI_LISTE))
+    asyncio.run(collecteur.cycle(DELAI_LISTE + 600))
+    assert clio.appels == 3
+    client.erreur = None
+    asyncio.run(collecteur.cycle(DELAI_LISTE + module.PAUSE_MAXIMALE))
+    assert client.listes == 2
+
+
+def test_voiture_decochee_pendant_son_releve(tmp_path):
+    base = ouvrir(tmp_path)
+    clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+
+    async def decocher():
+        with base.cnx:
+            base.cnx.execute("UPDATE vehicules SET suivi = 0")
+        return POSITION
+
+    clio.get_location = decocher
+    asyncio.run(Collecteur(FauxClient([clio]), base, 1).cycle(0))
+    assert releves(base) == []
+
+
+def test_changer_de_compte_my_renault(reglages, renault):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "alice2": personne(voiture("VF1B", "Zoé"))}
+    connecter(reglages, renault, ALICE, "alice")
+    presentes = lambda: lire(reglages, "SELECT vin, suivi FROM vehicules WHERE presente ORDER BY vin")  # noqa: E731
+    collecter(
+        reglages, listees(reglages, 1), lambda: presentes() == [("VF1A", None)], lambda: choisir(reglages, "VF1A"),
+        lambda: kilometrages(reglages, ALICE) == [5689],
+        lambda: connecter(reglages, renault, ALICE, "alice2") and None,
+        listees(reglages, 1),
+        lambda: presentes() == [("VF1B", None)],
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+        lambda: presentes() == [("VF1A", 1)],  # de retour, avec le même choix
+    )
+
+
+def test_services_connectes_actives_plus_tard(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A", transmet=False))
+    connecter(reglages, renault, ALICE, "alice")
+    transmet = lambda: lire(reglages, "SELECT transmet FROM vehicules")  # noqa: E731
+    collecter(
+        reglages, listees(reglages, 1), lambda: transmet() == [(0,)],
+        lambda: renault.comptes["alice"].voitures.update([voiture("VF1A")]),
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: transmet() == [(1,)],
+    )
+
+
+def test_cle_abimee_remplacee_pour_la_connexion_suivante(reglages, renault):
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    (fichier,) = reglages.cles.iterdir()
+    connecter(reglages, renault, ALICE, "alice")
+    fichier.write_text("")
+    publiee = lire(reglages, "SELECT valeur FROM cle_publique")
+    collecter(
+        reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1),
+        lambda: lire(reglages, "SELECT valeur FROM cle_publique") != publiee,
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+    )
+
+
+def test_cle_perdue_pendant_que_retro_tourne(reglages, renault, caplog):
+    caplog.set_level("INFO")
+    renault.comptes["alice"] = personne(voiture("VF1A"))
+    collecter(
+        reglages, lambda: "démarré" in caplog.text,
+        lambda: [f.unlink() for f in reglages.cles.iterdir()] and None,
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        lambda: statut(reglages, ALICE) == ("a_reconnecter", 1),
+        lambda: any(reglages.cles.iterdir()),
+        lambda: connecter(reglages, renault, ALICE, "alice") and None,
+        listees(reglages, 1),
+    )
+
+
+def test_acces_illisible_signale_meme_apres_une_panne_de_la_base(reglages, renault, monkeypatch):
+    connecter(reglages, renault, ALICE, "alice")
+    for fichier in reglages.cles.iterdir():
+        fichier.unlink()
+    noter, pannes = Base.noter_connexion, [sqlite3.OperationalError("disque plein")]
+
+    def bancal(*arguments, **options):
+        if pannes:
+            raise pannes.pop()
+        noter(*arguments, **options)
+
+    monkeypatch.setattr(Base, "noter_connexion", bancal)
+    collecter(reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1))
 
 
 def test_peu_de_voitures_essayees_a_la_fois(reglages, renault):

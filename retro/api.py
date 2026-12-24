@@ -189,7 +189,7 @@ def creer_api(
             # Une voiture qui n'est plus suivie garde son historique. Une voiture jamais choisie n'apparaît pas.
             "SELECT id, modele, transmet IS NOT 0 OR historique AS connecte FROM ("
             "SELECT *, EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id) AS historique "
-            "FROM vehicules WHERE utilisateur_id = ?) WHERE suivi OR historique ORDER BY suivi DESC, connecte DESC, id",
+            "FROM vehicules WHERE utilisateur_id = ?) WHERE suivi OR historique ORDER BY presente AND suivi DESC, connecte DESC, id",
             (session.utilisateur,),
         )
         return [Vehicule(**ligne) for ligne in lignes]

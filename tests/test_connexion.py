@@ -188,6 +188,27 @@ def test_recommencer_repart_pour_dix_minutes(site, renault, monkeypatch):
     assert donner(site).json()["statut"] == "active"
 
 
+@pytest.mark.parametrize("adresses", [[], [ADRESSE]], ids=["sans code", "avec code"])
+@pytest.mark.parametrize("comment", ["annuler", "se déconnecter", "session fermée ailleurs"])
+def test_abandon_pendant_que_renault_repond(site, renault, coffre, adresses, comment):
+    renault.comptes["alice@exemple.fr"] = personne(adresses=adresses)
+    renault.lent = 0.2
+    reponses = []
+    demande = threading.Thread(target=lambda: reponses.append(connecter(site)))
+    demande.start()
+    time.sleep(0.1)
+    if comment == "session fermée ailleurs":
+        with closing(sqlite3.connect(coffre.base)) as cnx, cnx:
+            cnx.execute("DELETE FROM sessions")
+    else:
+        site.delete("/api/renault/connexion" if comment == "annuler" else "/api/session")
+    demande.join()
+    assert reponses[0].status_code in (401, 409)
+    assert acces(coffre) == {} and site.app.state.connexions.tentatives == {}
+    if comment == "annuler":  # l'abandon ne concerne que cette demande
+        assert connecter(site).status_code == 200
+
+
 def test_se_deconnecter_de_retro_abandonne_la_connexion(site, renault):
     renault.comptes["alice@exemple.fr"] = personne(adresses=[ADRESSE])
     appareil_perdu = dict(site.cookies)
@@ -219,6 +240,12 @@ def test_connexions_limitees_par_compte_my_renault(site, renault):
         autre_compte(site)
     assert connecter(site, " Victime@Exemple.fr ", "au hasard").status_code == 429
     assert renault.appels["accounts.login"] == module.CONNEXIONS_PAR_COMPTE
+
+
+@pytest.mark.parametrize("identifiant", ["alice@exemple.fr\u200b", "alíce@exemple.fr", "alice @exemple.fr"])
+def test_identifiant_deguise_refuse(site, renault, identifiant):
+    # Renault y verrait peut-être le même compte, et la limite serait contournée
+    assert connecter(site, identifiant).status_code == 422 and renault.appels == {}
 
 
 def test_connexions_limitees_en_tout(site, renault):
@@ -327,6 +354,19 @@ def test_choisir_ses_voitures_et_pas_celles_d_un_autre(site, coffre):
     assert {vin: v[1] for vin, v in (base.vehicules(alice) | base.vehicules(bob)).items()} == {"VF1A": False, "VF1B": False, "VF1C": False}
     site.put("/api/renault/suivis", json={"vehicules": [zoe]})
     assert [v["id"] for v in site.get("/api/vehicules").json()] == [zoe]
+    base.fermer()
+
+
+def test_tout_decocher_n_est_pas_oublie(site, coffre):
+    base = Base(coffre.base)
+    utilisateur = base.utilisateurs()[compte(site)]
+    clio, partie = (base.vehicule(utilisateur, vin, vin, None, None, "t0", suivi=None) for vin in ("VF1A", "VF1B"))
+    lire = lambda: [(v["id"], v["suivi"]) for v in site.get("/api/renault").json()["vehicules"]]  # noqa: E731
+    assert lire() == [(clio, None), (partie, None)]
+    base.noter_presence(utilisateur, {"VF1A"})
+    assert lire() == [(clio, None)]
+    site.put("/api/renault/suivis", json={"vehicules": []})
+    assert lire() == [(clio, False)] and base.vehicules(utilisateur)["VF1B"][1] is None
     base.fermer()
 
 

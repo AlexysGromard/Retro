@@ -50,8 +50,9 @@ CREATE TABLE IF NOT EXISTS vehicules (
     code_modele TEXT,
     energie TEXT,
     ajoute_le TEXT NOT NULL,
-    suivi INTEGER NOT NULL DEFAULT 1,  -- choisie par son propriétaire, les autres ne sont pas relevées
-    transmet INTEGER,                  -- 0 si elle ne fournit aucune donnée (EF-42), vide si on ne sait pas encore
+    suivi INTEGER,                        -- 1 si son propriétaire l'a choisie, vide s'il n'a encore rien choisi
+    transmet INTEGER,                     -- 0 si elle ne fournit aucune donnée (EF-42), vide si on ne sait pas encore
+    presente INTEGER NOT NULL DEFAULT 1,  -- 0 si elle n'est plus dans le compte My Renault
     UNIQUE (utilisateur_id, vin)
 );
 CREATE TABLE IF NOT EXISTS connexions_renault (
@@ -111,9 +112,10 @@ ALTER TABLE vehicules_neuf RENAME TO vehicules;
 """,
     # Choix des voitures : celles déjà relevées le restent
     ("vehicules", "suivi"): """
-ALTER TABLE vehicules ADD COLUMN suivi INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE vehicules ADD COLUMN suivi INTEGER;
 ALTER TABLE vehicules ADD COLUMN transmet INTEGER;
-UPDATE vehicules SET transmet = EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id);
+ALTER TABLE vehicules ADD COLUMN presente INTEGER NOT NULL DEFAULT 1;
+UPDATE vehicules SET suivi = 1, transmet = EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id);
 """,
 }
 
@@ -167,6 +169,10 @@ def executer(cnx: sqlite3.Connection, requetes: str) -> None:
         cnx.execute(requete)
 
 
+def oui_non(valeur: int | None) -> bool | None:
+    return None if valeur is None else bool(valeur)
+
+
 class Base:
     """Relevés, vus par le collecteur."""
 
@@ -209,7 +215,7 @@ class Base:
         code: str | None,
         energie: str | None,
         maintenant: str,
-        suivi: bool = True,
+        suivi: bool | None = True,
     ) -> int:
         """Numéro de cette voiture pour ce compte, où elle est ajoutée si elle est nouvelle. `suivi` ne change pas ensuite."""
         with self.cnx:
@@ -221,10 +227,18 @@ class Base:
             ).fetchall()
         return lignes[0][0]
 
-    def vehicules(self, utilisateur: int) -> dict[str, tuple[int, bool, bool | None]]:
-        """Voitures du compte, par VIN : numéro, choisie ou non, et ce qu'on sait de ses données."""
+    def vehicules(self, utilisateur: int) -> dict[str, tuple[int, bool | None, bool | None]]:
+        """Voitures du compte, par VIN : numéro, choisie ou non, et si elle transmet des données. None si on ne sait pas."""
         lignes = self.cnx.execute("SELECT vin, id, suivi, transmet FROM vehicules WHERE utilisateur_id = ?", (utilisateur,))
-        return {vin: (numero, bool(suivi), None if transmet is None else bool(transmet)) for vin, numero, suivi, transmet in lignes}
+        return {vin: (numero, oui_non(suivi), oui_non(transmet)) for vin, numero, suivi, transmet in lignes}
+
+    def noter_presence(self, utilisateur: int, vins: set[str]) -> None:
+        """Voitures que le compte My Renault contient aujourd'hui. Les autres gardent leur historique et leur choix."""
+        with self.cnx:
+            self.cnx.executemany(
+                "UPDATE vehicules SET presente = ? WHERE id = ?",
+                [(vin in vins, numero) for vin, (numero, _, _) in self.vehicules(utilisateur).items()],
+            )
 
     def noter_transmet(self, vehicule_id: int, transmet: bool) -> None:
         with self.cnx:

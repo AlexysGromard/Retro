@@ -67,7 +67,8 @@ class NomChoisi(BaseModel):
 
 
 class Identifiants(BaseModel):
-    identifiant: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)]
+    # Sans caractère invisible ou déguisé, qui ferait compter à part les essais sur un même compte
+    identifiant: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[!-~]+$")]
     mot_de_passe: Annotated[SecretStr, Field(alias="motDePasse", min_length=1, max_length=256)]
 
 
@@ -163,9 +164,10 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     @routes.delete("/session", status_code=204)
     async def deconnecter(requete: Request, reponse: Response) -> None:
         jeton = requete.cookies.get(COOKIE_SESSION)
-        if ouverte := await run_in_threadpool(comptes.session, jeton):
-            await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
+        ouverte = await run_in_threadpool(comptes.session, jeton)
         await run_in_threadpool(comptes.fermer_session, jeton)
+        if ouverte:
+            await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
         retirer(reponse, COOKIE_SESSION)
 
     @routes.post("/inscription/options")

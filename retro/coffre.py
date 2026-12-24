@@ -88,7 +88,7 @@ class Coffre:
     cles: Path  # dossier
 
     def preparer(self) -> None:
-        """Publie une clé si besoin. À appeler par le collecteur : le site ne propose pas de se connecter avant."""
+        """Publie une clé si celle du site manque ou ne s'ouvre plus. À appeler par le collecteur : sans clé, le site attend."""
         self._changer(seulement_si_absente=True)
         if anciennes := [f for f in self.cles.iterdir() if ANCIENNE_CLE.fullmatch(f.name)]:
             journal.warning(
@@ -117,7 +117,7 @@ class Coffre:
             with cnx:
                 cnx.execute("BEGIN IMMEDIATE")  # aucune connexion ne se fait avec la clé qui va être remplacée
                 publiee = cnx.execute("SELECT valeur FROM cle_publique").fetchone()
-                if seulement_si_absente and publiee and self._fichier(nommer(publiee[0])).exists():
+                if seulement_si_absente and publiee and self._utilisable(nommer(publiee[0])):
                     return 0
                 publique = self._creer_cle()
                 gardees = {nommer(publique)}
@@ -158,11 +158,21 @@ class Coffre:
             raise CoffreError("Nom de clé inattendu dans la base.")
         return self.cles / nom
 
+    def _utilisable(self, nom: str) -> bool:
+        try:
+            self._lire_cle(nom)
+            return True
+        except CoffreError:
+            return False
+
     def _lire_cle(self, nom: str) -> X25519PrivateKey:
         chemin = self._fichier(nom)
         try:
             if chemin.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
                 raise CoffreError(f"{chemin} est lisible par d'autres utilisateurs. Corrigez avec « chmod 600 {chemin} ».")
-            return X25519PrivateKey.from_private_bytes(bytes.fromhex(chemin.read_text(encoding="utf-8")))
+            privee = X25519PrivateKey.from_private_bytes(bytes.fromhex(chemin.read_text(encoding="utf-8")))
+            if nommer(privee.public_key().public_bytes_raw()) != nom:
+                raise ValueError("autre clé")
+            return privee
         except (OSError, ValueError) as exc:
             raise CoffreError(f"Clé {chemin} introuvable ou abîmée : remettez-la en place, ou reconnectez-vous sur le site.") from exc

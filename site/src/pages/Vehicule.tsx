@@ -7,6 +7,7 @@ import { Heros } from '../composants/Heros'
 import { Message } from '../composants/Message'
 import { chargerFiche, chargerVehicules, type Fiche } from '../donnees/api'
 import type { StatutRenault } from '../donnees/acces'
+import { A_VALIDER } from '../donnees/renault'
 import { useActualisation } from '../donnees/useActualisation'
 import styles from './Vehicule.module.css'
 
@@ -30,6 +31,7 @@ export function Vehicule({ renault }: { renault: StatutRenault | null }) {
             ? <Message titre="Choisissez votre voiture" lien={{ href: '#my-renault', texte: 'Choisir ma voiture' }}>
                 Votre compte My Renault est connecté. Il reste à dire quelles voitures suivre.
               </Message>
+            : renault === 'a_valider' ? <Message titre="Renault attend quelque chose de vous">{A_VALIDER}</Message>
             : <Message titre="Connectez votre voiture" lien={{ href: '#my-renault', texte: 'Connecter ma voiture' }}>
                 Il vous faut le compte de l'application My Renault, avec votre voiture déjà ajoutée. Rétro relèvera ensuite son
                 kilométrage et sa position.
@@ -69,7 +71,7 @@ function Interruption({ renault }: { renault: StatutRenault | null }) {
   return (
     <p role="status" className={styles.coupure}>
       {renault === 'a_valider'
-        ? 'Renault attend quelque chose de vous. Connectez-vous sur le site ou l\'application My Renault et faites ce qui est demandé : les relevés reprendront tout seuls.'
+        ? `Renault attend quelque chose de vous. ${A_VALIDER}`
         : <>Les relevés sont arrêtés, votre historique est gardé. <a href="#my-renault">{renault ? 'Me reconnecter à My Renault' : 'Connecter mon compte My Renault'}</a></>}
     </p>
   )

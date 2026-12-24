@@ -262,7 +262,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton chiffré, effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
-- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur), `transmet` (fournit des données ou non), `capacites`.
+- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
 

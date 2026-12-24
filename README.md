@@ -56,7 +56,7 @@ propriétaire, le nouveau part d'un historique vide.
 ### 3. Connecter son compte My Renault
 
 Sur le site, choisir « Connecter ma voiture », puis donner l'identifiant et le mot de passe de l'application
-My Renault. Si Renault envoie un code par e-mail, le site le demande. Rétro cherche ensuite les voitures du compte :
+My Renault. Pour l'instant, seuls les comptes ouverts en France sont acceptés. Si Renault envoie un code par e-mail, le site le demande. Rétro cherche ensuite les voitures du compte :
 cocher celles à suivre. Leur premier relevé arrive dans la minute, et elles restent invisibles pour les autres comptes
 Rétro. La page « Mes voitures » permet de changer ce choix.
 

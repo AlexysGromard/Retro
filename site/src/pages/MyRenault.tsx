@@ -4,8 +4,8 @@ import { Bouton } from '../composants/Bouton'
 import { Panneau } from '../composants/Panneau'
 import { demanderPasskey } from '../donnees/acces'
 import {
-  abandonnerConnexion, attendLaCollecte, choisirVoitures, cocheesAuDepart, connecterRenault, demanderCode, donnerCode,
-  lireRenault, type EtatRenault,
+  A_VALIDER, abandonnerConnexion, attendLaCollecte, choisirVoitures, cocheesAuDepart, connecterRenault, demanderCode,
+  donnerCode, jamaisChoisi, lireRenault, type EtatRenault,
 } from '../donnees/renault'
 import { useActualisation } from '../donnees/useActualisation'
 import { useDemande } from '../donnees/useDemande'
@@ -61,14 +61,10 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
 
   async function connecter(evenement: FormEvent) {
     evenement.preventDefault()
-    const reussi = await agir(async (annulation) => {
-      if (!etat.confirme) await demanderPasskey('connexion', annulation)
-      try {
-        await connecterRenault(identifiant, motDePasse)
-      } finally {
-        setMotDePasse('')
-      }
-    }, true)
+    // À part : après l'envoi du mot de passe, « Annuler » n'arrêterait plus Renault
+    if (!etat.confirme && !(await agir((annulation) => demanderPasskey('connexion', annulation), true))) return
+    const reussi = await agir(() => connecterRenault(identifiant, motDePasse))
+    setMotDePasse('')
     if (reussi) onFini()
   }
 
@@ -83,7 +79,7 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
         <p className={styles.doux}>Rétro est un projet indépendant, qui n'est pas fait par Renault.</p>
       </Panneau>
       <Panneau titre="Votre compte My Renault">
-        <p className={styles.doux}>Les mêmes identifiants que dans l'application My Renault, où votre voiture doit déjà être ajoutée.</p>
+        <p className={styles.doux}>Les mêmes identifiants que dans l'application My Renault, où votre voiture doit déjà être ajoutée. Pour l'instant, Rétro n'accepte que les comptes ouverts en France.</p>
         {etat.pret ? (
           <form className={styles.saisie} onSubmit={(e) => void connecter(e)}>
             <label htmlFor="identifiant">Adresse e-mail</label>
@@ -166,14 +162,17 @@ function Voitures({ etat, occupe, agir }: Etape) {
   const [coches, setCoches] = useState<number[]>()
   const { vehicules } = etat
   const cochees = coches ?? cocheesAuDepart(vehicules)
-  const premiereFois = !vehicules.some((v) => v.suivi)
+  const premiereFois = jamaisChoisi(vehicules)
 
   async function enregistrer(evenement: FormEvent) {
     evenement.preventDefault()
     if (await agir(() => choisirVoitures(cochees))) location.hash = ''
   }
 
-  if (!vehicules.length) {
+  if (!etat.listee && etat.statut === 'a_valider') {
+    return <Panneau titre="Renault attend quelque chose de vous"><p role="status" className={styles.doux}>{A_VALIDER}</p></Panneau>
+  }
+  if (!etat.listee || !vehicules.length) {
     return (
       <Panneau titre={etat.listee ? 'Aucune voiture' : 'Recherche de vos voitures…'}>
         <p role="status" className={styles.doux}>

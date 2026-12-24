@@ -4,15 +4,16 @@ import { attendLaCollecte, cocheesAuDepart, connecterRenault, donnerCode, type E
 
 afterEach(() => vi.unstubAllGlobals())
 
-const voiture = (id: number, suivi: boolean, transmet: boolean | null): VoitureRenault => ({ id, modele: null, suivi, transmet })
+const voiture = (id: number, suivi: boolean | null, transmet: boolean | null): VoitureRenault => ({ id, modele: null, suivi, transmet })
 
 describe('cocheesAuDepart', () => {
   it('propose la première fois les voitures qui transmettent, ou dont on ne sait rien', () => {
-    expect(cocheesAuDepart([voiture(1, false, true), voiture(2, false, false), voiture(3, false, null)])).toEqual([1, 3])
+    expect(cocheesAuDepart([voiture(1, null, true), voiture(2, null, false), voiture(3, null, null)])).toEqual([1, 3])
   })
 
   it('respecte ensuite le choix déjà fait', () => {
-    expect(cocheesAuDepart([voiture(1, false, true), voiture(2, true, false)])).toEqual([2])
+    expect(cocheesAuDepart([voiture(1, null, true), voiture(2, true, false)])).toEqual([2])
+    expect(cocheesAuDepart([voiture(1, false, true), voiture(2, false, true)])).toEqual([])
   })
 })
 

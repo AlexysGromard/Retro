@@ -97,12 +97,24 @@ class Collecteur:
                 echec = echec if indisponible(exc) else exc  # une personne peut avoir un compte vide à côté du bon
         if echec and not vehicules:
             raise echec  # ne pas annoncer « aucune voiture » pour une panne
+        panne = None
         for vehicule in vehicules.values():
-            self.enregistrer_vehicule(vehicule, await vehicule.get_details(), suivi=False)
-        inconnues = [(vin, numero) for vin, (numero, _, transmet) in self.base.vehicules(self.utilisateur).items() if transmet is None]
-        for vin, numero in inconnues[:ESSAIS_MAXIMUM]:
-            if vin in vehicules:
-                await self.essayer(vehicules[vin], numero)
+            try:
+                self.enregistrer_vehicule(vehicule, await vehicule.get_details(), suivi=None)
+            except POUR_TOUT_LE_COMPTE:
+                raise
+            except RenaultException as exc:
+                panne = exc
+                journal.warning("Voiture illisible (%s), nouvel essai demain", resumer(exc))
+        connues = self.base.vehicules(self.utilisateur)
+        if panne and not connues.keys() & vehicules.keys():
+            raise panne
+        if not echec:
+            self.base.noter_presence(self.utilisateur, set(vehicules))
+        # Les services connectés ont pu être activés depuis. Celles qui sont suivies seront relevées de toute façon.
+        a_essayer = [vin for vin, (_, suivi, transmet) in connues.items() if vin in vehicules and not suivi and not transmet]
+        for vin in sorted(a_essayer, key=lambda vin: connues[vin][2] is not None)[:ESSAIS_MAXIMUM]:
+            await self.essayer(vehicules[vin], connues[vin][0])
         self.vehicules, self.sans_donnees = vehicules, set()
         self.base.noter_liste(self.connexion, maintenant())
         journal.info("Compte %d : %d véhicule(s) chez Renault", self.utilisateur, len(vehicules))
@@ -122,7 +134,7 @@ class Collecteur:
             return
         self.base.noter_transmet(numero, False)
 
-    def enregistrer_vehicule(self, vehicule, details, suivi: bool = True) -> int:
+    def enregistrer_vehicule(self, vehicule, details, suivi: bool | None = True) -> int:
         return self.base.vehicule(
             self.utilisateur,
             vehicule.vin,
@@ -163,6 +175,8 @@ class Collecteur:
                 "demain" if definitif else "au prochain cycle",
             )
             return
+        if not self.base.vehicules(self.utilisateur)[vehicule.vin][1]:
+            return  # décochée pendant la lecture
         nouveau = self.base.enregistrer(numero, Etat(**valeurs), maintenant())
         self.base.noter_transmet(numero, True)
         journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
@@ -171,8 +185,14 @@ class Collecteur:
         """Fait ce qui est dû à cette heure. Renvoie False si Renault n'a pas été sollicité."""
         appele = False
         if horloge >= self.prochaine_liste:
-            await self.lister()
             self.prochaine_liste, appele = horloge + DELAI_LISTE, True
+            try:
+                await self.lister()
+            except Exception as exc:
+                self.prochaine_liste = horloge + PAUSE_MAXIMALE if self.vehicules else 0
+                if isinstance(exc, POUR_TOUT_LE_COMPTE) or not self.vehicules:
+                    raise
+                journal.warning("Liste des voitures indisponible (%s), relevés avec la précédente", resumer(exc))
         choisis = {vin for vin, (_, suivi, _) in self.base.vehicules(self.utilisateur).items() if suivi}
         dus = [vin for vin in self.vehicules if vin in choisis and vin not in self.sans_donnees]
         # Plus un compte suit de voitures, plus elles sont relevées lentement
@@ -247,6 +267,7 @@ class Collecte:
         self.base, self.coffre, self.intervalle = base, coffre, intervalle
         self.taches: dict[int, asyncio.Task[None]] = {}  # par numéro de connexion
         self.illisibles: dict[int, str] = {}
+        self.cle_suspecte = False
 
     async def ajuster(self, decalage: float = 0) -> None:
         """Lance la collecte des nouveaux accès, et arrête celle des accès remplacés ou supprimés."""
@@ -261,9 +282,9 @@ class Collecte:
             except (CoffreError, OSError) as exc:
                 # Jamais effacé : la clé peut être remise en place, et la collecte reprendra toute seule
                 if self.illisibles.get(numero) != str(exc):
-                    self.illisibles[numero] = str(exc)
-                    journal.error("%s", exc)
                     self.base.noter_connexion(numero, "a_reconnecter")
+                    journal.error("%s", exc)
+                    self.illisibles[numero], self.cle_suspecte = str(exc), True
                 continue
             attente = decalage * len(self.taches)
             self.taches[numero] = tache = asyncio.create_task(
@@ -292,6 +313,9 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
         while not arret.is_set():
             # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
             try:
+                if collecte.cle_suspecte:  # sinon, se reconnecter sur le site ne servirait à rien
+                    await asyncio.to_thread(reglages.coffre.preparer)
+                    collecte.cle_suspecte = False
                 if not pret:
                     await asyncio.to_thread(reglages.coffre.preparer)  # peut prendre dix secondes : le site répond pendant ce temps
                     await collecte.ajuster(DECALAGE)

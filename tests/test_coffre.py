@@ -111,7 +111,7 @@ def test_cle_lisible_par_d_autres_refusee(mon_coffre):
         ouvrir(mon_coffre)
 
 
-@pytest.mark.parametrize("contenu", ["", "pas une clé", "ab"])
+@pytest.mark.parametrize("contenu", ["", "pas une clé", "ab", "12" * 32], ids=["vide", "texte", "courte", "autre clé"])
 def test_cle_abimee_expliquee(mon_coffre, contenu):
     deposer(mon_coffre)
     (fichier,) = mon_coffre.cles.iterdir()

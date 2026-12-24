@@ -5,8 +5,8 @@ import { lire } from './api'
 export interface VoitureRenault {
   id: number
   modele: string | null
-  /** Choisie par l'utilisateur : les autres ne sont pas relevées */
-  suivi: boolean
+  /** Choisie par l'utilisateur : les autres ne sont pas relevées. null s'il n'a encore rien choisi. */
+  suivi: boolean | null
   /** null si on ne sait pas encore */
   transmet: boolean | null
 }
@@ -55,8 +55,12 @@ export async function choisirVoitures(vehicules: number[]): Promise<void> {
   await envoyer('PUT', '/renault/suivis', { vehicules })
 }
 
+export const jamaisChoisi = (vehicules: VoitureRenault[]) => vehicules.every((v) => v.suivi === null)
+
 /** Voitures cochées à l'ouverture : celles déjà suivies ou, la première fois, toutes celles qui transmettent. */
 export function cocheesAuDepart(vehicules: VoitureRenault[]): number[] {
-  const suivies = vehicules.filter((v) => v.suivi)
-  return (suivies.length ? suivies : vehicules.filter((v) => v.transmet !== false)).map((v) => v.id)
+  const premiereFois = jamaisChoisi(vehicules)
+  return vehicules.filter((v) => (premiereFois ? v.transmet !== false : v.suivi)).map((v) => v.id)
 }
+
+export const A_VALIDER = 'Connectez-vous sur le site ou l\'application My Renault et faites ce qui est demandé : les relevés reprendront tout seuls.'

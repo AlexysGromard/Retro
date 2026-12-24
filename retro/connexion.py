@@ -26,6 +26,7 @@ from renault_api.gigya.models import GigyaTfaEmail
 from renault_api.renault_session import RenaultSession
 from starlette.concurrency import run_in_threadpool
 
+from retro.base import oui_non
 from retro.coffre import chiffrer, nommer
 from retro.comptes import Comptes, Session, date
 from retro.defis import Essais, Refus
@@ -68,6 +69,7 @@ class Connexions:
         self.comptes = comptes
         self.tentatives: dict[int, Tentative] = {}  # par compte Rétro
         self.occupes: set[int] = set()
+        self.abandons: set[int] = set()  # demandés pendant que Renault répond
         self.essais = Essais(CONNEXIONS_PAR_COMPTE, 3600, TROP_DE_CONNEXIONS)
         self.essais_en_tout = Essais(CONNEXIONS_EN_TOUT, 3600, TROP_DE_CONNEXIONS)
         self.blocages = Essais(1, DUREE_BLOCAGE, BLOCAGE)
@@ -87,7 +89,7 @@ class Connexions:
                 "SELECT statut, listee_le FROM connexions_renault WHERE utilisateur_id = ?", (session.utilisateur,)
             ).fetchone()
             voitures = cnx.execute(
-                "SELECT id, modele, suivi, transmet FROM vehicules WHERE utilisateur_id = ? ORDER BY id", (session.utilisateur,)
+                "SELECT id, modele, suivi, transmet FROM vehicules WHERE utilisateur_id = ? AND presente ORDER BY id", (session.utilisateur,)
             ).fetchall()
         tentative = self.tentatives.get(session.utilisateur)
         return {
@@ -98,7 +100,7 @@ class Connexions:
             "adresses": [a.obfuscated or "Adresse masquée" for a in tentative.adresses] if tentative else None,
             "adresse": tentative and tentative.choisie,
             "vehicules": [
-                {"id": numero, "modele": modele, "suivi": bool(suivi), "transmet": None if transmet is None else bool(transmet)}
+                {"id": numero, "modele": modele, "suivi": oui_non(suivi), "transmet": oui_non(transmet)}
                 for numero, modele, suivi, transmet in voitures
             ],
         }
@@ -111,7 +113,7 @@ class Connexions:
                 raise Refus("La collecte n'a pas encore démarré. Vérifiez que Rétro est bien lancé, puis réessayez.", 503)
             personne = hashlib.sha256(identifiant.casefold().encode()).hexdigest()
             self._compter(utilisateur, personne)
-            await self.abandonner(utilisateur)
+            await self._oublier(utilisateur)
             web = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
             tentative = Tentative(web, RenaultSession(web, locale=PAYS), personne)
             try:
@@ -128,7 +130,10 @@ class Connexions:
                         if len(tentative.adresses) == 1:
                             await self._envoyer(tentative, 0)
                 if not tentative.adresses:
-                    await self._enregistrer(jeton, tentative.renault)
+                    await self._enregistrer(utilisateur, jeton, tentative.renault)
+                elif await run_in_threadpool(self.comptes.session, jeton) is None:
+                    raise Refus("Connectez-vous", 401)
+                self._verifier_abandon(utilisateur)
             except BaseException:
                 await web.close()
                 raise
@@ -167,10 +172,16 @@ class Connexions:
                         raise CodeFaux("Code incorrect. Vérifiez le dernier e-mail reçu, puis réessayez.", 422) from None
                     except PendingTwoFactorAuthenticationException:  # Renault demande encore un code
                         raise Refus(RECOMMENCER, 502) from None
-                await self._enregistrer(jeton, tentative.renault)
-            await self.abandonner(utilisateur)
+                await self._enregistrer(utilisateur, jeton, tentative.renault)
+            await self._oublier(utilisateur)
 
     async def abandonner(self, utilisateur: int) -> None:
+        """Demandé par l'utilisateur, à tout moment."""
+        if utilisateur in self.occupes:
+            self.abandons.add(utilisateur)
+        await self._oublier(utilisateur)
+
+    async def _oublier(self, utilisateur: int) -> None:
         """Oublie la connexion en cours, et le mot de passe avec elle."""
         if tentative := self.tentatives.pop(utilisateur, None):
             if tentative.minuteur and tentative.minuteur is not asyncio.current_task():
@@ -179,11 +190,11 @@ class Connexions:
 
     async def fermer(self) -> None:
         for utilisateur in list(self.tentatives):
-            await self.abandonner(utilisateur)
+            await self._oublier(utilisateur)
 
     def choisir_voitures(self, jeton: str, voitures: list[int]) -> None:
         with self.comptes.modifier_compte(jeton, confirmee=False) as (cnx, session):
-            cnx.execute("UPDATE vehicules SET suivi = 0 WHERE utilisateur_id = ?", (session.utilisateur,))
+            cnx.execute("UPDATE vehicules SET suivi = 0 WHERE utilisateur_id = ? AND presente", (session.utilisateur,))
             cnx.executemany(
                 "UPDATE vehicules SET suivi = 1 WHERE id = ? AND utilisateur_id = ?", [(v, session.utilisateur) for v in voitures]
             )
@@ -213,14 +224,19 @@ class Connexions:
 
     async def _expirer(self, utilisateur: int) -> None:
         await asyncio.sleep(DUREE_TENTATIVE)
-        await self.abandonner(utilisateur)
+        await self._oublier(utilisateur)
 
     async def _envoyer(self, tentative: Tentative, numero: int) -> None:
         tentative.envois += 1
         await tentative.renault.request_two_factor_auth_code(tentative.adresses[numero].id)
         tentative.choisie = numero
 
-    async def _enregistrer(self, jeton: str, renault: RenaultSession) -> None:
+    def _verifier_abandon(self, utilisateur: int) -> None:
+        if utilisateur in self.abandons:
+            raise Refus("Connexion annulée.", 409)
+
+    async def _enregistrer(self, utilisateur: int, jeton: str, renault: RenaultSession) -> None:
+        self._verifier_abandon(utilisateur)
         if not renault.login_token:
             raise Refus(RECOMMENCER, 502)
         await run_in_threadpool(self._ecrire, jeton, {"locale": PAYS, "login_token": renault.login_token})
@@ -248,6 +264,7 @@ class Connexions:
             yield
         finally:
             self.occupes.discard(utilisateur)
+            self.abandons.discard(utilisateur)
 
     @asynccontextmanager
     async def _fermer_si_echec(self, utilisateur: int) -> AsyncIterator[None]:
@@ -256,7 +273,7 @@ class Connexions:
         except CodeFaux:
             raise
         except BaseException:
-            await self.abandonner(utilisateur)
+            await self._oublier(utilisateur)
             raise
 
     @asynccontextmanager
