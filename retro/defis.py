@@ -12,6 +12,10 @@ DEFIS_MAXIMUM = 10_000
 # Freine un robot qui essaie des codes au hasard (ENF-08), même si leur longueur suffit à les protéger
 ESSAIS_MAXIMUM = 10
 DUREE_ESSAIS = 15 * 60
+# Sans cette limite, un robot effacerait les demandes des autres en remplissant la mémoire
+DEMANDES_MAXIMUM = 60
+DEMANDES_PAR_RESEAU = 600
+TROP_DE_DEMANDES = "Trop de demandes. Réessayez dans cinq minutes."
 TROP_D_ESSAIS = "Trop d'essais. Réessayez dans un quart d'heure."
 
 Usage = Literal["inscription", "connexion", "ajout", "recuperation"]
@@ -72,14 +76,16 @@ class Essais:
         self.dates: dict[str, list[float]] = {}
 
     def _recents(self) -> dict[str, list[float]]:
-        recents = {cle: [d for d in dates if d > time.time() - self.duree] for cle, dates in self.dates.items()}
+        debut = time.time() - self.duree
+        recents = {cle: [d for d in dates if d > debut] for cle, dates in self.dates.items()}
         self.dates = {cle: dates for cle, dates in recents.items() if dates}
         return self.dates
 
     def verifier(self, cle: str) -> None:
         """À appeler avant l'essai : un essai juste est refusé aussi, sinon un robot ne serait pas freiné."""
-        with self.verrou:
-            if len(self._recents().get(cle, [])) >= self.maximum:
+        debut = time.time() - self.duree
+        with self.verrou:  # sans parcourir les autres clés : un robot peut en remplir des milliers
+            if sum(date > debut for date in self.dates.get(cle, [])) >= self.maximum:
                 raise Refus(self.refus, 429)
 
     def noter(self, cle: str) -> None:

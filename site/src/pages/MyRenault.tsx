@@ -76,10 +76,17 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
   )
 }
 
+const PASSKEY_DEMANDEE = "Votre appareil vous demandera d'abord votre passkey."
+
 interface Etape {
   etat: EtatRenault
   occupe: boolean
   agir: (action: (annulation: AbortSignal) => Promise<unknown>, passkey?: boolean) => Promise<boolean>
+}
+
+/** Redemande la passkey si elle date. À part : après l'envoi d'un mot de passe, « Annuler » n'arrêterait plus Renault. */
+async function confirmer({ confirme }: EtatRenault, agir: Etape['agir']): Promise<boolean> {
+  return confirme || agir((annulation) => demanderPasskey('connexion', annulation), true)
 }
 
 function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void }) {
@@ -88,8 +95,7 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
 
   async function connecter(evenement: FormEvent) {
     evenement.preventDefault()
-    // À part : après l'envoi du mot de passe, « Annuler » n'arrêterait plus Renault
-    if (!etat.confirme && !(await agir((annulation) => demanderPasskey('connexion', annulation), true))) return
+    if (!(await confirmer(etat, agir))) return
     const reussi = await agir(() => connecterRenault(identifiant, motDePasse))
     setMotDePasse('')
     if (reussi) onFini()
@@ -123,7 +129,7 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
             <label htmlFor="mot-de-passe">Mot de passe</label>
             <input id="mot-de-passe" type="password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} disabled={occupe}
               autoComplete="off" maxLength={256} required />
-            {!etat.confirme && <p className={styles.doux}>Votre appareil vous demandera d'abord votre passkey.</p>}
+            {!etat.confirme && <p className={styles.doux}>{PASSKEY_DEMANDEE}</p>}
             <div className={styles.boutons}>
               <Bouton type="submit" disabled={occupe}>{occupe ? 'Connexion en cours…' : 'Me connecter à My Renault'}</Bouton>
             </div>
@@ -201,7 +207,7 @@ function Voitures({ etat, occupe, agir }: Etape) {
 
   async function enregistrer(evenement: FormEvent) {
     evenement.preventDefault()
-    if (await agir(() => choisirVoitures(cochees))) location.hash = ''
+    if (await confirmer(etat, agir) && await agir(() => choisirVoitures(etat.compte, cochees))) location.hash = ''
   }
 
   if (!etat.listee && etat.statut === 'a_valider') {
@@ -232,6 +238,7 @@ function Voitures({ etat, occupe, agir }: Etape) {
             </span>
           </label>
         ))}
+        {!etat.confirme && <p className={styles.doux}>{PASSKEY_DEMANDEE}</p>}
         <div className={styles.boutons}>
           <Bouton type="submit" disabled={occupe || (premiereFois && !cochees.length)}>{premiereFois ? 'Suivre ces voitures' : 'Enregistrer'}</Bouton>
         </div>

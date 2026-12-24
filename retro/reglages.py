@@ -3,6 +3,7 @@
 import os
 import re
 from dataclasses import dataclass
+from ipaddress import ip_network
 from pathlib import Path
 
 from retro.coffre import Coffre
@@ -23,6 +24,21 @@ class Mentions:
     hebergeur: str = ""
 
 
+def lire_proxy(texte: str) -> str:
+    """Adresse du serveur web placé devant Rétro, seul cru quand il dit d'où vient un visiteur.
+
+    Croire n'importe qui laisserait un robot changer d'adresse à chaque essai, et contourner les limites (ENF-08).
+    """
+    try:
+        if texte and (reseau := ip_network(texte)).num_addresses > 1 and not reseau.is_private:
+            raise ValueError
+    except ValueError:
+        raise ValueError(
+            "RETRO_PROXY doit être l'adresse IP du serveur web placé devant Rétro, ou son réseau privé, par exemple 172.18.0.1."
+        ) from None
+    return texte
+
+
 @dataclass(frozen=True)
 class Reglages:
     base: Path
@@ -32,6 +48,7 @@ class Reglages:
     adresse: str = "127.0.0.1"
     origine: str = "http://localhost:8000"
     mentions: Mentions = Mentions()
+    proxy: str = ""
 
     @property
     def coffre(self) -> Coffre:
@@ -63,4 +80,5 @@ class Reglages:
             adresse=os.environ.get("RETRO_ADRESSE", "127.0.0.1"),
             origine=origine,
             mentions=Mentions(*(os.environ.get(f"RETRO_{nom}", "").strip() for nom in ("RESPONSABLE", "CONTACT", "HEBERGEUR"))),
+            proxy=lire_proxy(os.environ.get("RETRO_PROXY", "").strip()),
         )

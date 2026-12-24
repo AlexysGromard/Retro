@@ -151,6 +151,42 @@ def test_changer_de_cle(mon_coffre, changer, capsys):
     assert "jeton-secret" not in capsys.readouterr().out
 
 
+def test_changer_de_cle_efface_les_anciens_acces_des_fichiers(mon_coffre, changer, caplog):
+    """Sinon, avec l'ancienne clé, une copie de la base faite plus tard les ouvrirait encore."""
+    site = Base(mon_coffre.base)  # Rétro tourne : SQLite ne vide pas le journal tout seul
+    deposer(mon_coffre)
+    ((ancien,),) = requete(mon_coffre, "SELECT acces FROM connexions_renault")
+    fichiers = [f for f in mon_coffre.base.parent.iterdir() if f.is_file()]
+    assert any(ancien in f.read_bytes() for f in fichiers)
+    assert changer() == 0
+    assert not any(ancien in f.read_bytes() for f in fichiers) and not caplog.text
+    lecture = site.cnx.execute("SELECT 1 FROM utilisateurs")  # une lecture en cours empêche de vider le journal
+    assert lecture.fetchone() and changer() == 0
+    assert "relancez" in caplog.text
+    lecture.close()
+    site.fermer()
+
+
+def test_cle_changee_meme_si_le_journal_ne_se_vide_pas(mon_coffre, changer, monkeypatch, capsys, caplog):
+    """Disque plein, par exemple : le changement est déjà enregistré, l'ancienne clé doit donc disparaître."""
+    deposer(mon_coffre)
+    ancienne = noms(mon_coffre)
+
+    class EnPanne(sqlite3.Connection):
+        def execute(self, texte, *valeurs):
+            if "wal_checkpoint" in texte:
+                raise sqlite3.OperationalError("database or disk is full")
+            return super().execute(texte, *valeurs)
+
+    vraie = sqlite3.connect
+    monkeypatch.setattr(coffre.sqlite3, "connect", lambda *a, **k: vraie(*a, **k, factory=EnPanne))
+    assert changer() == 0
+    monkeypatch.undo()
+    assert "Clé changée" in capsys.readouterr().out and "relancez" in caplog.text
+    assert len(noms(mon_coffre)) == 1 and noms(mon_coffre) != ancienne
+    assert ouvrir(mon_coffre) == {"retro-un": ACCES}
+
+
 def test_changer_de_cle_garde_celle_d_un_acces_illisible(mon_coffre, changer, tmp_path, capsys):
     deposer(mon_coffre)
     (perdue,) = mon_coffre.cles.iterdir()

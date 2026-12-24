@@ -62,7 +62,7 @@ uv run python -m retro.comptes                     # sans Docker
 Plusieurs personnes peuvent créer un compte, et chacune ne voit que ses voitures. Si une voiture change de
 propriétaire, le nouveau part d'un historique vide.
 
-**Ne pas encore mettre Rétro en ligne** : tout le monde pourrait s'y inscrire.
+**Ne pas encore mettre Rétro en ligne** : tout le monde pourrait s'y inscrire (ticket #26).
 
 ### 3. Connecter son compte My Renault
 
@@ -179,7 +179,17 @@ fois sur le site, l'historique est gardé. Supprimer ensuite l'ancien accès :
 - sans Docker, le dossier `secrets` du projet et, dans `~/.config/retro/cles`, les fichiers au nom de 16 caractères ;
 - avec Docker, le volume `retro_secrets` : `docker volume rm retro_secrets`.
 
+### Derrière un serveur web
+
+En ligne, Rétro est placé derrière un serveur web qui s'occupe du HTTPS. Régler alors `RETRO_ORIGINE`, l'adresse du site,
+et `RETRO_PROXY`, l'adresse IP de ce serveur web **telle que Rétro la voit** : avec Docker, souvent celle de la passerelle du
+réseau, donnée par `docker network inspect retro_default`. Sans ce réglage, les essais de tous les visiteurs sont comptés
+ensemble, et un seul robot peut bloquer les autres. Le serveur web doit écrire lui-même l'en-tête `X-Forwarded-For`.
+
 ### Si un accès est volé
+
+Si plusieurs comptes ou le serveur sont touchés, suivre plutôt [docs/incident.md](docs/incident.md), qui commence par tout
+couper. Pour un seul compte :
 
 Changer de clé ne suffit pas : le voleur a peut-être déjà lu le jeton.
 
@@ -204,12 +214,15 @@ voleur venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la
 ## Ce que le chiffrement des positions ne couvre pas
 
 - Rétro voit chaque position au moment où il la relève, et garde un accès à My Renault, qui donne la dernière.
-- Les dates, le kilométrage et le carburant restent lisibles dans la base, ainsi que la date de chaque position.
+- Les dates, le kilométrage, le carburant, le numéro de série, le modèle et le nom des passkeys restent lisibles dans la base.
+- Quelqu'un qui peut modifier la base peut y mettre sa propre clé, et lire les positions suivantes, pas les anciennes.
 - Le site est servi par Rétro : s'il était modifié par un pirate, il pourrait voler la clé quand on ouvre ses positions.
 - Le serveur fournit le fond de carte : il voit passer les zones affichées, sans les enregistrer.
 - La clé ne se change pas. Si un code ou une passkey a été volé avec une copie de la base, l'historique est lisible.
 - Le navigateur garde la clé jusqu'à la déconnexion : se déconnecter sur un ordinateur partagé.
 - Un autre programme servi sur `localhost` pourrait demander la même passkey : n'y confirmer que Rétro.
+
+Ce qui a été contrôlé, avec les preuves et les limites connues : [docs/securite.md](docs/securite.md).
 
 ## Développer
 

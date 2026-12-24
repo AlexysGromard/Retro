@@ -26,7 +26,7 @@ class Navigateur(TestClient):
         options = self.post("/api/inscription/options").json()
         cle = {"cle": proprietaire.protection()} if proprietaire else {}
         assert self.post("/api/inscription", json=appareil.creer(options) | cle).status_code == 204
-        self.proprietaire = proprietaire
+        self.proprietaire, self.appareil = proprietaire, appareil
         return appareil
 
     def en_clair(self, vehicule, position):

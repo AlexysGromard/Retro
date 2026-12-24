@@ -226,10 +226,10 @@ def test_un_code_donne_son_enveloppe_et_la_nouvelle_passkey_recoit_la_sienne(com
     assert cle == {"publique": b64(moi.publique), "enveloppe": b64(gardees[3])}
     assert comptes.cle(comptes.session(session))["enveloppe"] == b64(neuve.enveloppe)
     # Rien ne prouve que la nouvelle passkey redonnera son secret : le code utilisé ouvre encore les positions...
-    assert comptes.ouvrir_avec_code(comptes.session(session), preuves[3], "ici")["enveloppe"] == b64(gardees[3])
+    assert comptes.ouvrir_avec_code(comptes.session(session), preuves[3])["enveloppe"] == b64(gardees[3])
     comptes.remplacer_codes(session, dix(), moi.publique, enveloppes())  # ... jusqu'aux prochains codes
     with pytest.raises(Refus, match="inconnu"):
-        comptes.ouvrir_avec_code(comptes.session(session), preuves[3], "ici")
+        comptes.ouvrir_avec_code(comptes.session(session), preuves[3])
 
 
 def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_rien(comptes):
@@ -241,14 +241,14 @@ def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_r
     assert etat(comptes, session)["positions"] == "autre_passkey"
     with pytest.raises(Refus, match="déjà servi"):  # il ne rouvre plus le compte
         comptes.commencer_recuperation(preuves[0], "ici")
-    assert comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")["enveloppe"] == b64(gardees[0])
+    assert comptes.ouvrir_avec_code(comptes.session(session), preuves[0])["enveloppe"] == b64(gardees[0])
     # Recréer des codes maintenant n'efface pas ce qui ouvre encore les positions
     nouvelles = dix()
     comptes.remplacer_codes(session, nouvelles)
     comptes.remplacer_codes(session, nouvelles := dix())
     assert etat(comptes, session)["codesRestants"] == 10 and not etat(comptes, session)["codesOuvrentPositions"]
     for i in (0, 7):
-        assert comptes.ouvrir_avec_code(comptes.session(session), preuves[i], "ici")["enveloppe"] == b64(gardees[i])
+        assert comptes.ouvrir_avec_code(comptes.session(session), preuves[i])["enveloppe"] == b64(gardees[i])
         with pytest.raises(Refus, match="déjà servi"):
             comptes.commencer_recuperation(preuves[i], "ici")
 
@@ -261,15 +261,15 @@ def test_code_d_un_autre_compte_ou_sans_enveloppe_refuse(comptes):
     comptes.proteger(session, appareil.identifiant, protection(moi))
     assert not etat(comptes, session)["codesOuvrentPositions"]
     with pytest.raises(Refus, match="pas vos positions"):
-        comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")
+        comptes.ouvrir_avec_code(comptes.session(session), preuves[0])
     _, autre, _ = inscrire(comptes, Proprietaire())
     with pytest.raises(Refus, match="inconnu"):
-        comptes.ouvrir_avec_code(comptes.session(autre), preuves[0], "ici")
+        comptes.ouvrir_avec_code(comptes.session(autre), preuves[0])
     for _ in range(ESSAIS_MAXIMUM - 1):
         with pytest.raises(Refus, match="inconnu"):
-            comptes.ouvrir_avec_code(comptes.session(autre), os.urandom(32), "ici")
+            comptes.ouvrir_avec_code(comptes.session(autre), os.urandom(32))
     with pytest.raises(Refus, match="Trop d'essais"):
-        comptes.ouvrir_avec_code(comptes.session(autre), os.urandom(32), "ici")
+        comptes.ouvrir_avec_code(comptes.session(autre), os.urandom(32))
 
 
 def test_codes_refuses_s_ils_n_ouvrent_pas_la_cle_du_compte(comptes):

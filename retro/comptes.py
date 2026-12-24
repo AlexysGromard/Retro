@@ -35,7 +35,7 @@ from webauthn.helpers.structs import (
 from webauthn.registration.verify_registration_response import VerifiedRegistration
 
 from retro.base import Base, creer, preparer_connexion
-from retro.defis import DUREE_DEFI, Defi, Defis, Essais, Refus, Usage
+from retro.defis import DEMANDES_MAXIMUM, DEMANDES_PAR_RESEAU, DUREE_DEFI, TROP_DE_DEMANDES, Defi, Defis, Essais, Refus, Usage
 from retro.positions import Protection, ajouter_enveloppe, chiffrer, decrire, encoder
 from retro.reglages import Reglages
 
@@ -52,6 +52,9 @@ NOMBRE_DE_CODES = 10
 CODE_REFUSE = "Ce code est inconnu, ou il a déjà servi. Si vous venez de créer une passkey, connectez-vous avec elle."
 
 # ES256 est accepté par tous les appareils, RS256 par les anciens Windows
+# Rien ne prouve qu'une passkey vient d'un vrai appareil : sans limites, un robot remplirait le disque.
+# Une clé RSA de 4096 bits tient en 540 octets, et la norme limite l'identifiant à 1023.
+PASSKEYS_MAXIMUM, TAILLE_PASSKEY = 20, 1023
 ALGORITHMES = [COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256]
 # Sans lettres ni chiffres qui se confondent à la lecture
 ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
@@ -96,6 +99,8 @@ class Comptes:
         self.chemin, self.origine = chemin, origine
         self.domaine = urlsplit(origine).hostname or ""
         self.defis, self.essais = Defis(), Essais()
+        self.demandes = Essais(DEMANDES_MAXIMUM, DUREE_DEFI, TROP_DE_DEMANDES)
+        self.demandes_reseau = Essais(DEMANDES_PAR_RESEAU, DUREE_DEFI, TROP_DE_DEMANDES)
         creer(chemin)
         self.journal_a_vider = True  # Rétro s'est peut-être arrêté juste après un effacement
         self.effacer_perime()
@@ -132,7 +137,7 @@ class Comptes:
             if attendu is not None:
                 (ouvert,) = cnx.execute("SELECT identifiant FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
                 if ouvert != attendu:
-                    raise Refus(f"Cette passkey ouvre un autre compte, {ouvert}. Rien n'a été effacé.", 409)
+                    raise Refus(f"Cette passkey ouvre un autre compte, {ouvert}. Rien n'a été changé.", 409)
             yield cnx, session
 
     # Création d'une passkey : à l'inscription, depuis son compte ou avec un code
@@ -182,6 +187,8 @@ class Comptes:
         )
 
     def _ajouter_passkey(self, cnx: sqlite3.Connection, utilisateur: int, cle: VerifiedRegistration) -> int:
+        if max(len(cle.credential_id), len(cle.credential_public_key)) > TAILLE_PASSKEY:
+            raise ValueError("passkey trop grosse")
         if cnx.execute("SELECT 1 FROM passkeys WHERE identifiant_cle = ?", (cle.credential_id,)).fetchone():
             raise Refus("Cette passkey est déjà enregistrée.", 409)
         nom = GESTIONNAIRES.get(cle.aaguid, "Passkey")
@@ -190,6 +197,12 @@ class Comptes:
             "VALUES (?, ?, ?, ?, ?, ?)",
             (utilisateur, cle.credential_id, cle.credential_public_key, cle.sign_count, date(), nom),
         ).lastrowid
+
+    def _verifier_place(self, cnx: sqlite3.Connection, utilisateur: int) -> None:
+        """Pas après une récupération : sans session, personne ne pourrait faire de la place, et le compte serait perdu."""
+        (nombre,) = cnx.execute("SELECT COUNT(*) FROM passkeys WHERE utilisateur_id = ?", (utilisateur,)).fetchone()
+        if nombre >= PASSKEYS_MAXIMUM:
+            raise Refus(f"Un compte peut avoir {PASSKEYS_MAXIMUM} passkeys au plus. Supprimez-en une d'abord.", 409)
 
     # Inscription
 
@@ -340,8 +353,8 @@ class Comptes:
         }
 
     def commencer_ajout(self, jeton_session: str | None) -> tuple[str, dict[str, Any]]:
-        with self.modifier_compte(jeton_session) as (_, session):
-            pass
+        with self.modifier_compte(jeton_session) as (cnx, session):
+            self._verifier_place(cnx, session.utilisateur)
         return self._demander_passkey("ajout", utilisateur=session.utilisateur)
 
     def terminer_ajout(
@@ -353,6 +366,7 @@ class Comptes:
         with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
             if session.utilisateur != defi.utilisateur:
                 raise Refus("La demande a expiré. Réessayez.")
+            self._verifier_place(cnx, session.utilisateur)
             passkey = self._ajouter_passkey(cnx, session.utilisateur, cle)
             if cle_positions:
                 self._proteger(cnx, session.utilisateur, passkey, cle_positions)
@@ -413,7 +427,8 @@ class Comptes:
 
     def effacer_perime(self) -> None:
         """Efface les trajets qui dépassent la durée choisie, et les sessions finies. Rappelé régulièrement (retro/api.py)."""
-        self.essais.oublier()
+        for compteur in (self.essais, self.demandes, self.demandes_reseau):
+            compteur.oublier()
         maintenant = int(time.time())
         try:
             with self.modifier() as cnx:
@@ -585,9 +600,9 @@ class Comptes:
         jeton, options = self._demander_passkey("recuperation", utilisateur=utilisateur, code=empreinte(preuve))
         return jeton, options | {"cle": decrire(*cle)}
 
-    def ouvrir_avec_code(self, session: Session, preuve: bytes, adresse: str) -> dict[str, str | None]:
+    def ouvrir_avec_code(self, session: Session, preuve: bytes) -> dict[str, str | None]:
         """Enveloppe de ce code, pour une passkey qui n'ouvre pas les positions. Le code reste valable."""
-        self.essais.verifier(adresse)
+        self.essais.verifier(compte := f"compte {session.utilisateur}")
         with self.ouvrir() as cnx:
             ligne = cnx.execute(
                 "SELECT cle_positions, enveloppe FROM codes_recuperation JOIN utilisateurs ON utilisateurs.id = utilisateur_id "
@@ -595,7 +610,7 @@ class Comptes:
                 (empreinte(preuve), session.utilisateur),
             ).fetchone()
         if not ligne:
-            self.essais.noter(adresse)
+            self.essais.noter(compte)
             raise Refus("Ce code est inconnu, ou il a été remplacé.")
         if not ligne[1]:
             raise Refus("Ce code ouvre votre compte, mais pas vos positions.")

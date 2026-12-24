@@ -192,6 +192,8 @@ def creer_api(
         reponse.headers["Content-Security-Policy"] = POLITIQUE
         reponse.headers["X-Content-Type-Options"] = "nosniff"
         reponse.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        if origine.startswith("https://"):
+            reponse.headers["Strict-Transport-Security"] = "max-age=31536000"  # un an, sans jamais repasser par HTTP (ENF-07)
         return reponse
 
     @api.exception_handler(sqlite3.DatabaseError)
@@ -348,6 +350,7 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
             log_level="warning",
             access_log=False,
             server_header=False,
+            forwarded_allow_ips=reglages.proxy or "127.0.0.1",
             timeout_graceful_shutdown=DELAI_ARRET,
         )
     )
@@ -357,6 +360,8 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
         journal.warning(
             "Le site ne dit pas qui répond des données : réglez RETRO_RESPONSABLE, RETRO_CONTACT et RETRO_HEBERGEUR avant d'inviter quelqu'un."
         )
+    if reglages.origine.startswith("https://") and not reglages.proxy:
+        journal.warning("RETRO_PROXY n'est pas réglé : les essais de tous les visiteurs risquent d'être comptés ensemble (voir le README).")
     try:
         serveur.run(sockets=[prise])
     except KeyboardInterrupt:
