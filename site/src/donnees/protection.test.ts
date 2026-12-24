@@ -1,7 +1,7 @@
 // La clé des positions de bout en bout, avec un faux serveur et de faux appareils : qui ouvre quoi, et ce qui est envoyé.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { creerCodes, demanderPasskey, lireCompte } from './acces'
+import { creerCodes, demanderPasskey, lireCompte, seDeconnecter, supprimerCompte } from './acces'
 import { cleEnMemoire, cleGardee, creerCle, enBase64, garderCle, oublierCle } from './cle'
 import { prouver } from './codes'
 
@@ -128,7 +128,7 @@ describe('clé des positions', () => {
   })
 
   it("n'est pas créée par une passkey sans PRF, ni par une réponse trop courte", async () => {
-    for (const secret of [undefined, new Uint8Array(0)]) {
+    for (const secret of [undefined, new Uint8Array(0), new Uint8Array(16)]) {
       const vieux = appareil('vieux', { secret })
       expect([await inscrire(vieux), await connecter(vieux)]).toEqual(['sans_prf', 'sans_prf'])
       expect([serveur.publique, await cleOuverte()]).toEqual([null, undefined])
@@ -177,6 +177,33 @@ describe('clé des positions', () => {
     serveur = { ...serveur, publique: 'autre', passkeys: { vieux: null } }
     expect(await connecter(appareil('vieux', { secret: undefined }))).toBe('sans_prf')
     expect(await cleOuverte()).toBeUndefined()
+  })
+
+  it("d'un autre compte est oubliée à l'inscription, même avec une passkey sans PRF", async () => {
+    await garderCle(await creerCle())
+    expect(await inscrire(appareil('vieux', { secret: undefined }))).toBe('sans_prf')
+    expect(await cleOuverte()).toBeUndefined()
+  })
+
+  it('est oubliée en se déconnectant, ou en supprimant son compte', async () => {
+    for (const partir of [seDeconnecter, () => supprimerCompte('retro-abc234', false)]) {
+      await inscrire(appareil('mac'))
+      expect(await cleOuverte()).toBeDefined()
+      await partir()
+      expect([await cleOuverte(), cleEnMemoire()]).toEqual([undefined, undefined])
+    }
+  })
+
+  it("s'ouvre avec un code si l'enveloppe de la passkey est abîmée, puis la répare", async () => {
+    const mac = appareil('mac')
+    await inscrire(mac)
+    const { codes } = await creerCodes()
+    serveur.passkeys.mac = enBase64(new Uint8Array(125))
+    await quitter()
+    expect(await connecter(mac)).toBe('fermees')
+    expect(await connecter(mac, codes[0])).toBe('ouvertes')
+    await quitter()
+    expect(await connecter(mac)).toBe('ouvertes')
   })
 
   it("en panne n'empêche pas de se connecter", async () => {

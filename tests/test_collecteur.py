@@ -623,6 +623,16 @@ def test_acces_illisible_signale_meme_apres_une_panne_de_la_base(reglages, renau
     collecter(reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1))
 
 
+def test_positions_non_enregistrees_signalees(reglages, renault, caplog):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "bob": personne(voiture("VF1B"))}
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    Base(reglages.base).cnx.execute("UPDATE utilisateurs SET cle_positions = NULL WHERE id = ?", (BOB,)).connection.commit()
+    collecter(reglages, listees(reglages, 2))
+    signales = [r.getMessage() for r in caplog.records if "positions non enregistrées" in r.getMessage()]
+    assert len(signales) == 1 and signales[0].startswith(f"Compte {BOB} ")
+
+
 def test_peu_de_voitures_essayees_a_la_fois(reglages, renault):
     renault.comptes["alice"] = personne(*(voiture(f"VF1A{i:02}") for i in range(module.ESSAIS_MAXIMUM + 3)))
     connecter(reglages, renault, ALICE, "alice")

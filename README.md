@@ -39,7 +39,8 @@ Une fois le compte créé, Rétro affiche 10 codes de récupération, une seule 
 ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une seconde passkey et de remplacer
 ses codes.
 
-**Les positions sont chiffrées** : seuls les passkeys et les codes de récupération les ouvrent, dans le navigateur. La
+**Les positions sont chiffrées dès l'inscription**, sans rien à régler ni code de plus : seuls les passkeys et ces mêmes
+codes de récupération les ouvrent, dans le navigateur. La
 personne qui héberge Rétro ne peut pas relire l'historique, ni le retrouver si tout est perdu. Toutes les passkeys ne
 savent pas ouvrir des données chiffrées : celles du trousseau iCloud (macOS 15 et iOS 18 ou plus récents) et du
 gestionnaire de mots de passe de Google le savent, pas celles que Chrome enregistre dans son profil sur Mac. Avec une

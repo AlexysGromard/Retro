@@ -123,7 +123,12 @@ def test_releve_identique_reconnu_sans_relire_la_position(chemin, base, comptes)
     # Même date, autre endroit : rien ne doit se perdre
     assert relancee.enregistrer(voiture, ETAT, "t8")
     assert relancee.enregistrer(voiture, Etat(5689, 48.0, LONGITUDE, POSITION_LE, 176, 9), "t9")
+    # Sans date GPS, une voiture déplacée pendant un arrêt de Rétro ne se reconnaît pas : dans le doute, on enregistre
+    relancee.enregistrer(voiture, Etat(5689, 48.0, LONGITUDE), "ta")
     relancee.fermer()
+    encore = Base(chemin)
+    assert encore.enregistrer(voiture, Etat(5689, 48.5, LONGITUDE), "tb")
+    encore.fermer()
 
 
 def test_deplacement_garde_apres_une_panne_de_la_base(chemin, base, comptes):
@@ -248,7 +253,7 @@ def test_codes_refuses_s_ils_n_ouvrent_pas_la_cle_du_compte(comptes):
     moi, preuves = Proprietaire(), dix()
     _, session, _ = inscrire(comptes, moi)
     comptes.remplacer_codes(session, preuves, moi.publique, enveloppes())
-    for publique, gardees in ((None, None), (Proprietaire().publique, enveloppes())):
+    for publique, gardees in ((None, None), (Proprietaire().publique, enveloppes()), (moi.publique, None), (None, enveloppes())):
         with pytest.raises(Refus, match="positions"):
             comptes.remplacer_codes(session, dix(), publique, gardees)
     assert comptes.commencer_recuperation(preuves[0], "ici")  # les précédents marchent toujours
@@ -309,6 +314,18 @@ def test_voitures_sans_proprietaire_reprises_des_l_inscription(tmp_path, ancienn
     comptes = Comptes(ancienne, "http://localhost:8000")
     inscrire(comptes, Proprietaire())
     assert not en_clair(tmp_path)
+
+
+def test_anciennes_positions_d_un_autre_compte_laissees_a_son_proprietaire(ancienne):
+    comptes, moi, autre = Comptes(ancienne, "http://localhost:8000"), Proprietaire(), Proprietaire()
+    appareil, session, _ = inscrire(comptes)  # reprend la voiture
+    inscrire(comptes, autre)
+    with comptes.ouvrir() as cnx:
+        assert cnx.execute("SELECT COUNT(*) FROM positions_en_clair").fetchone() == (198,)
+    comptes.proteger(session, appareil.identifiant, protection(moi))
+    with comptes.ouvrir() as cnx:
+        assert cnx.execute("SELECT COUNT(*) FROM positions_en_clair").fetchone() == (0,)
+        assert moi.ouvrir(3, cnx.execute("SELECT position FROM releves WHERE id = 1").fetchone()[0]) == (LATITUDE, LONGITUDE + 1)
 
 
 def test_effacement_repris_au_lancement_suivant(tmp_path, ancienne, monkeypatch):
