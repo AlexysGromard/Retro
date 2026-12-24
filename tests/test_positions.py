@@ -314,6 +314,7 @@ INSERT INTO vehicules VALUES (3, 'VF1ATEST000001234', 'Clio', NULL, NULL, '2026-
 @pytest.fixture
 def ancienne(chemin):
     with closing(sqlite3.connect(chemin)) as cnx:
+        cnx.execute("PRAGMA secure_delete = OFF")  # activé d'office sur certains systèmes
         cnx.executescript(ANCIENNE_BASE)
         with cnx:
             cnx.executemany(
@@ -360,13 +361,22 @@ def test_anciennes_positions_d_un_autre_compte_laissees_a_son_proprietaire(ancie
         assert moi.ouvrir(3, cnx.execute("SELECT position FROM releves WHERE id = 1").fetchone()[0]) == (LATITUDE, LONGITUDE + 1)
 
 
-def test_effacement_repris_au_lancement_suivant(tmp_path, ancienne, monkeypatch):
-    comptes = Comptes(ancienne, "http://localhost:8000")
+@pytest.fixture
+def ouverte(ancienne):
+    """Base gardée ouverte par le collecteur : selon le système, SQLite efface sinon lui-même ses restes en la fermant."""
+    collecteur = Base(ancienne)
+    collecteur.cnx.execute("SELECT * FROM vehicules").fetchall()  # SQLite n'ouvre le fichier qu'à la première lecture
+    yield ancienne
+    collecteur.fermer()
+
+
+def test_effacement_repris_au_lancement_suivant(tmp_path, ouverte, monkeypatch):
+    comptes = Comptes(ouverte, "http://localhost:8000")
     with monkeypatch.context() as coupure:
         coupure.setattr(Comptes, "vider_journal", lambda self, **_: False)
         inscrire(comptes, Proprietaire())
     assert en_clair(tmp_path)
-    Comptes(ancienne, "http://localhost:8000")
+    Comptes(ouverte, "http://localhost:8000")
     assert not en_clair(tmp_path)
 
 
@@ -394,12 +404,12 @@ def test_cle_creee_pendant_l_effacement_d_un_autre_compte(ancienne, monkeypatch)
     assert len(passages) == 2 and comptes._marque() == 0
 
 
-def test_effacement_reessaye_pendant_que_le_site_tourne(tmp_path, ancienne, monkeypatch):
+def test_effacement_reessaye_pendant_que_le_site_tourne(tmp_path, ouverte, monkeypatch):
     monkeypatch.setattr(api, "DELAI_EFFACEMENT", 0.05)
     with monkeypatch.context() as coupure:
         coupure.setattr(Comptes, "effacer_le_clair", lambda self: None)
-        application = api.creer_api(ancienne)
-        inscrire(Comptes(ancienne, "http://localhost:8000"), Proprietaire())
+        application = api.creer_api(ouverte)
+        inscrire(Comptes(ouverte, "http://localhost:8000"), Proprietaire())
     assert en_clair(tmp_path)
     effacer, pannes = Comptes.effacer_le_clair, [RuntimeError("imprévue")]
     monkeypatch.setattr(Comptes, "effacer_le_clair", lambda self: effacer(self) if not pannes else (_ for _ in ()).throw(pannes.pop()))
