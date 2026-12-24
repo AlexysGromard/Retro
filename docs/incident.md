@@ -57,11 +57,12 @@ une voiture en présente un. On peut envoyer ce que l'on sait, puis compléter. 
 
 1. Corriger la cause. Si le serveur a été piraté, repartir d'un serveur neuf et changer ses mots de passe et clés SSH.
 2. Changer la clé des accès : `docker compose run --rm --no-deps collecteur python -m retro.cle`.
-3. Si la base a été modifiée ou restaurée d'une sauvegarde, relancer `retro.urgence` de la même façon avant de rouvrir : les
-   anciennes connexions y sont revenues.
+3. **Si le voleur a pu modifier la base, ne pas la réutiliser** : il a pu y mettre sa propre clé, sa passkey ou son code,
+   et lirait les positions suivantes. Repartir d'une sauvegarde faite avant l'attaque, ou d'une base vide.
+   Après une restauration, relancer `retro.urgence` de la même façon : les anciennes connexions y sont revenues.
 4. Relancer avec `docker compose up -d`, et demander à chacun de :
    - se connecter à Rétro et vérifier la liste de ses passkeys dans « Mon compte » ;
-   - remplacer ses codes de récupération s'ils ont pu être volés ;
+   - remplacer ses codes de récupération ;
    - se reconnecter à My Renault.
 
 La clé des positions ne se change pas. Si une passkey ou un code a été volé **avec** une copie de la base, l'historique de ce

@@ -146,7 +146,11 @@ class Coffre:
                     f for f in self.cles.iterdir() if NOM_DE_CLE.fullmatch(f.name) and f.name not in gardees
                 ]
             # L'ancienne clé a pu être copiée : ce qu'elle ouvre ne doit rester ni dans la base, ni dans son journal
-            if cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+            try:
+                (reste, *_) = cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            except sqlite3.DatabaseError as exc:  # le changement est déjà enregistré : l'ancienne clé doit disparaître
+                reste = exc
+            if reste:
                 journal.warning("Le journal de la base garde une copie des anciens accès : relancez cette commande.")
             # Une fois le changement enregistré : après une coupure, il reste toujours de quoi ouvrir les accès
             for fichier in inutiles:

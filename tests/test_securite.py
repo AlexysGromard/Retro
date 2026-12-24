@@ -15,7 +15,7 @@ from retro.acces import PUBLIQUES
 from retro.base import Base, Etat
 from retro.coffre import Coffre
 from retro.comptes import PASSKEYS_MAXIMUM, Comptes
-from retro.defis import DEMANDES_MAXIMUM, DUREE_DEFI, ESSAIS_MAXIMUM
+from retro.defis import DEFIS_MAXIMUM, DEMANDES_MAXIMUM, DEMANDES_PAR_RESEAU, DUREE_DEFI, DUREE_ESSAIS, ESSAIS_MAXIMUM, Essais, Refus
 
 VIN, QUAND = "VF1ATEST000001234", "2026-12-20T08:07:06+00:00"
 PREUVES = [b64(bytes([i]) * 32) for i in range(10)]
@@ -194,6 +194,10 @@ def test_un_robot_n_empeche_pas_les_autres_de_se_connecter(chemin, connecte, ava
         assert {demander(f"2001:db8:1:1::{i:x}") for i in range(DEMANDES_MAXIMUM)} == {200}
         assert demander("2001:db8:1:1:ffff::1") == 429
         assert demander("2001:db8:1:2::1") == 200
+        # Ni une bonne part de son début : certains fournisseurs en donnent 65 536 fois plus
+        assert 429 in {demander(f"2001:db8:9:{i:x}::1") for i in range(DEMANDES_PAR_RESEAU + 1)}
+        assert len(site.app.state.connexions.comptes.defis.gardes) < DEFIS_MAXIMUM
+        assert demander("2001:db8:a::1") == 200
         # Certains serveurs web écrivent ainsi les adresses IPv4 : elles restent séparées
         assert demander("::ffff:198.51.100.1") == 429 and demander("::ffff:198.51.100.3") == 200
         avancer(DUREE_DEFI + 1)
@@ -202,10 +206,28 @@ def test_un_robot_n_empeche_pas_les_autres_de_se_connecter(chemin, connecte, ava
 
 def test_adresses_des_visiteurs_oubliees(chemin, avancer):
     comptes = Comptes(chemin, "http://localhost:8000")
-    comptes.demandes.noter("198.51.100.1")
-    avancer(DUREE_DEFI + 1)
+    compteurs = (comptes.essais, comptes.demandes, comptes.demandes_reseau)
+    for compteur in compteurs:
+        compteur.noter("198.51.100.1")
+    avancer(DUREE_ESSAIS + 1)
     comptes.effacer_perime()
-    assert comptes.demandes.dates == {}
+    assert [c.dates for c in compteurs] == [{}, {}, {}]
+
+
+def test_le_frein_ne_parcourt_pas_tous_les_visiteurs():
+    """Sinon, un robot aux nombreuses adresses rendrait chaque demande des autres plus lente."""
+
+    class Dates(dict):
+        def items(self):
+            raise AssertionError("toutes les adresses sont parcourues")
+
+    essais = Essais()
+    essais.dates = Dates()
+    for _ in range(ESSAIS_MAXIMUM):
+        essais.verifier("visiteur")
+        essais.noter("visiteur")
+    with pytest.raises(Refus):
+        essais.verifier("visiteur")
 
 
 def test_inscription_avec_une_passkey_demesuree_refusee(chemin, connecte, monkeypatch):
@@ -225,13 +247,32 @@ def test_inscription_avec_une_passkey_demesuree_refusee(chemin, connecte, monkey
 
 def test_nombre_de_passkeys_limite(chemin, connecte):
     with connecte(chemin) as site:
-        def ajouter():
-            return site.post("/api/passkeys", json=Appareil().creer(site.post("/api/passkeys/options").json()))
-
-        assert {ajouter().status_code for _ in range(PASSKEYS_MAXIMUM - 1)} == {204}
-        refus = ajouter()
+        assert site.put("/api/codes", json={"preuves": PREUVES}).status_code == 204
+        for _ in range(PASSKEYS_MAXIMUM - 1):
+            options = site.post("/api/passkeys/options").json()
+            assert site.post("/api/passkeys", json=Appareil().creer(options)).status_code == 204
+        # Refusé avant que l'appareil ne crée une passkey qui ne servirait à rien
+        refus = site.post("/api/passkeys/options")
         assert refus.status_code == 409 and str(PASSKEYS_MAXIMUM) in refus.json()["detail"]
-        assert len(site.get("/api/compte").json()["passkeys"]) == PASSKEYS_MAXIMUM
+        # Un compte plein se récupère quand même : sans session, personne ne pourrait y faire de la place
+        site.cookies.clear()
+        options = site.post("/api/recuperation/options", json={"preuve": PREUVES[0]}).json()
+        assert site.post("/api/recuperation", json=Appareil().creer(options)).status_code == 204
+        assert len(site.get("/api/compte").json()["passkeys"]) == PASSKEYS_MAXIMUM + 1
+
+
+def test_deux_ajouts_en_meme_temps_ne_depassent_pas_la_limite(chemin, connecte, monkeypatch):
+    monkeypatch.setattr("retro.comptes.PASSKEYS_MAXIMUM", 2)
+    with connecte(chemin) as site:
+        demandes = []
+        for _ in range(2):
+            options = site.post("/api/passkeys/options").json()
+            demandes.append((options, dict(site.cookies)))
+        codes = []
+        for options, cookies in demandes:
+            site.cookies = cookies
+            codes.append(site.post("/api/passkeys", json=Appareil().creer(options)).status_code)
+        assert codes == [204, 409]
 
 
 def test_changer_de_compte_oublie_le_mot_de_passe_en_attente(alice):

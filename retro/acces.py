@@ -49,7 +49,7 @@ Connectee = Annotated[Session, Depends(connectee)]
 Numero = Annotated[int, DansAdresse(ge=1, le=ID_MAXIMUM)]
 
 
-def visiteur(requete: Request) -> str:
+def visiteur(requete: Request, prefixe: int = 64) -> str:
     """Adresse à laquelle compter les essais. Un abonné choisit librement la seconde moitié de son adresse IPv6."""
     adresse = requete.client.host if requete.client else ""
     try:
@@ -57,11 +57,8 @@ def visiteur(requete: Request) -> str:
     except ValueError:
         return adresse
     if isinstance(ip, IPv6Address):
-        return str(ip.ipv4_mapped or IPv6Network((int(ip), 64), strict=False))
+        return str(ip.ipv4_mapped or IPv6Network((int(ip), prefixe), strict=False))
     return str(ip)
-
-
-Visiteur = Annotated[str, Depends(visiteur)]
 
 
 def octets(texte: str) -> bytes:
@@ -210,9 +207,13 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     routes = APIRouter(prefix="/api")
 
-    def freiner(adresse: Visiteur) -> None:
-        comptes.demandes.verifier(adresse)
-        comptes.demandes.noter(adresse)
+    def freiner(requete: Request) -> None:
+        # Certains fournisseurs donnent à un seul client jusqu'à 65 536 réseaux IPv6 : ils ont aussi une limite commune
+        compteurs = [(comptes.demandes, visiteur(requete)), (comptes.demandes_reseau, visiteur(requete, prefixe=48))]
+        for compteur, cle in compteurs:
+            compteur.verifier(cle)
+        for compteur, cle in compteurs:
+            compteur.noter(cle)
 
     # Chaque demande occupe la mémoire jusqu'à la réponse de l'appareil
     frein = [Depends(freiner)]
@@ -287,8 +288,8 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         connecter(requete, reponse, terminer(requete, comptes.terminer_connexion, passkey))
 
     @routes.post("/recuperation/options", dependencies=frein)
-    def commencer_recuperation(adresse: Visiteur, reponse: Response, code: CodePresente) -> dict[str, Any]:
-        return commencer(reponse, comptes.commencer_recuperation(code.preuve, adresse))
+    def commencer_recuperation(requete: Request, reponse: Response, code: CodePresente) -> dict[str, Any]:
+        return commencer(reponse, comptes.commencer_recuperation(code.preuve, visiteur(requete)))
 
     @routes.post("/recuperation", status_code=204)
     def terminer_recuperation(requete: Request, reponse: Response, passkey: NouvellePasskey) -> None:

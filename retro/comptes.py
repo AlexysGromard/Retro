@@ -35,7 +35,7 @@ from webauthn.helpers.structs import (
 from webauthn.registration.verify_registration_response import VerifiedRegistration
 
 from retro.base import Base, creer, preparer_connexion
-from retro.defis import DEMANDES_MAXIMUM, DUREE_DEFI, TROP_DE_DEMANDES, Defi, Defis, Essais, Refus, Usage
+from retro.defis import DEMANDES_MAXIMUM, DEMANDES_PAR_RESEAU, DUREE_DEFI, TROP_DE_DEMANDES, Defi, Defis, Essais, Refus, Usage
 from retro.positions import Protection, ajouter_enveloppe, chiffrer, decrire, encoder
 from retro.reglages import Reglages
 
@@ -100,6 +100,7 @@ class Comptes:
         self.domaine = urlsplit(origine).hostname or ""
         self.defis, self.essais = Defis(), Essais()
         self.demandes = Essais(DEMANDES_MAXIMUM, DUREE_DEFI, TROP_DE_DEMANDES)
+        self.demandes_reseau = Essais(DEMANDES_PAR_RESEAU, DUREE_DEFI, TROP_DE_DEMANDES)
         creer(chemin)
         self.journal_a_vider = True  # Rétro s'est peut-être arrêté juste après un effacement
         self.effacer_perime()
@@ -188,9 +189,6 @@ class Comptes:
     def _ajouter_passkey(self, cnx: sqlite3.Connection, utilisateur: int, cle: VerifiedRegistration) -> int:
         if max(len(cle.credential_id), len(cle.credential_public_key)) > TAILLE_PASSKEY:
             raise ValueError("passkey trop grosse")
-        (nombre,) = cnx.execute("SELECT COUNT(*) FROM passkeys WHERE utilisateur_id = ?", (utilisateur,)).fetchone()
-        if nombre >= PASSKEYS_MAXIMUM:
-            raise Refus(f"Un compte peut avoir {PASSKEYS_MAXIMUM} passkeys au plus. Supprimez-en une d'abord.", 409)
         if cnx.execute("SELECT 1 FROM passkeys WHERE identifiant_cle = ?", (cle.credential_id,)).fetchone():
             raise Refus("Cette passkey est déjà enregistrée.", 409)
         nom = GESTIONNAIRES.get(cle.aaguid, "Passkey")
@@ -199,6 +197,12 @@ class Comptes:
             "VALUES (?, ?, ?, ?, ?, ?)",
             (utilisateur, cle.credential_id, cle.credential_public_key, cle.sign_count, date(), nom),
         ).lastrowid
+
+    def _verifier_place(self, cnx: sqlite3.Connection, utilisateur: int) -> None:
+        """Pas après une récupération : sans session, personne ne pourrait faire de la place, et le compte serait perdu."""
+        (nombre,) = cnx.execute("SELECT COUNT(*) FROM passkeys WHERE utilisateur_id = ?", (utilisateur,)).fetchone()
+        if nombre >= PASSKEYS_MAXIMUM:
+            raise Refus(f"Un compte peut avoir {PASSKEYS_MAXIMUM} passkeys au plus. Supprimez-en une d'abord.", 409)
 
     # Inscription
 
@@ -349,8 +353,8 @@ class Comptes:
         }
 
     def commencer_ajout(self, jeton_session: str | None) -> tuple[str, dict[str, Any]]:
-        with self.modifier_compte(jeton_session) as (_, session):
-            pass
+        with self.modifier_compte(jeton_session) as (cnx, session):
+            self._verifier_place(cnx, session.utilisateur)
         return self._demander_passkey("ajout", utilisateur=session.utilisateur)
 
     def terminer_ajout(
@@ -362,6 +366,7 @@ class Comptes:
         with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
             if session.utilisateur != defi.utilisateur:
                 raise Refus("La demande a expiré. Réessayez.")
+            self._verifier_place(cnx, session.utilisateur)
             passkey = self._ajouter_passkey(cnx, session.utilisateur, cle)
             if cle_positions:
                 self._proteger(cnx, session.utilisateur, passkey, cle_positions)
@@ -422,8 +427,8 @@ class Comptes:
 
     def effacer_perime(self) -> None:
         """Efface les trajets qui dépassent la durée choisie, et les sessions finies. Rappelé régulièrement (retro/api.py)."""
-        self.essais.oublier()
-        self.demandes.oublier()
+        for compteur in (self.essais, self.demandes, self.demandes_reseau):
+            compteur.oublier()
         maintenant = int(time.time())
         try:
             with self.modifier() as cnx:
