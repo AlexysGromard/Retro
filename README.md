@@ -60,7 +60,8 @@ My Renault. Pour l'instant, seuls les comptes ouverts en France sont acceptés. 
 cocher celles à suivre. Leur premier relevé arrive dans la minute, et elles restent invisibles pour les autres comptes
 Rétro. La page « Mes voitures » permet de changer ce choix.
 
-Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange, chiffré.
+Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange et
+une empreinte de l'identifiant My Renault, chiffrés ensemble.
 
 Rétro accepte 5 essais de connexion par heure. Si Renault bloque le compte après trop d'erreurs, il attend 30 minutes
 avant de laisser réessayer.
@@ -94,6 +95,23 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la
   minute, avec les mêmes voitures et le même historique.
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
+
+## Partir, ou tout effacer
+
+Avant d'agir, le site dit ce qui sera perdu et redemande la passkey.
+
+- **Déconnecter My Renault**, dans « Mes voitures » : les relevés s'arrêtent et l'accès enregistré est effacé.
+  L'historique reste consultable, et se reconnecter plus tard le reprend.
+- **Supprimer son compte**, dans « Mon compte » : relevés, trajets, passkeys, codes et accès sont effacés aussitôt, sans
+  retour possible. Le compte My Renault, lui, n'est pas supprimé.
+
+Dans les deux cas, Rétro propose de demander à Renault de fermer les sessions du compte, y compris celles de
+l'application My Renault et celles d'autres comptes Rétro reliés au même compte. Si Renault ne répond pas, Rétro réessaie
+pendant 24 heures, et garde l'accès chiffré jusque-là pour pouvoir le faire ; s'il est éteint, il reprend en se
+rallumant. Se reconnecter entre-temps au même compte My Renault annule la demande. Sans elle, l'accès est effacé aussitôt.
+
+Rétro ne fait pas encore de sauvegarde. Si l'ordinateur est sauvegardé, par exemple avec Time Machine, les données
+effacées restent dans les anciennes sauvegardes jusqu'à leur suppression.
 
 ## Protéger l'accès à sa voiture
 

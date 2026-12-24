@@ -123,10 +123,11 @@ class Coffre:
                 gardees = {nommer(publique)}
                 if not seulement_si_absente:
                     lignes = cnx.execute(
-                        "SELECT connexions_renault.id, identifiant, cle, acces FROM connexions_renault "
-                        "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL"
+                        "SELECT 'connexions_renault', connexions_renault.id, identifiant, cle, acces FROM connexions_renault "
+                        "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL "
+                        "UNION ALL SELECT 'fermetures', id, compte, cle, acces FROM fermetures"
                     ).fetchall()
-                    for numero, compte, cle, acces in lignes:
+                    for table, numero, compte, cle, acces in lignes:
                         try:
                             neuf = chiffrer(publique, compte, self.ouvrir(compte, cle, acces))
                         except (CoffreError, OSError) as exc:
@@ -135,7 +136,7 @@ class Coffre:
                             journal.warning("%s", exc)
                             continue
                         cnx.execute(
-                            "UPDATE connexions_renault SET cle = ?, acces = ? WHERE id = ?", (nommer(publique), neuf, numero)
+                            f"UPDATE {table} SET cle = ?, acces = ? WHERE id = ?", (nommer(publique), neuf, numero)
                         )
                 cnx.execute("INSERT OR REPLACE INTO cle_publique (id, valeur) VALUES (1, ?)", (publique,))
                 # Une clé absente peut être remise en place : les accès qu'elle ouvre ne sont ni effacés ni oubliés

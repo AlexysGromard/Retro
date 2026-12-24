@@ -33,7 +33,7 @@ from webauthn.helpers.structs import (
 )
 from webauthn.registration.verify_registration_response import VerifiedRegistration
 
-from retro.base import Base, creer
+from retro.base import Base, creer, preparer_connexion
 from retro.defis import DUREE_DEFI, Defi, Defis, Essais, Refus, Usage
 from retro.reglages import Reglages
 
@@ -100,7 +100,7 @@ class Comptes:
     def ouvrir(self) -> Iterator[sqlite3.Connection]:
         """Connexion où chaque requête est enregistrée aussitôt."""
         with closing(sqlite3.connect(self.chemin, isolation_level=None)) as cnx:
-            cnx.execute("PRAGMA foreign_keys = ON")
+            preparer_connexion(cnx)
             yield cnx
 
     @contextmanager
@@ -111,14 +111,23 @@ class Comptes:
             yield cnx
 
     @contextmanager
-    def modifier_compte(self, jeton: str | None, *, confirmee: bool = True) -> Iterator[tuple[sqlite3.Connection, Session]]:
-        """Revérifie la session au moment d'écrire : une récupération du compte vient peut-être de la fermer."""
+    def modifier_compte(
+        self, jeton: str | None, *, confirmee: bool = True, attendu: str | None = None
+    ) -> Iterator[tuple[sqlite3.Connection, Session]]:
+        """Revérifie la session au moment d'écrire : une récupération du compte vient peut-être de la fermer.
+
+        `attendu` est l'identifiant affiché : la passkey redemandée a pu ouvrir un autre compte.
+        """
         with self.modifier() as cnx:
             session = self._lire_session(cnx, jeton)
             if not session:
                 raise Refus("Connectez-vous", 401)
             if confirmee and not session.confirmee:
                 raise Refus("Confirmez d'abord avec votre passkey.")
+            if attendu is not None:
+                (ouvert,) = cnx.execute("SELECT identifiant FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
+                if ouvert != attendu:
+                    raise Refus(f"Cette passkey ouvre un autre compte, {ouvert}. Rien n'a été effacé.", 409)
             yield cnx, session
 
     # Création d'une passkey : à l'inscription, depuis son compte ou avec un code
@@ -344,6 +353,41 @@ class Comptes:
                 (session.utilisateur, empreinte((jeton_session or "").encode())),
             )
 
+    def supprimer_compte(self, jeton_session: str | None, *, attendu: str, fermer_sessions: bool) -> int:
+        """Efface le compte et tout ce qui lui appartient (EF-45). Renvoie son numéro, qui ne sera jamais réutilisé."""
+        with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
+            if fermer_sessions:
+                demander_fermeture(cnx, session.utilisateur)
+            cnx.execute(
+                "DELETE FROM releves WHERE vehicule_id IN (SELECT id FROM vehicules WHERE utilisateur_id = ?)", (session.utilisateur,)
+            )
+            cnx.execute("DELETE FROM vehicules WHERE utilisateur_id = ?", (session.utilisateur,))
+            # Avec ses passkeys, ses codes, ses sessions et son accès My Renault (ON DELETE CASCADE)
+            cnx.execute("DELETE FROM utilisateurs WHERE id = ?", (session.utilisateur,))
+        self.vider_journal(compacter=True)
+        journal.info("Compte %d supprimé", session.utilisateur)
+        return session.utilisateur
+
+    def vider_journal(self, *, compacter: bool = False) -> None:
+        """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé.
+
+        Compacter retire aussi ce qu'une ancienne version de Rétro avait supprimé sans l'effacer du fichier.
+        """
+        if compacter:
+            try:
+                with self.ouvrir() as cnx:
+                    cnx.execute("PRAGMA temp_store = MEMORY")  # aucune copie de la base ailleurs sur le disque
+                    cnx.execute("VACUUM")
+            except sqlite3.DatabaseError as exc:
+                journal.warning("La base n'a pas pu être compactée (%s) : d'anciennes données supprimées peuvent y rester.", exc)
+        try:
+            with self.ouvrir() as cnx:
+                occupe, *_ = cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        except sqlite3.DatabaseError as exc:
+            occupe = exc
+        if occupe:
+            journal.warning("Le journal de la base n'a pas pu être vidé : il le sera au prochain arrêt de Rétro.")
+
     # Codes de récupération (EF-48)
     # Le navigateur crée les codes et en tire des « preuves » (site/src/donnees/codes.ts) : le serveur ne voit
     # jamais un code, qui ouvrira aussi la clé des positions (#37).
@@ -399,6 +443,15 @@ class Comptes:
                 "INSERT INTO codes_recuperation (empreinte, utilisateur_id) VALUES (?, ?)", (empreinte(prouver(code)), utilisateur)
             )
         return "-".join(code[i : i + 5] for i in range(0, 25, 5))
+
+
+def demander_fermeture(cnx: sqlite3.Connection, utilisateur: int) -> None:
+    """Le site ne peut pas relire l'accès : le collecteur demandera à Renault de fermer les sessions."""
+    cnx.execute(
+        "INSERT INTO fermetures (compte, cle, acces, demandee_le) SELECT identifiant, cle, acces, ? FROM connexions_renault "
+        "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE utilisateur_id = ? AND acces IS NOT NULL",
+        (int(time.time()), utilisateur),
+    )
 
 
 def prouver(code: str) -> bytes:

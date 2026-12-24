@@ -106,6 +106,10 @@ def ouvrir(tmp_path, *identifiants):
             "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, 't0')",
             [(i, i.encode()) for i in identifiants or ["retro-abc234"]],
         )
+        if not identifiants:  # connexion des premiers tests, numéro 0
+            base.cnx.execute(
+                "INSERT INTO connexions_renault (id, utilisateur_id, cle, acces, connectee_le) VALUES (0, 1, '', NULL, 't0')"
+            )
     return base
 
 
@@ -715,3 +719,71 @@ def test_acces_expire_pendant_la_liste_signale(tmp_path):
 
     with pytest.raises(NotAuthenticatedException):
         asyncio.run(Collecteur(ClientExpire(), ouvrir(tmp_path), 1).cycle(0))
+
+
+# La collecte d'un compte met jusqu'à 5 secondes à s'arrêter : d'ici là, elle doit déjà ne plus rien lire ni écrire
+
+
+def partir_pendant(base, vehicule, lecture):
+    """L'utilisateur se déconnecte pendant que Renault prépare sa réponse."""
+    lire = getattr(vehicule, lecture)
+
+    async def lire_puis_partir():
+        with base.cnx:
+            base.cnx.execute("DELETE FROM connexions_renault")
+        return await lire()
+
+    setattr(vehicule, lecture, lire_puis_partir)
+
+
+def test_depart_pendant_la_recherche_des_voitures(tmp_path):
+    base = ouvrir(tmp_path)
+    clio = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+    partir_pendant(base, clio, "get_details")
+    asyncio.run(Collecteur(FauxClient([clio]), base, 1).cycle(0))
+    assert base.vehicules(1) == {} and clio.appels == 0
+
+
+def test_depart_pendant_un_releve(tmp_path):
+    base = ouvrir(tmp_path)
+    clio, zoe = (FauxVehicule(vin, COCKPIT, POSITION) for vin in ("VF1ATEST000001234", "VF1BTEST000004321"))
+    collecteur = Collecteur(FauxClient([clio, zoe]), base, 1)
+    asyncio.run(collecteur.lister())
+    partir_pendant(base, clio, "get_location")
+    collecteur.prochaine_liste = DELAI_LISTE
+    asyncio.run(collecteur.cycle(0))
+    assert releves(base) == [] and (clio.appels, zoe.appels) == (1, 0)
+
+
+def test_depart_pendant_un_essai(tmp_path, monkeypatch):
+    monkeypatch.setattr(Collecteur, "enregistrer_vehicule", ENREGISTRER)
+    base = ouvrir(tmp_path)
+    clio, zoe = (FauxVehicule(vin, COCKPIT, POSITION) for vin in ("VF1ATEST000001234", "VF1BTEST000004321"))
+    partir_pendant(base, clio, "get_cockpit")
+    asyncio.run(Collecteur(FauxClient([clio, zoe]), base, 1).cycle(0))
+    # Le numéro d'une voiture effacée peut être repris par celle d'un autre compte : ne plus rien noter
+    assert [transmet for _, _, transmet in base.vehicules(1).values()] == [None, None]
+    assert zoe.appels == 0
+
+
+def test_plus_de_recherche_apres_un_depart(tmp_path):
+    base, client = ouvrir(tmp_path), FauxClient([FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)])
+    collecteur = Collecteur(client, base, 1)
+    asyncio.run(collecteur.cycle(0))
+    with base.cnx:
+        base.cnx.execute("DELETE FROM connexions_renault")
+    asyncio.run(collecteur.cycle(DELAI_LISTE))
+    assert client.listes == 1
+
+
+def test_voitures_deja_lues_gardees_si_le_quota_est_depasse(tmp_path):
+    base = ouvrir(tmp_path)
+    clio, zoe = (FauxVehicule(vin, COCKPIT, POSITION) for vin in ("VF1ATEST000001234", "VF1BTEST000004321"))
+
+    async def quota():
+        raise QuotaLimitException("err.func.wired.overloaded", "quota")
+
+    zoe.get_details = quota
+    with pytest.raises(QuotaLimitException):
+        asyncio.run(Collecteur(FauxClient([clio, zoe]), base, 1).cycle(0))
+    assert list(base.vehicules(1)) == ["VF1ATEST000001234"]

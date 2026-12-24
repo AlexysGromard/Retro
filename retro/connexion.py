@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 
 from retro.base import oui_non
 from retro.coffre import chiffrer, nommer
-from retro.comptes import Comptes, Session, date
+from retro.comptes import Comptes, Session, date, demander_fermeture
 from retro.defis import Essais, Refus
 from retro.renault import A_VALIDER, BLOQUE, CAPTCHA, code_gigya, resumer
 
@@ -88,11 +88,13 @@ class Connexions:
             connexion = cnx.execute(
                 "SELECT statut, listee_le FROM connexions_renault WHERE utilisateur_id = ?", (session.utilisateur,)
             ).fetchone()
+            (compte,) = cnx.execute("SELECT identifiant FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
             voitures = cnx.execute(
                 "SELECT id, modele, suivi, transmet FROM vehicules WHERE utilisateur_id = ? AND presente ORDER BY id", (session.utilisateur,)
             ).fetchall()
         tentative = self.tentatives.get(session.utilisateur)
         return {
+            "compte": compte,
             "confirme": session.confirmee,
             "pret": pret is not None,  # le collecteur a déjà tourné : l'accès pourra être chiffré
             "statut": connexion and connexion[0],
@@ -130,7 +132,7 @@ class Connexions:
                         if len(tentative.adresses) == 1:
                             await self._envoyer(tentative, 0)
                 if not tentative.adresses:
-                    await self._enregistrer(utilisateur, jeton, tentative.renault)
+                    await self._enregistrer(utilisateur, jeton, tentative)
                 elif await run_in_threadpool(self.comptes.session, jeton) is None:
                     raise Refus("Connectez-vous", 401)
                 else:
@@ -173,7 +175,7 @@ class Connexions:
                         raise CodeFaux("Code incorrect. Vérifiez le dernier e-mail reçu, puis réessayez.", 422) from None
                     except PendingTwoFactorAuthenticationException:  # Renault demande encore un code
                         raise Refus(RECOMMENCER, 502) from None
-                await self._enregistrer(utilisateur, jeton, tentative.renault)
+                await self._enregistrer(utilisateur, jeton, tentative)
             await self._oublier(utilisateur)
 
     async def abandonner(self, utilisateur: int) -> None:
@@ -192,6 +194,24 @@ class Connexions:
     async def fermer(self) -> None:
         for utilisateur in list(self.tentatives):
             await self._oublier(utilisateur)
+
+    async def deconnecter(self, utilisateur: int, jeton: str, *, attendu: str, fermer_sessions: bool) -> None:
+        """Arrête la collecte et efface l'accès (EF-44). L'historique reste."""
+        async with self._seul(utilisateur):
+            await run_in_threadpool(self._effacer, jeton, attendu, fermer_sessions)
+            await self._oublier(utilisateur)
+
+    def _effacer(self, jeton: str, attendu: str, fermer_sessions: bool) -> None:
+        with self.comptes.modifier_compte(jeton, attendu=attendu) as (cnx, session):
+            if fermer_sessions:
+                demander_fermeture(cnx, session.utilisateur)
+            cnx.execute("DELETE FROM connexions_renault WHERE utilisateur_id = ?", (session.utilisateur,))
+            # Sans historique, il ne resterait que le numéro de série d'une voiture que plus rien ne relève
+            cnx.execute(
+                "DELETE FROM vehicules WHERE utilisateur_id = ? AND id NOT IN (SELECT vehicule_id FROM releves)", (session.utilisateur,)
+            )
+        self.comptes.vider_journal()
+        journal.info("Compte %d déconnecté de My Renault", session.utilisateur)
 
     def choisir_voitures(self, jeton: str, voitures: list[int]) -> None:
         with self.comptes.modifier_compte(jeton, confirmee=False) as (cnx, session):
@@ -236,11 +256,13 @@ class Connexions:
         if utilisateur in self.abandons:
             raise Refus("Connexion annulée.", 409)
 
-    async def _enregistrer(self, utilisateur: int, jeton: str, renault: RenaultSession) -> None:
+    async def _enregistrer(self, utilisateur: int, jeton: str, tentative: Tentative) -> None:
         self._verifier_abandon(utilisateur)
-        if not renault.login_token:
+        if not tentative.renault.login_token:
             raise Refus(RECOMMENCER, 502)
-        await run_in_threadpool(self._ecrire, jeton, {"locale": PAYS, "login_token": renault.login_token})
+        # « personne » permet au collecteur de reconnaître deux accès au même compte My Renault
+        acces = {"locale": PAYS, "login_token": tentative.renault.login_token, "personne": tentative.personne}
+        await run_in_threadpool(self._ecrire, jeton, acces)
 
     def _ecrire(self, jeton: str, acces: dict[str, str]) -> None:
         """Revérifie la session Rétro : elle a pu être fermée pendant que Renault répondait."""

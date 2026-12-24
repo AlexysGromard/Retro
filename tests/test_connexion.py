@@ -1,5 +1,6 @@
 """Connexion à My Renault depuis le site, avec la vraie bibliothèque et un faux Renault."""
 
+import hashlib
 import sqlite3
 import threading
 import time
@@ -62,9 +63,11 @@ def test_connexion_sans_code(site, renault, coffre):
     reponse = connecter(site)
     assert reponse.status_code == 200
     assert reponse.json() == {
-        "confirme": True, "pret": True, "statut": "active", "listee": False, "adresses": None, "adresse": None, "vehicules": []
+        "compte": compte(site), "confirme": True, "pret": True, "statut": "active", "listee": False, "adresses": None,
+        "adresse": None, "vehicules": [],
     }
-    assert acces(coffre) == {compte(site): {"locale": "fr_FR", "login_token": "jeton-secret-0"}}
+    personne_ = hashlib.sha256(b"alice@exemple.fr").hexdigest()
+    assert acces(coffre) == {compte(site): {"locale": "fr_FR", "login_token": "jeton-secret-0", "personne": personne_}}
     assert site.get("/api/session").json()["renault"] == "active"
 
 

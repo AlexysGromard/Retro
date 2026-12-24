@@ -11,6 +11,7 @@ import logging
 import signal
 import sqlite3
 import sys
+import time
 from datetime import UTC, datetime
 
 import aiohttp
@@ -28,7 +29,7 @@ from renault_api.renault_client import RenaultClient
 from retro.base import Base, Etat
 from retro.coffre import Coffre, CoffreError
 from retro.reglages import Reglages
-from retro.renault import A_VALIDER, SESSION_FERMEE, code_gigya, resumer
+from retro.renault import A_VALIDER, SESSION_FERMEE, code_gigya, fermer_les_sessions, resumer
 
 journal = logging.getLogger("retro.collecteur")
 
@@ -45,6 +46,8 @@ PREMIERE_PAUSE, PAUSE_MAXIMALE = 60, 3600
 # Les projets comparables estiment cette limite à 60 par heure : https://github.com/home-assistant/core/pull/142964
 APPELS_PAR_HEURE = 40
 APPELS_PAR_RELEVE = 2
+# Accès retirés du site : si Renault ne répond pas, demander à nouveau de les annuler, puis les effacer quand même
+PAUSE_FERMETURE, DUREE_FERMETURE = 600, 24 * 3600
 # Voitures essayées en une fois : un compte professionnel peut en avoir beaucoup
 ESSAIS_MAXIMUM = 10
 
@@ -102,12 +105,18 @@ class Collecteur:
         panne = None
         for vehicule in vehicules.values():
             try:
-                self.enregistrer_vehicule(vehicule, await vehicule.get_details(), suivi=None)
+                details = await vehicule.get_details()
             except POUR_TOUT_LE_COMPTE:
                 raise
             except Exception as exc:
                 panne = exc
                 journal.warning("Voiture illisible (%s), nouvel essai dans une heure", resumer(exc))
+                continue
+            if not self.base.existe(self.connexion):
+                return True  # l'utilisateur est parti pendant la recherche : ne plus rien lire ni écrire
+            self.enregistrer_vehicule(vehicule, details, suivi=None)
+        if not self.base.existe(self.connexion):
+            return True
         connues = self.base.vehicules(self.utilisateur)
         if panne and not connues.keys() & vehicules.keys():
             raise panne
@@ -119,6 +128,8 @@ class Collecteur:
         ]
         for vin in sorted(a_essayer, key=lambda vin: connues[vin][2] is not None)[:ESSAIS_MAXIMUM]:
             await self.essayer(vehicules[vin], connues[vin][0])
+            if not self.base.existe(self.connexion):
+                return True
             self.essayees.add(vin)  # après un quota dépassé, on continue avec les suivantes
         self.vehicules, self.sans_donnees, self.essayees = vehicules, set(), set()
         self.base.noter_liste(self.connexion, maintenant())
@@ -127,18 +138,22 @@ class Collecteur:
 
     async def essayer(self, vehicule, numero: int) -> None:
         """Regarde si la voiture fournit des données, sans en garder aucune : son propriétaire ne l'a pas encore choisie."""
+        transmet = False
         for lire in (vehicule.get_cockpit, vehicule.get_location):
             try:
                 await lire()
+                transmet = True
             except POUR_TOUT_LE_COMPTE:
                 raise
             except Exception as exc:
-                if indisponible(exc):
-                    continue
-                return  # panne passagère : on ne sait pas
-            self.base.noter_transmet(numero, True)
-            return
-        self.base.noter_transmet(numero, False)
+                if not indisponible(exc):
+                    return  # panne passagère : on ne sait pas
+            # Après un départ, la voiture est effacée et son numéro peut être repris par celle d'un autre compte
+            if not self.base.existe(self.connexion):
+                return
+            if transmet:
+                break
+        self.base.noter_transmet(numero, transmet)
 
     def enregistrer_vehicule(self, vehicule, details, suivi: bool | None = True) -> int:
         return self.base.vehicule(
@@ -168,6 +183,8 @@ class Collecteur:
             raise
         except Exception as exc:
             erreurs.append(exc)
+        if not self.base.a_relever(self.connexion, vehicule.vin):
+            return  # décochée, ou compte déconnecté, pendant la lecture
         numero = self.enregistrer_vehicule(vehicule, details)
         if len(erreurs) == 2:
             definitif = all(indisponible(exc) for exc in erreurs)
@@ -181,8 +198,6 @@ class Collecteur:
                 "demain" if definitif else "au prochain cycle",
             )
             return
-        if not self.base.vehicules(self.utilisateur)[vehicule.vin][1]:
-            return  # décochée pendant la lecture
         nouveau = self.base.enregistrer(numero, Etat(**valeurs), maintenant())
         self.base.noter_transmet(numero, True)
         journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
@@ -190,6 +205,8 @@ class Collecteur:
     async def cycle(self, horloge: float) -> bool:
         """Fait ce qui est dû à cette heure. Renvoie False si Renault n'a pas été sollicité."""
         appele = False
+        if not self.base.existe(self.connexion):
+            return appele  # cette tâche va être arrêtée
         if horloge >= self.prochaine_liste:
             appele = True
             try:
@@ -204,7 +221,7 @@ class Collecteur:
         # Plus un compte suit de voitures, plus elles sont relevées lentement
         delai = max(self.intervalle, 3600 * APPELS_PAR_RELEVE * len(dus) / APPELS_PAR_HEURE)
         for vin in dus:
-            if horloge < self.prochains.get(vin, 0):
+            if horloge < self.prochains.get(vin, 0) or not self.base.a_relever(self.connexion, vin):
                 continue
             self.prochains[vin], appele = horloge + delai, True
             try:
@@ -274,6 +291,8 @@ class Collecte:
         self.taches: dict[int, asyncio.Task[None]] = {}  # par numéro de connexion
         self.illisibles: dict[int, str] = {}
         self.cle_suspecte = False
+        self.fermeture: asyncio.Task[None] | None = None
+        self.reports: dict[int, float] = {}  # fermetures à réessayer plus tard
 
     async def ajuster(self, decalage: float = 0) -> None:
         """Lance la collecte des nouveaux accès, et arrête celle des accès remplacés ou supprimés."""
@@ -298,10 +317,76 @@ class Collecte:
             )
             tache.add_done_callback(signaler_un_arret)
 
+    def fermer_les_acces(self) -> None:
+        """À part : une réponse lente de Renault ne retarde pas la collecte."""
+        if not self.fermeture or self.fermeture.done():
+            self.fermeture = asyncio.create_task(self._fermer_les_acces())
+
+    async def _fermer_les_acces(self) -> None:
+        """Demande à Renault d'annuler les accès retirés du site, puis les efface."""
+        try:
+            for numero in self.base.fermetures():
+                horloge = asyncio.get_running_loop().time()
+                if horloge < self.reports.get(numero, 0):
+                    continue
+                # Relue juste avant : la clé a pu changer pendant que Renault répondait à la demande précédente
+                compte, cle, chiffre, demandee_le = self.base.fermeture(numero)
+                if not await self._fermer(compte, cle, chiffre, demandee_le):
+                    # Au moins un essai, même si Rétro est resté éteint depuis la demande
+                    if time.time() - demandee_le <= DUREE_FERMETURE:
+                        self.reports[numero] = horloge + PAUSE_FERMETURE
+                        continue
+                    journal.warning("Sessions My Renault toujours pas fermées après 24 heures : l'accès est effacé.")
+                self.reports.pop(numero, None)
+                self.base.oublier_fermeture(numero)
+        except sqlite3.Error as exc:
+            journal.warning("Base indisponible (%s)", exc)
+
+    async def _fermer(self, compte: str, cle: str, chiffre: bytes, demandee_le: int) -> bool:
+        """Faux s'il faut réessayer."""
+        try:
+            acces = self.coffre.ouvrir(compte, cle, chiffre)
+        except (CoffreError, OSError):
+            # Sans citer le compte, peut-être supprimé. La clé peut être remise en place.
+            journal.warning("Sessions My Renault non fermées : accès illisible, nouvel essai dans %d s", PAUSE_FERMETURE)
+            return False
+        if self._reconnecte(compte, acces, demandee_le):
+            journal.info("Sessions My Renault laissées ouvertes : ce compte s'est reconnecté depuis")
+            return True
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
+                await fermer_les_sessions(web, acces["locale"], acces["login_token"])
+        except Exception as exc:
+            if code_gigya(exc) not in SESSION_FERMEE:
+                journal.warning("Sessions My Renault non fermées (%s), nouvel essai dans %d s", resumer(exc), PAUSE_FERMETURE)
+                return False
+            journal.warning("Renault avait déjà fermé l'accès de Rétro : impossible de fermer les autres sessions avec lui")
+            return True
+        journal.info("Sessions My Renault fermées, à la demande de l'utilisateur")
+        return True
+
+    def _reconnecte(self, compte: str, acces: dict, demandee_le: int) -> bool:
+        """Vrai si le même compte My Renault a été connecté depuis : la fermeture couperait aussi ce nouvel accès."""
+        recentes = self.base.connexions_depuis(demandee_le)
+        for numero, _, autre_compte, cle, chiffre in self.base.connexions():
+            if numero not in recentes:
+                continue
+            try:
+                autre = self.coffre.ouvrir(autre_compte, cle, chiffre)
+            except (CoffreError, OSError):
+                autre = {}
+            if "personne" in acces and "personne" in autre:
+                if acces["personne"] == autre["personne"]:
+                    return True
+            elif autre_compte == compte:  # accès d'une version précédente
+                return True
+        return False
+
     async def arreter(self) -> None:
-        for tache in self.taches.values():
+        taches = [*self.taches.values(), *([self.fermeture] if self.fermeture else [])]
+        for tache in taches:
             tache.cancel()
-        await asyncio.gather(*self.taches.values(), return_exceptions=True)
+        await asyncio.gather(*taches, return_exceptions=True)
 
 
 async def patienter(arret: asyncio.Event, delai: float) -> None:
@@ -319,6 +404,7 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
         while not arret.is_set():
             # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
             try:
+                collecte.fermer_les_acces()  # en premier : un accès n'est pas gardé plus longtemps si la clé est inutilisable
                 if collecte.cle_suspecte:  # sinon, se reconnecter sur le site ne servirait à rien
                     await asyncio.to_thread(reglages.coffre.preparer)
                     collecte.cle_suspecte = False

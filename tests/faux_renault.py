@@ -134,6 +134,13 @@ class FauxRenault:
         self.valides.add((requete.cookies.get("gmid"), qui))
         return self._ok()
 
+    def accounts_logout(self, requete, donnees, qui):
+        """Ferme toutes les sessions de la personne, d'après la documentation de SAP."""
+        if not qui:
+            return self._json({"errorCode": 403005, "errorDetails": "Unauthorized user"})
+        self.jetons = {jeton: q for jeton, q in self.jetons.items() if q != qui}
+        return self._ok()
+
     def accounts_getJWT(self, requete, donnees, qui):
         if not qui:
             return self._json({"errorCode": 403005, "errorDetails": "Unauthorized user"})

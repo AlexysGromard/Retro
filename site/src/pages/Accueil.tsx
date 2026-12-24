@@ -12,7 +12,7 @@ interface Inscrire { onFini: () => void; onCodes: (codes: CodesCrees) => void }
  * Seul écran visible sans être connecté.
  * `onFini` est appelé après chaque essai, même raté : le compte a pu être créé juste avant une coupure du réseau.
  */
-export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 'connexion' | 'recuperation'; onFini: () => void }) {
+export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 'connexion' | 'recuperation'; supprime?: boolean; onFini: () => void }) {
   return (
     <main className={styles.accueil}>
       <div className={styles.contenu}>
@@ -20,7 +20,7 @@ export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 
         <Silhouette effet={null} className={styles.voiture} />
         <div className={styles.texte}>
           {props.etape === 'inscription' && <Inscription onFini={props.onFini} onCodes={props.onCodes} />}
-          {props.etape === 'connexion' && <Connexion onFini={props.onFini} />}
+          {props.etape === 'connexion' && <Connexion supprime={props.supprime} onFini={props.onFini} />}
           {props.etape === 'recuperation' && <Recuperation onFini={props.onFini} />}
         </div>
       </div>
@@ -62,7 +62,7 @@ function Inscription({ onFini, onCodes }: Inscrire) {
   )
 }
 
-function Connexion({ onFini }: { onFini: () => void }) {
+function Connexion({ supprime, onFini }: { supprime?: boolean; onFini: () => void }) {
   const { enCours, erreur, lancer, annuler } = useDemande()
 
   async function connecter() {
@@ -72,10 +72,11 @@ function Connexion({ onFini }: { onFini: () => void }) {
 
   return (
     <>
-      <h1 className={styles.titre}>Bienvenue</h1>
+      <h1 className={styles.titre}>{supprime ? 'Votre compte est supprimé' : 'Bienvenue'}</h1>
       <p className={styles.explication}>
-        Retrouvez les trajets et le kilométrage de votre voiture. Pour votre première visite, créez un compte : les
-        autres comptes ne verront pas vos voitures.
+        {supprime
+          ? 'Rétro a effacé vos données. Votre appareil garde encore la passkey, qui n\'ouvre plus rien : vous pouvez la supprimer dans ses réglages de mots de passe.'
+          : 'Retrouvez les trajets et le kilométrage de votre voiture. Pour votre première visite, créez un compte : les autres comptes ne verront pas vos voitures.'}
       </p>
       <div className={styles.actions}>
         <Bouton disabled={enCours !== undefined} onClick={() => void connecter()}>{enCours ? 'En attente de votre appareil…' : 'Se connecter'}</Bouton>
