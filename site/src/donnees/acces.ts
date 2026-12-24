@@ -281,9 +281,9 @@ export const DUREES = [1, 3, 6, 12, 24]
 
 export const enMois = (mois: number) => `${mois} mois`
 
-/** Une durée plus courte efface aussitôt les trajets plus anciens. Refusé si la passkey a ouvert un autre compte que `compte`. */
-export async function choisirDuree(compte: string, mois: number): Promise<void> {
-  await envoyer('PUT', '/compte/conservation', { compte, mois })
+/** Une durée plus courte efface aussitôt les trajets plus anciens. Refusé si le compte ou la durée affichés ont changé. */
+export async function choisirDuree(compte: string, affichee: number, mois: number): Promise<void> {
+  await envoyer('PUT', '/compte/conservation', { compte, affichee, mois })
 }
 
 /** Efface le compte et toutes ses données, sans retour possible. Refusé si la passkey a ouvert un autre compte que `compte`. */

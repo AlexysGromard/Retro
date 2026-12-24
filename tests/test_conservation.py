@@ -61,11 +61,12 @@ def restants(base, voiture):
 
 
 def effacer(tmp_path):
-    Comptes(tmp_path / "b.sqlite", "http://localhost:8000").effacer_anciens_trajets()
+    Comptes(tmp_path / "b.sqlite", "http://localhost:8000").effacer_perime()
 
 
-def choisir(navigateur, mois, identifiant=None):
-    return navigateur.put("/api/compte/conservation", json={"compte": identifiant or compte(navigateur)["identifiant"], "mois": mois})
+def choisir(navigateur, mois, identifiant=None, affichee=12):
+    choix = {"compte": identifiant or compte(navigateur)["identifiant"], "affichee": affichee, "mois": mois}
+    return navigateur.put("/api/compte/conservation", json=choix)
 
 
 def test_un_kilometrage_par_jour_apres_douze_mois(tmp_path, base, alice):
@@ -76,7 +77,7 @@ def test_un_kilometrage_par_jour_apres_douze_mois(tmp_path, base, alice):
     )
     effacer(tmp_path)
     assert restants(base, voiture) == [
-        ("2025-12-22T18:00", 120, False), ("2025-12-23T09:00", 130, False),
+        ("2025-12-22T12:00", 120, False), ("2025-12-23T12:00", 130, False),
         ("2025-12-24T12:00", 160, True), ("2026-12-24T08:00", 9000, True),
     ]
     # Le graphique garde ses jours
@@ -92,11 +93,69 @@ def test_voiture_garee_depuis_longtemps_encore_visible(tmp_path, base, alice):
     assert restants(base, voiture) == [("2025-06-01T08:00", 100, True)]
 
 
+def test_heures_de_depart_et_d_arrivee_effacees(tmp_path, base, alice):
+    voiture = suivre(base, alice, ("2025-06-01T18:00:00", 100))
+    base.enregistrer(voiture, Etat(100, 47.2, -1.5, "2025-06-01T18:00:00", 400, 30), "2025-06-04T08:45:00+00:00")  # départ
+    base.enregistrer(voiture, Etat(150, 47.3, -1.5, "2025-06-04T09:30:00", 380, 28), "2025-06-04T09:30:00+00:00")
+    for _ in range(2):  # le second passage ne change plus rien
+        effacer(tmp_path)
+        assert alice.get(f"/api/vehicules/{voiture}/kilometrage").json() == [
+            {"kilometrage": 100, "depuis": "2025-06-01T12:00:00Z", "jusqua": "2025-06-04T12:00:00Z"},
+            {"kilometrage": 150, "depuis": "2025-06-04T12:00:00Z", "jusqua": "2025-06-04T12:00:00Z"},
+        ]
+
+
+def test_compteur_a_zero_ne_remplace_pas_le_vrai(tmp_path, base, alice):
+    """Renault renvoie parfois zéro : c'est une valeur manquante (site/src/donnees/trajets.ts)."""
+    voiture = suivre(base, alice, ("2025-06-01T18:00:00", 100), ("2025-06-01T22:00:00", 0), ("2025-06-02T08:00:00", 0))
+    effacer(tmp_path)
+    assert restants(base, voiture) == [("2025-06-01T12:00", 100, False)]
+
+
+@pytest.mark.parametrize(("maintenant", "mois", "limite"), [
+    ("2026-03-31T10:00:00", 1, "2026-02-28T10:00:00"),  # et non le 3 mars
+    ("2028-03-31T10:00:00", 1, "2028-02-29T10:00:00"),
+    ("2026-01-15T10:00:00", 1, "2025-12-15T10:00:00"),
+    ("2026-12-24T10:00:00", 24, "2024-12-24T10:00:00"),
+    ("2026-12-31T10:00:00", 12, "2025-12-31T10:00:00"),
+])
+def test_limite_au_meme_jour_du_mois(maintenant, mois, limite):
+    assert comptes.mois_avant(datetime.fromisoformat(maintenant).replace(tzinfo=UTC), mois).isoformat() == limite + "+00:00"
+
+
+def test_duree_changee_ailleurs_entre_temps(tmp_path, base, alice):
+    """La page affiche 3 mois : elle ne prévient donc pas que passer de 24 à 6 mois efface des trajets."""
+    voiture = suivre(base, alice, ("2026-02-01T08:00:00", 100))
+    assert choisir(alice, 24).status_code == 204
+    reponse = choisir(alice, 6, affichee=3)
+    assert reponse.status_code == 409 and "24 mois" in reponse.json()["detail"]
+    assert restants(base, voiture) == [("2026-02-01T08:00", 100, True)]
+
+
+def test_journal_occupe_vide_plus_tard(tmp_path, base, alice, monkeypatch):
+    suivre(base, alice, ("2026-06-01T08:00:00", 100), ("2026-12-01T08:00:00", 200))
+    contenu = lambda: b"".join(f.read_bytes() for f in tmp_path.glob("b.sqlite*"))  # noqa: E731
+    (position,) = base.cnx.execute("SELECT position FROM releves ORDER BY id").fetchone()
+    site = Comptes(tmp_path / "b.sqlite", "http://localhost:8000")
+    with base.cnx:
+        base.cnx.execute("UPDATE utilisateurs SET mois_positions = 3")
+    vraie = sqlite3.connect
+    lecteur = vraie(tmp_path / "b.sqlite", isolation_level=None)
+    lecteur.execute("BEGIN")
+    lecteur.execute("SELECT COUNT(*) FROM releves").fetchone()  # une lecture en cours empêche de vider le journal
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **options: vraie(*args, **{"timeout": 0.05} | options))
+    site.effacer_perime()
+    assert position in contenu()
+    lecteur.close()
+    site.effacer_perime()  # rien de plus à effacer, mais le journal reste à vider
+    assert position not in contenu()
+
+
 def test_releve_sans_kilometrage_efface_en_entier(tmp_path, base, alice):
     voiture = suivre(base, alice, ("2025-06-01T08:00:00", 100))
     base.enregistrer(voiture, Etat(latitude=48.0, longitude=-1.6), "2025-06-01T09:00:00+00:00")
     effacer(tmp_path)
-    assert restants(base, voiture) == [("2025-06-01T08:00", 100, False)]
+    assert restants(base, voiture) == [("2025-06-01T12:00", 100, False)]
 
 
 def test_position_en_clair_d_une_version_precedente_effacee(tmp_path, base, connecte):
@@ -106,6 +165,40 @@ def test_position_en_clair_d_une_version_precedente_effacee(tmp_path, base, conn
         base.cnx.execute("INSERT INTO positions_en_clair SELECT id, 47.2, -1.5 FROM releves WHERE vehicule_id = ?", (voiture,))
     effacer(tmp_path)
     assert base.cnx.execute("SELECT kilometrage FROM positions_en_clair JOIN releves ON id = releve_id").fetchall() == [(200,)]
+
+
+@pytest.mark.parametrize("moment", ["au lancement", "en changeant la durée"])
+def test_restes_en_clair_d_une_vieille_base_compactes(tmp_path, base, connecte, moment):
+    """Avant « secure_delete », SQLite laissait dans le fichier des copies de ce qu'il avait supprimé."""
+    alice = connecte(tmp_path / "b.sqlite", proprietaire=False)
+    voiture = suivre(base, alice, ("2026-06-01T08:00:00", 100))
+    with closing(sqlite3.connect(tmp_path / "b.sqlite")) as ancienne, ancienne:
+        ancienne.execute("PRAGMA secure_delete = OFF")
+        ancienne.execute("INSERT INTO positions_en_clair VALUES (999999, 0, 0)")
+        ancienne.execute("CREATE TABLE vieille (texte)")
+        ancienne.executemany("INSERT INTO vieille VALUES (?)", [("reste lisible",)] * 2000)
+        ancienne.execute("DROP TABLE vieille")
+        ancienne.execute("DELETE FROM positions_en_clair")
+        ancienne.execute("INSERT INTO positions_en_clair SELECT id, 47.2, -1.5 FROM releves WHERE vehicule_id = ?", (voiture,))
+    contenu = lambda: b"".join(f.read_bytes() for f in tmp_path.glob("b.sqlite*"))  # noqa: E731
+    assert b"reste lisible" in contenu()
+    if moment == "au lancement":
+        with base.cnx:
+            base.cnx.execute("UPDATE utilisateurs SET mois_positions = 3")
+        Comptes(tmp_path / "b.sqlite", "http://localhost:8000")
+    else:
+        choisir(alice, 3)
+    assert b"reste lisible" not in contenu()
+
+
+def test_sessions_et_adresses_ip_oubliees(tmp_path, base, alice, horloge):
+    site = Comptes(tmp_path / "b.sqlite", "http://localhost:8000")
+    site.essais.noter("192.0.2.1")
+    site.effacer_perime()
+    assert site.essais.dates and base.cnx.execute("SELECT COUNT(*) FROM sessions").fetchone() == (1,)
+    horloge(comptes.DUREE_INACTIVITE)
+    site.effacer_perime()
+    assert not site.essais.dates and base.cnx.execute("SELECT COUNT(*) FROM sessions").fetchone() == (0,)
 
 
 def test_chacun_sa_duree(tmp_path, base, alice, connecte):
@@ -149,10 +242,10 @@ def test_effacement_au_lancement_puis_pendant_que_le_site_tourne(tmp_path, base,
     voiture = suivre(base, alice, ("2025-06-01T08:00:00", 100))
     effaces = []
     monkeypatch.setattr(api, "DELAI_EFFACEMENT", 0.02)
-    vrai = Comptes.effacer_anciens_trajets
-    monkeypatch.setattr(Comptes, "effacer_anciens_trajets", lambda self: (vrai(self), effaces.append(1)))
+    vrai = Comptes.effacer_perime
+    monkeypatch.setattr(Comptes, "effacer_perime", lambda self: (vrai(self), effaces.append(1)))
     with TestClient(api.creer_api(tmp_path / "b.sqlite"), base_url="http://localhost:8000") as site:
-        assert effaces and restants(base, voiture) == [("2025-06-01T08:00", 100, False)]
+        assert effaces and restants(base, voiture) == [("2025-06-01T12:00", 100, False)]
         base.enregistrer(voiture, Etat(110, 47.2, -1.5, "x", 400, 30), "2025-06-02T08:00:00+00:00")
         fin = datetime.now().timestamp() + 5
         while restants(base, voiture)[-1][2]:

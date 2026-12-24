@@ -422,7 +422,7 @@ def test_effacement_reessaye_pendant_que_le_site_tourne(tmp_path, ouverte, monke
 
 def test_rien_a_compacter_sans_ancienne_position(chemin, monkeypatch):
     comptes = Comptes(chemin, "http://localhost:8000")
-    monkeypatch.setattr(Comptes, "vider_journal", lambda *_, **__: pytest.fail("compactée pour rien"))
+    monkeypatch.setattr(Comptes, "vider_journal", lambda _, compacter=False: compacter and pytest.fail("compactée pour rien"))
     inscrire(comptes, Proprietaire())
     Comptes(chemin, "http://localhost:8000")
 

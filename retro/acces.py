@@ -139,6 +139,7 @@ class Depart(BaseModel):
 
 class DureeChoisie(BaseModel):
     compte: str  # identifiant affiché
+    affichee: int  # durée affichée
     mois: Literal[1, 3, 6, 12, 24]
 
 
@@ -273,7 +274,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     @routes.put("/compte/conservation", status_code=204)
     def choisir_duree(requete: Request, choix: DureeChoisie) -> None:
-        comptes.choisir_duree(requete.cookies.get(COOKIE_SESSION), choix.mois, attendu=choix.compte)
+        comptes.choisir_duree(requete.cookies.get(COOKIE_SESSION), choix.mois, attendu=choix.compte, affichee=choix.affichee)
 
     @routes.post("/passkeys/options")
     def commencer_ajout(requete: Request, reponse: Response) -> dict[str, Any]:

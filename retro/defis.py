@@ -86,6 +86,11 @@ class Essais:
         with self.verrou:
             self.dates.setdefault(cle, []).append(time.time())
 
+    def oublier(self) -> None:
+        """Retire les essais trop anciens, dont la clé est parfois une adresse IP."""
+        with self.verrou:
+            self._recents()
+
     def nombre_de_cles(self) -> int:
         with self.verrou:
             return len(self._recents())

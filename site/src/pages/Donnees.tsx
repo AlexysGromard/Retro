@@ -33,23 +33,25 @@ export function Donnees() {
       <Panneau titre="Ce que Rétro garde, et combien de temps">
         <dl className={styles.definitions}>
           <dt>Positions, dates des trajets, carburant et autonomie</dt>
-          <dd>Pendant la durée choisie, puis effacés automatiquement. Une voiture garée garde sa dernière position tant que Rétro la relève.</dd>
+          <dd>Pendant la durée choisie, puis effacés automatiquement. Une voiture garée garde sa dernière position tant que Renault la transmet.</dd>
           <dt>Kilométrage</dt>
-          <dd>Jusqu'à la suppression de votre compte. Après la durée choisie, il n'en reste qu'un par jour, avec son heure, pour le graphique.</dd>
+          <dd>Jusqu'à la suppression de votre compte. Après la durée choisie, il n'en reste qu'un par jour, sans heure, pour le graphique.</dd>
           <dt>Voitures : numéro de série, modèle, énergie et image</dt>
           <dd>Jusqu'à la suppression de votre compte.</dd>
           <dt>Accès à My Renault</dt>
           <dd>
-            Chiffré, jusqu'à ce que vous le déconnectiez. Si vous demandez à Renault de fermer vos sessions, 24 heures de plus au
-            maximum. Votre mot de passe n'est jamais enregistré.
+            Chiffré, jusqu'à ce que vous le déconnectiez. Si vous demandez à Renault de fermer vos sessions, environ 24 heures
+            de plus si Renault ne répond pas. Votre mot de passe n'est jamais enregistré ; votre adresse e-mail non plus, sauf une
+            empreinte chiffrée avec l'accès, qui sert à reconnaître le même compte.
           </dd>
           <dt>Compte Rétro</dt>
           <dd>
             Un identifiant tiré au hasard, la partie publique de vos passkeys, leur nom, les dates de vos connexions et une
-            empreinte de vos codes, jusqu'à la suppression du compte. Rétro ne demande ni nom ni adresse e-mail.
+            empreinte de vos codes, jusqu'à la suppression du compte. La clé de vos positions y est aussi, fermée : seuls vos
+            passkeys et vos codes l'ouvrent.
           </dd>
           <dt>Adresse IP</dt>
-          <dd>Jamais enregistrée. Elle reste un moment en mémoire après un code de récupération faux, pour bloquer les essais répétés.</dd>
+          <dd>Jamais enregistrée. Elle reste moins d'une demi-heure en mémoire après un code de récupération faux, pour bloquer les essais répétés.</dd>
           <dt>Dans votre navigateur</dt>
           <dd>
             Un cookie de connexion, 30 jours au plus, un autre pendant l'usage d'une passkey, et la clé de vos positions jusqu'à
@@ -67,8 +69,9 @@ export function Donnees() {
         </p>
         <p>
           Vous seul pouvez relire vos positions enregistrées. Rétro voit quand même chaque position au moment où il la reçoit
-          de Renault, juste avant de la chiffrer. La personne qui l'administre peut lire le reste : dates des relevés, kilométrage,
-          carburant et modèle. Les données sont stockées chez l'hébergeur indiqué plus bas. Les autres comptes ne voient rien.
+          de Renault, juste avant de la chiffrer. La personne qui l'administre peut lire tout le reste de cette page : numéro de
+          série, dates, kilométrage, carburant, noms des passkeys. Elle a aussi les moyens d'utiliser votre accès à My Renault, donc
+          de demander à Renault où est la voiture à cet instant : ne connectez votre compte que si vous lui faites confiance. Les données sont stockées chez l'hébergeur indiqué plus bas. Les autres comptes ne voient rien.
         </p>
       </Panneau>
 

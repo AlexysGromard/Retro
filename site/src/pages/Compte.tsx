@@ -71,7 +71,7 @@ export function Compte({ renault, onCodes, onChange }: {
       <Positions compte={compte} onChange={actualiser} />
 
       <Conservation mois={compte.moisPositions} modifiable={confirme} occupe={occupe}
-        onChoisir={(mois) => void modifier('modification', () => choisirDuree(identifiant, mois))} />
+        onChoisir={(mois) => void modifier('modification', () => choisirDuree(identifiant, compte.moisPositions, mois))} />
 
       <Panneau titre="Passkeys" precision={passkeys.length > 1 && `${passkeys.length} passkeys`}>
         <p className={styles.doux}>

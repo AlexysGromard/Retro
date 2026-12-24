@@ -167,7 +167,7 @@ def creer_api(
     async def effacer() -> None:
         while True:
             await asyncio.sleep(DELAI_EFFACEMENT)
-            for effacer_encore in (comptes.effacer_le_clair, comptes.effacer_anciens_trajets):
+            for effacer_encore in (comptes.effacer_perime, comptes.effacer_le_clair):
                 try:
                     await run_in_threadpool(effacer_encore)
                 except Exception:  # une panne imprévue ne doit pas arrêter les essais suivants

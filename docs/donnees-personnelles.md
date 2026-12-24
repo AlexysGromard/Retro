@@ -30,29 +30,33 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Positions chiffrées, dates des relevés, carburant, autonomie | Carte, trajets, état de la voiture | 12 mois par défaut ; 1, 3, 6, 12 ou 24 au choix |
 | Kilométrage | Graphique | Tous les relevés pendant la même durée, puis un par jour jusqu'à la suppression du compte |
 | Numéro de série, modèle, énergie, image | Reconnaître et montrer la voiture | Jusqu'à la suppression du compte |
-| Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; 24 heures de plus au maximum pour faire fermer les sessions |
-| Identifiant tiré au hasard, clés publiques et noms des passkeys, empreintes des codes | Se connecter | Jusqu'à la suppression du compte |
+| Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
+| Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
 | Sessions | Rester connecté | 7 jours sans visite, 30 jours au maximum |
-| Adresse IP, en mémoire seulement | Limiter les essais de codes de récupération | Jamais enregistrée par Rétro |
+| Adresse IP, en mémoire seulement | Limiter les essais de codes de récupération | Moins d'une demi-heure après un code faux |
 
 Ne sont jamais enregistrés : le mot de passe My Renault, le nom, l'adresse e-mail et le conducteur.
 
-Les messages de Rétro donnent le modèle, les quatre derniers caractères du numéro de série et l'heure des relevés. Ils ne
-disent ni où est la voiture, ni si elle a bougé. Avec Docker, ils sont limités à 15 Mo par service.
+Les messages de Rétro donnent le numéro du compte Rétro, parfois son identifiant, le modèle, les quatre derniers caractères
+du numéro de série et l'heure des relevés. Ils ne disent ni où est la voiture, ni si elle a bougé. Avec Docker, ils sont limités à 15 Mo par service.
 
 ## Pourquoi 12 mois
 
 - Une année permet de comparer les saisons et de retrouver un trajet ancien. Au-delà, seul le kilométrage reste utile.
 - La durée se choisit dans « Mon compte », entre 1 et 24 mois. Aucun choix ne permet de tout garder sans limite.
 - L'effacement est automatique, au lancement puis toutes les 10 minutes. Raccourcir la durée efface aussitôt.
-- La limite se compte depuis la dernière fois où l'état a été vu : une voiture garée depuis un an garde sa position.
-- Le kilométrage gardé ensuite est le dernier de chaque jour (UTC), avec son heure.
+- La limite se compte depuis la dernière fois où l'état a été vu : une voiture garée depuis un an garde sa position,
+  tant que Renault la transmet.
+- L'effacement se fie à l'heure du serveur : une horloge avancée par erreur effacerait trop. La garder réglée automatiquement.
+- Le kilométrage gardé ensuite est le dernier de chaque jour (UTC), sans heure : elle dirait encore quand la voiture
+  est partie et arrivée.
 
 ## Qui les voit
 
 - **L'utilisateur**, et lui seul pour les positions enregistrées (ENF-09).
-- **La personne qui administre Rétro** peut lire le reste : dates, kilométrage, carburant, voitures. Le serveur voit aussi
-  chaque position au moment où il la reçoit, avant de la chiffrer.
+- **La personne qui administre Rétro** peut lire le reste : numéro de série, dates, kilométrage, carburant, image, noms des
+  passkeys. Le serveur voit aussi chaque position au moment où il la reçoit, avant de la chiffrer. Avec la base et le dossier
+  des clés, cette personne pourrait utiliser l'accès My Renault et demander la position actuelle. La page le dit.
 - **L'hébergeur** stocke le tout. Le choisir dans l'Union européenne (ticket #26).
 - **Renault** est la source des données, et reçoit les demandes de Rétro.
 
