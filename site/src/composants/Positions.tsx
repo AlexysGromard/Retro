@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { demanderPasskey, type Compte } from '../donnees/acces'
+import { confirmer, type Compte } from '../donnees/acces'
 import { CODE_INCOMPLET, lireCode } from '../donnees/codes'
 import { useDemande } from '../donnees/useDemande'
 import styles from '../pages/Compte.module.css'
@@ -18,9 +18,9 @@ export function Positions({ compte: { positions, ouvertes, transmissible, passke
   const [incomplet, setIncomplet] = useState(false)
   const occupe = enCours !== undefined
 
-  async function confirmer(code?: string) {
+  async function ouvrir(code?: string) {
     setIncapable(false)
-    if (await lancer('connexion', async (annulation) => setIncapable(await demanderPasskey('connexion', annulation, code) === 'sans_prf'))) setSaisie('')
+    if (await lancer('connexion', async (annulation) => setIncapable(await confirmer(annulation, code) === 'sans_prf'))) setSaisie('')
     onChange()
   }
 
@@ -28,12 +28,12 @@ export function Positions({ compte: { positions, ouvertes, transmissible, passke
     evenement.preventDefault()
     const code = lireCode(saisie)
     setIncomplet(!code)
-    if (code) await confirmer(code)
+    if (code) await ouvrir(code)
   }
 
   const bouton = (texte: string) => (
     <div className={styles.boutons}>
-      <Bouton disabled={occupe} onClick={() => void confirmer()}>{occupe ? 'En attente de votre appareil…' : texte}</Bouton>
+      <Bouton disabled={occupe} onClick={() => void ouvrir()}>{occupe ? 'En attente de votre appareil…' : texte}</Bouton>
       {occupe && <Bouton discret onClick={annuler}>Annuler</Bouton>}
     </div>
   )

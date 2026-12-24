@@ -225,6 +225,9 @@ def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_r
     with pytest.raises(Refus, match="déjà servi"):  # il ne rouvre plus le compte
         comptes.commencer_recuperation(preuves[0], "ici")
     assert comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")["enveloppe"] == b64(gardees[0])
+    # Recréer des codes maintenant effacerait le seul moyen d'ouvrir les positions
+    with pytest.raises(Refus, match="Ouvrez d'abord"):
+        comptes.remplacer_codes(session, dix())
     comptes.proteger(session, appareil.identifiant, protection(moi))
     with pytest.raises(Refus):
         comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")
@@ -267,6 +270,11 @@ def test_code_de_secours_rouvre_le_compte_sans_les_positions(comptes):
     code = comptes.creer_code_de_secours(numero).replace("-", "")
     _, cle, session = recuperer(comptes, prouver(code))
     assert cle["enveloppe"] is None and etat(comptes, session)["positions"] == "autre_passkey"
+    # Plus rien n'ouvre les positions : il peut au moins recréer des codes pour son compte
+    preuves = dix()
+    comptes.remplacer_codes(session, preuves)
+    assert etat(comptes, session)["codesRestants"] == 10 and not etat(comptes, session)["codesOuvrentPositions"]
+    recuperer(comptes, preuves[0])
 
 
 # Reprise des positions d'une version précédente
@@ -368,10 +376,10 @@ def test_adresses_de_la_cle(connecte, tmp_path):
     assert site.put("/api/cle", json=envoi).status_code == 204
     assert site.get("/api/cle").json() == {"publique": envoi["publique"], "enveloppe": envoi["enveloppe"]}
     preuves, gardees = [b64(p) for p in dix()], [b64(e) for e in enveloppes()]
-    assert site.put("/api/codes", json={"preuves": preuves}).status_code == 409
     codes = {"preuves": preuves, "publique": envoi["publique"], "enveloppes": gardees}
     assert site.put("/api/codes", json=codes | {"enveloppes": gardees[:9]}).status_code == 422
     assert site.put("/api/codes", json=codes).status_code == 204
+    assert site.put("/api/codes", json={"preuves": preuves}).status_code == 409
     assert site.post("/api/cle/code", json={"preuve": preuves[1]}).json()["enveloppe"] == gardees[1]
     assert site.post("/api/recuperation/options", json={"preuve": preuves[2]}).json()["cle"]["enveloppe"] == gardees[2]
 

@@ -59,6 +59,6 @@ function feuille(identifiant: string, codes: string[], ouvrentPositions: boolean
     { texte: 'Gardez cette page en lieu sûr : une personne qui a un code peut ouvrir votre compte.', ecart: 32 },
     { texte: ouvrentPositions
       ? 'Sans passkey ni code, le compte et l\'historique des positions sont perdus.'
-      : 'Ces codes ont été créés avant la clé de vos positions : ils ne les ouvrent pas.' },
+      : 'Ces codes rouvrent le compte, mais pas l\'historique des positions.' },
   ])
 }

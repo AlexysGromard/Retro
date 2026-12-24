@@ -36,9 +36,9 @@ function Inscription({ onFini, onCodes }: Inscrire) {
     await lancer('inscription', async (annulation) => {
       const ouverture = await demanderPasskey('inscription', annulation)
       location.hash = 'compte'
-      // Si la passkey n'a pas encore donné la clé des positions, ces codes ne l'ouvriraient pas : la page du compte
-      // propose d'abord de la créer. En cas d'échec, l'écran principal rappelle que les codes manquent.
-      if (ouverture === 'ouvertes') await creerCodes().then(onCodes, () => undefined)
+      // Si la passkey peut encore donner la clé des positions, la page du compte le propose d'abord : ces codes ne
+      // l'ouvriraient pas. En cas d'échec, l'écran principal rappelle que les codes manquent.
+      if (ouverture !== 'fermees') await creerCodes().then(onCodes, () => undefined)
     })
     onFini()
   }

@@ -80,10 +80,15 @@ function ranger<T>(mode: IDBTransactionMode, agir: (range: IDBObjectStore) => ID
     ouverture.onerror = () => echouer(ouverture.error)
     ouverture.onsuccess = () => {
       const base = ouverture.result
-      const transaction = base.transaction('cles', mode)
-      const demande = agir(transaction.objectStore('cles'))
-      transaction.oncomplete = () => { base.close(); reussir(demande.result) }
-      transaction.onabort = () => { base.close(); echouer(transaction.error) }
+      try {
+        const transaction = base.transaction('cles', mode)
+        const demande = agir(transaction.objectStore('cles'))
+        transaction.oncomplete = () => { base.close(); reussir(demande.result) }
+        transaction.onabort = () => { base.close(); echouer(transaction.error) }
+      } catch (e) { // par exemple un navigateur qui ne sait pas ranger une clé
+        base.close()
+        echouer(e)
+      }
     }
   })
 }

@@ -43,11 +43,12 @@ export function App() {
   if (ancre === '#my-renault') return <MyRenault onChange={reessayer} />
   return (
     <>
-      {acces.positions === 'sans_cle' ? (
+      {acces.positions === 'sans_cle' && (
         <p className={styles.rappel}>
           Rétro n'enregistre pas encore vos positions : il faut d'abord les protéger avec votre passkey. <a href="#compte">Protéger mes positions</a>
         </p>
-      ) : acces.sansCodes && (
+      )}
+      {acces.sansCodes && (
         <p className={styles.rappel}>
           Sans codes de récupération en lieu sûr, perdre votre passkey vous ferait perdre votre compte et vos positions. <a href="#compte">Créer mes codes</a>
         </p>

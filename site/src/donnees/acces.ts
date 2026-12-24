@@ -59,8 +59,11 @@ export interface Compte extends CompteApi {
 /** Codes à montrer une seule fois */
 export interface CodesCrees { identifiant: string; codes: string[]; ouvrentPositions: boolean }
 
-/** Résultat d'une demande de passkey pour les positions. « sans_prf » : elle ne sait pas donner de secret. */
-export type Ouverture = 'ouvertes' | 'fermees' | 'sans_prf'
+/**
+ * Résultat d'une demande de passkey pour les positions. « sans_prf » : elle ne sait pas donner de secret ici.
+ * « echec » : la connexion est faite, mais Rétro n'a pas répondu ensuite.
+ */
+export type Ouverture = 'ouvertes' | 'fermees' | 'sans_prf' | 'echec'
 
 interface CleApi { publique: string | null; enveloppe: string | null }
 
@@ -95,18 +98,31 @@ export async function envoyer(methode: 'POST' | 'PUT' | 'PATCH' | 'DELETE', chem
   throw typeof detail === 'string' ? new Refus(detail) : new ApiInjoignable()
 }
 
+/** La passkey de cette session est censée ouvrir les positions, mais n'y arrive pas dans ce navigateur */
+let impuissante = false
+
 export const lireAcces = (_cle: string, signal: AbortSignal) => lire<Acces>('/session', signal)
 
 export async function lireCompte(_cle: string, signal: AbortSignal): Promise<Compte> {
   const compte = await lire<CompteApi>('/compte', signal)
   const transmissible = cleEnMemoire() !== undefined
+  // Un code peut encore les ouvrir, comme avec une passkey qui n'en a jamais été capable
+  const positions = compte.positions === 'protegees' && impuissante && !transmissible ? 'autre_passkey' : compte.positions
   return {
     ...compte,
+    positions,
     ouvertes: await cleGardee() !== undefined,
     transmissible,
     // Après un rechargement de la page, redemander la passkey : sans la clé, les nouveaux codes n'ouvriraient pas les positions
-    confirme: compte.confirme && (transmissible || compte.positions !== 'protegees'),
+    confirme: compte.confirme && (transmissible || positions !== 'protegees'),
   }
+}
+
+/** Demande sa passkey à un utilisateur déjà connecté, qui attend aussi que ses positions s'ouvrent. */
+export async function confirmer(annulation: AbortSignal, code?: string): Promise<Ouverture> {
+  const ouverture = await demanderPasskey('connexion', annulation, code)
+  if (ouverture === 'echec') throw new Refus('Votre passkey est vérifiée, mais Rétro n\'a pas pu ouvrir vos positions. Réessayez.')
+  return ouverture
 }
 
 /**
@@ -132,7 +148,7 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
     await envoyer('POST', adresse, passkey)
     const ouverture = ouvrirPositions(passkey.id, secret, code)
     // La connexion, elle, est faite : le site propose d'ouvrir les positions à nouveau
-    return code ? ouverture : ouverture.catch(() => 'fermees' as const)
+    return code ? ouverture : ouverture.catch(() => 'echec' as const)
   }
 
   const cle = action === 'inscription' ? secret && await creerCle()
@@ -140,7 +156,7 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
     : code && await ouvrirAvecCode(code, cleDuCode).catch(() => undefined)
   const protection = cle && secret ? { publique: cle.publique, enveloppe: await fermerEnveloppe(cle, secret) } : undefined
   try {
-    await envoyer('POST', adresse, { ...passkey, cle: protection })
+    await envoyer('POST', adresse, { ...passkey, cle: protection }, DELAI_CLE_MS)
   } catch (e) {
     // La réponse a pu se perdre après la création du compte : réessayer en créerait un second, vide
     if (e instanceof ApiInjoignable && action === 'inscription') {
@@ -149,8 +165,13 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
     throw e
   }
   // L'ajout ne change pas de session. Sinon, la clé gardée est peut-être celle d'un autre compte.
-  if (action !== 'ajout') await (cle ? garderCle(cle) : oublierCle())
-  return cle ? 'ouvertes' : secret ? 'fermees' : 'sans_prf'
+  if (action !== 'ajout') {
+    impuissante = false
+    await (cle ? garderCle(cle) : oublierCle())
+  }
+  // Certaines passkeys annoncent leur secret, mais ne le donnent qu'à la connexion suivante
+  const { prf } = reponse.clientExtensionResults as { prf?: { enabled?: boolean; results?: unknown } }
+  return cle ? 'ouvertes' : secret || (prf?.enabled && !prf.results) ? 'fermees' : 'sans_prf'
 }
 
 function lireSecret({ prf }: { prf?: { results?: { first: ArrayBuffer | ArrayBufferView } } }): Secret | undefined {
@@ -169,8 +190,10 @@ const ouvrirAvecCode = async (code: string, { publique, enveloppe }: CleApi) =>
 async function ouvrirPositions(passkey: string, secret: Secret | undefined, code: string | undefined): Promise<Ouverture> {
   const compte = await lire<CleApi>('/cle', new AbortController().signal)
   const { publique, enveloppe } = compte
-  if (publique && enveloppe && secret) {
-    const cle = await ouvrirEnveloppe(enveloppe, publique, secret).catch(() => undefined)
+  impuissante = false
+  if (publique && enveloppe) {
+    const cle = secret && await ouvrirEnveloppe(enveloppe, publique, secret).catch(() => undefined)
+    impuissante = !cle
     if (cle) {
       await garderCle(cle)
       return 'ouvertes'
@@ -183,6 +206,7 @@ async function ouvrirPositions(passkey: string, secret: Secret | undefined, code
   if (cle) {
     if (secret) {
       await envoyer('PUT', '/cle', { passkey, publique: cle.publique, enveloppe: await fermerEnveloppe(cle, secret) }, DELAI_CLE_MS)
+      impuissante = false
     }
     await garderCle(cle)
     return secret ? 'ouvertes' : 'sans_prf'
@@ -192,18 +216,19 @@ async function ouvrirPositions(passkey: string, secret: Secret | undefined, code
   return secret ? 'fermees' : 'sans_prf'
 }
 
-/** Crée des codes de récupération, qui annulent les précédents. Ils ouvrent aussi les positions, si le compte a une clé. */
+/** Crée des codes de récupération, qui annulent les précédents. Ils ouvrent aussi les positions, si la clé du compte est ouverte. */
 export async function creerCodes(): Promise<CodesCrees> {
   const { signal } = new AbortController()
-  const [{ identifiant }, { publique }] = await Promise.all([lireCompte('', signal), lire<CleApi>('/cle', signal)])
-  const cle = cleEnMemoire()
-  if (publique && cle?.publique !== publique) throw new Refus('Confirmez d\'abord avec votre passkey.')
+  const [{ identifiant, positions, codesOuvrentPositions }, { publique }] = await Promise.all([lireCompte('', signal), lire<CleApi>('/cle', signal)])
+  const cle = cleEnMemoire()?.publique === publique ? cleEnMemoire() : undefined
+  // Sans la clé, les nouveaux codes ne rouvrent que le compte : c'est mieux que rien si les précédents ne faisaient pas plus
+  if (publique && !cle && (positions === 'protegees' || codesOuvrentPositions)) throw new Refus('Confirmez d\'abord avec votre passkey.')
   const codes = nouveauxCodes()
-  const enveloppes = publique && cle
+  const enveloppes = cle
     ? await Promise.all(codes.map((code) => fermerEnveloppe(cle, { usage: 'code', valeur: new TextEncoder().encode(code) })))
     : null
   try {
-    await envoyer('PUT', '/codes', { preuves: await Promise.all(codes.map(prouver)), publique, enveloppes })
+    await envoyer('PUT', '/codes', { preuves: await Promise.all(codes.map(prouver)), publique: cle?.publique ?? null, enveloppes })
   } catch (e) {
     // La réponse a pu se perdre après l'enregistrement
     if (e instanceof ApiInjoignable) {

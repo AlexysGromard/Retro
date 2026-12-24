@@ -1,7 +1,7 @@
 // La clé des positions de bout en bout, avec un faux serveur et de faux appareils : qui ouvre quoi, et ce qui est envoyé.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { creerCodes, demanderPasskey, lireCompte, seDeconnecter, supprimerCompte } from './acces'
+import { confirmer, creerCodes, demanderPasskey, lireCompte, seDeconnecter, supprimerCompte } from './acces'
 import { cleEnMemoire, cleGardee, creerCle, enBase64, garderCle, oublierCle } from './cle'
 import { prouver } from './codes'
 
@@ -44,7 +44,7 @@ beforeEach(() => {
       'POST /cle/code': () => ({ publique: serveur.publique, enveloppe: serveur.codes[corps.preuve] }),
       'PUT /codes': () => { serveur.codes = Object.fromEntries(corps.preuves.map((p: string, i: number) => [p, corps.enveloppes?.[i] ?? null])) },
       'GET /compte': () => ({
-        identifiant: 'retro-abc234', confirme: true,
+        identifiant: 'retro-abc234', confirme: true, codesOuvrentPositions: Object.values(serveur.codes).some(Boolean),
         positions: !serveur.publique ? 'sans_cle' : serveur.passkeys[serveur.session] ? 'protegees' : 'autre_passkey',
       }),
     }
@@ -59,7 +59,7 @@ afterEach(async () => {
 })
 
 function utiliser({ id, secret, creation }: Appareil) {
-  const reponse = (donne: boolean | undefined) => ({ id, clientExtensionResults: donne && secret ? { prf: { enabled: true, results: { first: secret } } } : {} })
+  const reponse = (donne: boolean | undefined) => ({ id, clientExtensionResults: secret ? { prf: { enabled: true, ...(donne && { results: { first: secret } }) } } : {} })
   vi.mocked(startRegistration).mockResolvedValue(reponse(creation) as never)
   vi.mocked(startAuthentication).mockResolvedValue(reponse(true) as never)
 }
@@ -120,7 +120,7 @@ describe('clé des positions', () => {
 
   it('attend la première connexion si la création ne donne pas le secret', async () => {
     const samsung = appareil('samsung', { creation: false })
-    expect(await inscrire(samsung)).toBe('sans_prf')
+    expect(await inscrire(samsung)).toBe('fermees') // le site attend avant de créer des codes
     expect(serveur.publique).toBeNull()
     expect(await connecter(samsung)).toBe('ouvertes')
     await quitter()
@@ -211,7 +211,38 @@ describe('clé des positions', () => {
     await inscrire(mac)
     await quitter()
     coupure = 'GET /cle'
-    expect(await connecter(mac)).toBe('fermees')
+    expect(await connecter(mac)).toBe('echec')
+    utiliser(mac)
+    await expect(confirmer(signal)).rejects.toThrow('Réessayez')
+  })
+
+  it("s'ouvre avec un code là où la passkey, capable ailleurs, ne donne pas son secret", async () => {
+    const iphone = appareil('iphone')
+    await inscrire(iphone)
+    const { codes } = await creerCodes()
+    await quitter()
+    const ancien = { ...iphone, secret: undefined }
+    expect(await lireCompte('', signal)).toMatchObject({ positions: 'protegees', confirme: false })
+    expect(await connecter(ancien)).toBe('sans_prf')
+    // Le reste du compte se modifie normalement
+    expect(await lireCompte('', signal)).toMatchObject({ positions: 'autre_passkey', confirme: true, ouvertes: false })
+    expect(await connecter(ancien, codes[0])).toBe('sans_prf')
+    expect(await lireCompte('', signal)).toMatchObject({ positions: 'protegees', confirme: true, ouvertes: true })
+    await quitter()
+    expect(await connecter(iphone)).toBe('ouvertes') // son enveloppe n'a pas été touchée
+    expect(await lireCompte('', signal)).toMatchObject({ positions: 'protegees', confirme: true })
+  })
+
+  it('utilisable jusqu\'au rechargement si le navigateur refuse de la ranger', async () => {
+    const base = { close: vi.fn(), transaction: () => { throw new DOMException('refusé', 'DataCloneError') } }
+    vi.stubGlobal('indexedDB', { open: () => {
+      const ouverture = { result: base, onsuccess: () => undefined }
+      queueMicrotask(() => ouverture.onsuccess())
+      return ouverture
+    } })
+    expect(await inscrire(appareil('prive'))).toBe('ouvertes')
+    expect(await cleOuverte()).toBe(serveur.publique)
+    expect(base.close).toHaveBeenCalled()
   })
 })
 
@@ -224,6 +255,18 @@ describe('codes', () => {
     await garderCle(await creerCle()) // celle d'un autre compte
     await expect(creerCodes()).rejects.toThrow('Confirmez')
     expect(serveur.codes).toEqual({})
+  })
+
+  it("rouvrent seulement le compte si plus rien n'ouvre la clé, sans remplacer de meilleurs codes", async () => {
+    await inscrire(appareil('perdue'))
+    await creerCodes()
+    serveur.passkeys.secours = null
+    await quitter()
+    await connecter(appareil('secours'))
+    await expect(creerCodes()).rejects.toThrow('Confirmez')
+    serveur.codes = {}
+    expect((await creerCodes()).ouvrentPositions).toBe(false)
+    expect(Object.keys(serveur.codes)).toHaveLength(10)
   })
 
   it('sans clé, rouvrent seulement le compte', async () => {

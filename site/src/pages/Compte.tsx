@@ -5,7 +5,7 @@ import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
 import { Positions } from '../composants/Positions'
 import {
-  creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
+  confirmer, creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
   type CodesCrees, type Demande, type Passkey, type StatutRenault,
 } from '../donnees/acces'
 import { useActualisation } from '../donnees/useActualisation'
@@ -32,8 +32,9 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
   }
   const { identifiant, confirme, passkeys, codesRestants, codesGardes, positions, transmissible } = compte
   const chiffrees = positions !== 'sans_cle'
-  // Créés avant la clé des positions
-  const codesAnciens = chiffrees && codesRestants > 0 && !compte.codesOuvrentPositions
+  // Créés avant la clé des positions, ou sans pouvoir l'ouvrir
+  const codesSansPositions = chiffrees && !compte.codesOuvrentPositions
+  const codesAnciens = codesSansPositions && codesRestants > 0
   const codesBons = codesRestants > 0 && codesGardes && !codesAnciens
   return (
     <main className={styles.page}>
@@ -43,7 +44,7 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       {!confirme && (
         <section className={styles.confirmation}>
           <p>Pour modifier votre compte, confirmez que c'est bien vous.</p>
-          <Bouton disabled={occupe} onClick={() => void modifier('connexion', (a) => demanderPasskey('connexion', a))}>
+          <Bouton disabled={occupe} onClick={() => void modifier('connexion', (a) => confirmer(a))}>
             Confirmer avec ma passkey
           </Bouton>
           <a className={styles.lien} href="#recuperation">J'ai perdu ma passkey</a>
@@ -117,12 +118,18 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       <Panneau titre="Codes de récupération" precision={codesRestants > 0 && `${codesRestants} encore valable${codesRestants > 1 ? 's' : ''}`}>
         <p className={styles.doux}>
           {codesRestants === 0 && 'Vous n\'avez aucun code : si vous perdez vos passkeys, vous perdez votre compte et l\'historique de vos positions.'}
-          {codesAnciens && 'Vos codes ont été créés avant la clé de vos positions : ils rouvrent votre compte, mais pas l\'historique de vos positions. Remplacez-les.'}
+          {codesAnciens && `Vos codes rouvrent votre compte, mais pas l'historique de vos positions.${positions === 'protegees' ? ' Remplacez-les.' : ''}`}
           {codesBons && 'Un code rouvre votre compte si vous perdez vos passkeys. En créer de nouveaux annule les précédents.'}
           {codesRestants > 0 && !codesAnciens && !codesGardes && 'Vous n\'avez pas confirmé avoir mis vos derniers codes en lieu sûr. Dans le doute, remplacez-les : les précédents ne marchent plus.'}
         </p>
-        {confirme && chiffrees && !transmissible && <p>Pour en créer de nouveaux, ouvrez d'abord vos positions, plus haut : ces codes devront les ouvrir aussi.</p>}
-        {confirme && (transmissible || !chiffrees) && (
+        {confirme && chiffrees && !transmissible && (
+          <p>
+            {codesSansPositions
+              ? 'De nouveaux codes rouvriraient votre compte, mais pas vos positions. Pour qu\'ils les ouvrent aussi, ouvrez-les d\'abord, plus haut.'
+              : 'Pour en créer de nouveaux, ouvrez d\'abord vos positions, plus haut : ces codes devront les ouvrir aussi.'}
+          </p>
+        )}
+        {confirme && (transmissible || !chiffrees || codesSansPositions) && (
           <div className={styles.boutons}>
             <Bouton discret={codesBons} disabled={occupe} onClick={() => void modifier('modification', async () => onCodes(await creerCodes()))}>
               {codesRestants > 0 ? 'Remplacer mes codes' : 'Créer mes codes'}

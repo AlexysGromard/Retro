@@ -96,7 +96,7 @@ class CodePresente(BaseModel):
 
 class NouveauxCodes(BaseModel):
     preuves: Annotated[list[Preuve], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)]
-    # Vides si le compte n'a pas de clé
+    # Vides si le compte n'a pas de clé, ou si plus rien ne l'ouvre
     publique: ClePublique | None = None
     enveloppes: Annotated[list[Enveloppe], Field(min_length=NOMBRE_DE_CODES, max_length=NOMBRE_DE_CODES)] | None = None
 
@@ -137,8 +137,8 @@ class Depart(BaseModel):
 
 
 def codes_utiles(compte: dict[str, Any]) -> bool:
-    """Un code créé avant la clé rouvre le compte, mais pas ses positions."""
-    return compte["codesRestants"] > 0 and (compte["positions"] == "sans_cle" or compte["codesOuvrentPositions"])
+    """Un code créé avant la clé rouvre le compte, mais pas ses positions. À remplacer si la passkey, elle, les ouvre."""
+    return compte["codesRestants"] > 0 and (compte["positions"] != "protegees" or compte["codesOuvrentPositions"])
 
 
 def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
