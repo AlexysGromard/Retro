@@ -77,7 +77,7 @@ class FauxRenault:
         if nom == "vehicles":
             return self._json({"accountId": qui, "country": "FR", "vehicleLinks": [
                 {"vin": vin, "status": "ACTIVE", "vehicleDetails": {"vin": vin, "model": {"code": "X", "label": v["modele"]},
-                    "energy": {"code": "GASLN", "label": "ESSENCE"}}} for vin, v in compte.voitures.items()]})
+                    "energy": {"code": "GASLN", "label": "ESSENCE"}, "assets": v["assets"]}} for vin, v in compte.voitures.items()]})
         vin = chemin.split("/cars/")[1].split("/")[0]
         self.appels[nom, vin] += 1
         donnees = compte.voitures[vin].get(nom)
@@ -150,6 +150,8 @@ class FauxRenault:
         return self._ok(data={"personId": qui}) if qui else self._json({"errorCode": 403005, "errorDetails": "Unauthorized user"})
 
 
-def voiture(vin, modele="Clio", transmet=True):
+def voiture(vin, modele="Clio", transmet=True, image=None):
     donnees = {"cockpit": CONNECTEE, "location": {"gpsLatitude": 47.2, "gpsLongitude": -1.5, "lastUpdateTime": "2026-12-09T08:00:00Z"}}
-    return vin, {"modele": modele} | (donnees if transmet else {})
+    rendus = [{"resolutionType": f"ONE_MYRENAULT_{taille}", "url": image} for taille in ("SMALL", "LARGE")]
+    assets = [{"assetType": "PICTURE", "renditions": rendus}] if image else []
+    return vin, {"modele": modele, "assets": assets} | (donnees if transmet else {})

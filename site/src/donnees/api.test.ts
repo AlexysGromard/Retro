@@ -17,8 +17,8 @@ afterEach(async () => {
 
 describe('chargerVehicules', () => {
   it('donne un nom aux voitures sans modèle', async () => {
-    simuler({ '/api/vehicules': () => Response.json([{ id: 3, modele: null, connecte: true }]) })
-    expect(await chargerVehicules('', signal)).toEqual([{ id: 3, modele: 'Voiture 3', connecte: true }])
+    simuler({ '/api/vehicules': () => Response.json([{ id: 3, modele: null, connecte: true, image: false }]) })
+    expect(await chargerVehicules('', signal)).toEqual([{ id: 3, modele: 'Voiture 3', connecte: true, image: false }])
   })
 
   it.each([

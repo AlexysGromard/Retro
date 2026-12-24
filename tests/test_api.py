@@ -27,10 +27,22 @@ def test_vehicules_sans_vin_et_non_connecte_signale(base, api):
     base.enregistrer(identifiant, Etat(kilometrage=100), "2026-12-01T08:00:00+00:00")
     reponse = api.get("/api/vehicules")
     assert reponse.json() == [
-        {"id": 2, "modele": "Clio", "connecte": True},
-        {"id": 1, "modele": "Twingo", "connecte": False},
+        {"id": 2, "modele": "Clio", "connecte": True, "image": False},
+        {"id": 1, "modele": "Twingo", "connecte": False, "image": False},
     ]
     assert reponse.headers["cache-control"] == "no-store"
+
+
+def test_image_de_la_voiture(base, api):
+    identifiant = clio(base)
+    base.vehicule(1, "VF1BTEST000004321", "Zoé", None, None, "2026-12-01T08:00:00+00:00")
+    assert api.get(f"/api/vehicules/{identifiant}/image").status_code == 404
+    base.enregistrer_image(identifiant, "adresse-chez-renault", b"\x89PNG")
+    assert [v["image"] for v in api.get("/api/vehicules").json()] == [True, False]
+    reponse = api.get(f"/api/vehicules/{identifiant}/image")
+    assert (reponse.status_code, reponse.content) == (200, b"\x89PNG")
+    entetes = reponse.headers
+    assert (entetes["content-type"], entetes["cache-control"], entetes["x-content-type-options"]) == ("image/png", "no-store", "nosniff")
 
 
 def test_etat_reprend_la_derniere_valeur_connue(base, api):
@@ -107,7 +119,7 @@ def test_releves_refuse_une_date_inutilisable(base, api, depuis):
     assert api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": depuis}).status_code == 422
 
 
-@pytest.mark.parametrize("donnee", ["etat", "kilometrage", "releves?depuis=2026-12-01T00:00:00Z"])
+@pytest.mark.parametrize("donnee", ["etat", "kilometrage", "releves?depuis=2026-12-01T00:00:00Z", "image"])
 def test_vehicule_inconnu(base, api, donnee):
     assert api.get(f"/api/vehicules/99/{donnee}").status_code == 404
     assert api.get(f"/api/vehicules/{2**63}/{donnee}").status_code == 422  # trop grand pour SQLite

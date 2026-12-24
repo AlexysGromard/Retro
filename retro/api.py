@@ -65,6 +65,7 @@ class Vehicule(Modele):
     id: int
     modele: str | None
     connecte: bool  # False si le véhicule ne transmet aucune donnée (EF-42)
+    image: bool  # False si Renault n'en a pas donné
 
 
 class Position(Modele):
@@ -199,12 +200,20 @@ def creer_api(
     def vehicules(session: Connectee, cnx: Lecture) -> list[Vehicule]:
         lignes = cnx.execute(
             # Une voiture qui n'est plus suivie, ou plus dans le compte My Renault, garde son historique
-            "SELECT id, modele, transmet IS NOT 0 OR historique AS connecte FROM ("
+            "SELECT id, modele, transmet IS NOT 0 OR historique AS connecte, "
+            "EXISTS (SELECT 1 FROM images WHERE vehicule_id = voitures.id) AS image FROM ("
             "SELECT *, EXISTS (SELECT 1 FROM releves WHERE vehicule_id = vehicules.id) AS historique "
-            "FROM vehicules WHERE utilisateur_id = ?) WHERE (presente AND suivi) OR historique ORDER BY presente AND suivi DESC, connecte DESC, id",
+            "FROM vehicules WHERE utilisateur_id = ?) AS voitures WHERE (presente AND suivi) OR historique ORDER BY presente AND suivi DESC, connecte DESC, id",
             (session.utilisateur,),
         )
         return [Vehicule(**ligne) for ligne in lignes]
+
+    @api.get("/api/vehicules/{vehicule_id}/image")
+    def image(vehicule_id: SonVehicule, cnx: Lecture) -> Response:
+        ligne = cnx.execute("SELECT contenu FROM images WHERE vehicule_id = ?", (vehicule_id,)).fetchone()
+        if ligne is None:
+            raise HTTPException(404, "Pas d'image")
+        return Response(ligne["contenu"], media_type="image/png")
 
     @api.get("/api/vehicules/{vehicule_id}/etat")
     def etat(vehicule_id: SonVehicule, cnx: Lecture) -> Etat | None:

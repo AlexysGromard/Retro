@@ -33,6 +33,7 @@ def suivre(base, navigateur, kilometrage, vin=VIN):
     compte = base.utilisateurs()[navigateur.get("/api/compte").json()["identifiant"]]
     voiture = base.vehicule(compte, vin, "Clio", None, None, DEBUT)
     base.enregistrer(voiture, Etat(kilometrage, 47.2, -1.5), DEBUT)
+    base.enregistrer_image(voiture, "adresse", b"image")
     return voiture
 
 

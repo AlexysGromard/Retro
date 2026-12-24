@@ -101,6 +101,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 
 - Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
   (`RETRO_INTERVALLE`, en secondes : 300 au minimum). Il n'envoie aucune commande aux véhicules.
+- Il télécharge aussi l'image de la voiture, si My Renault en donne une, et la garde dans sa base. Sinon, le site montre
+  une silhouette. Cette image appartient à Renault : ne pas la publier.
 - **Rien n'est relevé quand l'ordinateur est éteint ou en veille.** Les trajets faits pendant ce temps
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la
