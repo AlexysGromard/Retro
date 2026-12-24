@@ -8,9 +8,9 @@ import socket
 import subprocess
 import sys
 import time
-from dataclasses import replace
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
 import pytest
 
@@ -65,9 +65,11 @@ def attendre_api(port):
 @pytest.mark.parametrize("arret", [signal.SIGINT, signal.SIGTERM], ids=lambda s: s.name)
 def test_une_commande_lance_et_arrete_tout(lancer, arret):
     port = port_libre()
-    p = lancer(RETRO_PORT=str(port))
+    p = lancer(RETRO_PORT=str(port), RETRO_RESPONSABLE="Camille Exemple")
     code, contenu = attendre_api(port)
     assert code == 401 and "Connectez-vous" in contenu["detail"]  # aucune donnée sans session
+    with urllib.request.urlopen(f"http://localhost:{port}/api/mentions") as reponse:
+        assert json.load(reponse)["responsable"] == "Camille Exemple"
     while "sur le site" not in (ligne := p.stdout.readline()):  # ce qui manque
         assert ligne, "rien n'explique comment connecter sa voiture"
     p.send_signal(arret)
