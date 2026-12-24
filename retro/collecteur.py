@@ -103,7 +103,7 @@ async def attendre_acces(coffre: Coffre, base: Base, arret: asyncio.Event) -> tu
     signale = None
     while not arret.is_set():
         try:
-            acces = coffre.lire()
+            acces = await asyncio.to_thread(coffre.lire)  # peut attendre plusieurs secondes : le site répond pendant ce temps
             return acces, proprietaire(coffre, acces, base)
         except (CoffreError, OSError, sqlite3.Error) as exc:
             # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)

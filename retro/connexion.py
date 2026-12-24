@@ -106,6 +106,7 @@ def main() -> int:
     coffre = reglages.coffre
     compte, _ = choisir_compte(reglages.base)
     try:
+        print("Préparation de l'enregistrement chiffré…")  # une dizaine de secondes la première fois, sur Mac
         coffre.preparer()  # avant de demander le mot de passe
         if not remplacable(coffre, compte):
             print("L'accès enregistré n'a pas changé.")

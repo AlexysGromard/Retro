@@ -90,7 +90,8 @@ def test_port_deja_pris_rien_ne_demarre(lancer):
 
 @pytest.fixture
 def reglages(tmp_path):
-    return Reglages(base=tmp_path / "b.sqlite", coffre=Coffre(tmp_path / "absent.json", tmp_path / "cles"), intervalle=600, port=port_libre())
+    coffre = Coffre(tmp_path / "absent.json", tmp_path / "cles")
+    return Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600, port=port_libre())
 
 
 def test_base_inutilisable_expliquee_au_lancement(reglages, caplog):

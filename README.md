@@ -103,8 +103,9 @@ Le jeton My Renault donne accès à la position de la voiture et à ses commande
 `secrets/renault.json`, avec une clé créée à la connexion et rangée à part : dans `~/.config/retro/cles`, ou dans le
 volume `cles` avec Docker.
 
-- **Ne pas sauvegarder la clé avec le reste** : ensemble, ils ouvrent l'accès. Une clé perdue n'est pas grave, il
-  suffit de refaire la connexion à My Renault. D'ici là, rien n'est collecté, et l'historique reste consultable.
+- **Ne pas sauvegarder la clé avec le reste** : ensemble, ils ouvrent l'accès. Sur Mac, Rétro retire lui-même la clé
+  des sauvegardes de Time Machine ; avec un autre outil, exclure ce dossier. Une clé perdue n'est pas grave : la
+  collecte ne redémarre pas, l'historique reste consultable, et il suffit de refaire la connexion à My Renault.
 - **Chiffrer le disque de l'ordinateur** (FileVault sur Mac) : une copie du disque entier contient aussi la clé.
 - **Changer de clé**, sans refaire la connexion ni arrêter Rétro :
 
@@ -112,6 +113,9 @@ volume `cles` avec Docker.
 docker compose exec collecteur python -m retro.cle   # avec Docker
 uv run python -m retro.cle                           # sans Docker
 ```
+
+Avec et sans Docker, Rétro garde deux accès séparés. Si une des deux façons ne sert plus, supprimer son accès :
+`secrets/renault.json`, ou le volume `secrets`.
 
 ### Si un accès est volé
 
@@ -121,12 +125,13 @@ Même chose si le dossier `secrets` a été copié ou sauvegardé par une versio
 
 1. Sur le site ou l'application My Renault, choisir « Mot de passe oublié » et enregistrer un nouveau mot de passe.
    D'après SAP, qui gère ces comptes pour Renault, cela ferme toutes les sessions, y compris celle du voleur et celle
-   de Rétro. Un accès qu'il venait d'ouvrir peut encore marcher un moment.
+   de Rétro. Un accès qu'il venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la limite.
 2. Changer de clé avec la commande ci-dessus.
 3. Refaire la connexion de Rétro à My Renault.
 
-`uv run python -m outils.test_annulation` vérifie sur son propre compte que Renault refuse bien un jeton annulé.
-L'essai déconnecte aussi l'application My Renault du téléphone.
+`uv run python -m outils.test_annulation --mot-de-passe` vérifie, sur son propre compte, qu'un nouveau mot de passe
+annule bien un jeton volé. Sans l'option, c'est Rétro qui demande à Renault de fermer les sessions. Les deux essais
+déconnectent aussi l'application My Renault du téléphone.
 
 ## Développer
 

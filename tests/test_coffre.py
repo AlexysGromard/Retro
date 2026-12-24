@@ -10,6 +10,7 @@ import pytest
 from retro import cle, coffre
 from retro.coffre import Coffre, CoffreError
 
+EXCLURE = coffre.exclure_des_sauvegardes  # remplacée dans les autres tests (conftest.py)
 ACCES = {"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"}
 
 
@@ -198,6 +199,58 @@ def test_un_seul_processus_a_la_fois(mon_coffre):
     for fil in fils:
         fil.join(5)
     assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
+
+
+def test_disque_plein_ne_laisse_aucun_reste(mon_coffre, monkeypatch):
+    # La collecte réessaie toutes les 5 secondes : un reste à chaque essai remplirait le dossier
+    mon_coffre.ecrire(ACCES)
+
+    def plein(fd):
+        raise OSError("disque plein")
+
+    for _ in range(3):
+        with monkeypatch.context() as m, pytest.raises(OSError):
+            m.setattr(coffre.os, "fsync", plein)
+            mon_coffre.changer_cle()
+    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre)
+    assert [f.name for f in mon_coffre.chemin.parent.iterdir()] == ["renault.json"]
+
+
+def test_ancienne_cle_supprimee_meme_apres_une_coupure(mon_coffre, monkeypatch):
+    # Sinon une ancienne copie de l'accès s'ouvrirait toujours
+    mon_coffre.ecrire(ACCES)
+    ancienne = seule_cle(mon_coffre)
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+
+        def coupure(*_, **__):
+            raise KeyboardInterrupt
+
+        m.setattr(coffre.Path, "unlink", coupure)
+        mon_coffre.changer_cle()
+    assert ancienne.exists()
+    assert mon_coffre.lire() == ACCES and seule_cle(mon_coffre) != ancienne
+
+
+@pytest.mark.parametrize(("systeme", "appels"), [("darwin", 1), ("linux", 0)])
+def test_cles_hors_des_sauvegardes_du_mac(mon_coffre, monkeypatch, systeme, appels):
+    commandes = []
+    monkeypatch.setattr(coffre, "exclure_des_sauvegardes", EXCLURE)
+    monkeypatch.setattr(coffre.sys, "platform", systeme)
+    monkeypatch.setattr(coffre.subprocess, "run", lambda commande, **_: commandes.append(commande))
+    mon_coffre.ecrire(ACCES)
+    mon_coffre.changer_cle()
+    assert commandes == [["/usr/bin/tmutil", "addexclusion", str(mon_coffre.cles)]] * appels  # une fois
+
+
+def test_sauvegardes_non_reglables_sans_empecher_la_connexion(mon_coffre, monkeypatch, caplog):
+    def absent(*_, **__):
+        raise FileNotFoundError("tmutil")
+
+    monkeypatch.setattr(coffre, "exclure_des_sauvegardes", EXCLURE)
+    monkeypatch.setattr(coffre.sys, "platform", "darwin")
+    monkeypatch.setattr(coffre.subprocess, "run", absent)
+    mon_coffre.ecrire(ACCES)
+    assert mon_coffre.lire() == ACCES and str(mon_coffre.cles) in caplog.text
 
 
 def test_acces_deja_attribue_jamais_donne_a_un_autre(mon_coffre):

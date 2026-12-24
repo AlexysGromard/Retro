@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import time
 from types import SimpleNamespace
 
 import aiohttp
@@ -361,6 +362,33 @@ def test_acces_en_clair_chiffre_des_le_demarrage(tmp_path, monkeypatch):
         ouvrir(tmp_path, "retro-un").fermer()
 
     assert attendre_puis(tmp_path, monkeypatch, verifier) == "jeton-secret"
+
+
+def test_site_disponible_pendant_que_l_acces_est_chiffre(tmp_path, monkeypatch):
+    # Sur Mac, exclure la clé des sauvegardes peut prendre dix secondes, et la collecte tourne avec le site
+    ouvrir(tmp_path, "retro-un").fermer()
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"})
+    lire = Coffre.lire
+    monkeypatch.setattr(Coffre, "lire", lambda self: (time.sleep(0.5), lire(self))[1])
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
+        attentes = []
+        while not collecte.done():
+            debut = time.monotonic()
+            await asyncio.sleep(0.01)
+            attentes.append(time.monotonic() - debut)
+        await collecte
+        return max(attentes)
+
+    assert asyncio.run(scenario()) < 0.25
 
 
 def test_cle_perdue_rien_n_est_collecte_ni_ecrit_en_clair(tmp_path, monkeypatch, caplog):

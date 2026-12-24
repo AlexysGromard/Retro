@@ -14,6 +14,7 @@ https://help.sap.com/docs/SAP_CUSTOMER_DATA_CLOUD/8b8d6fffe113457094a17701f63e3d
 import argparse
 import asyncio
 import sys
+import time
 
 import aiohttp
 from renault_api import gigya
@@ -26,6 +27,7 @@ from renault_api.renault_client import RenaultClient
 from retro.connexion import connecter
 
 ESSAIS = 3
+DUREE_ACCES = 15 * 60  # demandée par renault-api à chaque accès ouvert avec le jeton
 DELAI_ESSAI = 20  # l'annulation peut mettre un moment à atteindre tous les serveurs
 # Les seuls codes que renault-api traite comme une session fermée. Les autres peuvent être une panne passagère.
 SESSION_FERMEE = (403005, 403013)
@@ -74,7 +76,7 @@ async def essayer(locale: str, mot_de_passe: bool) -> bool:
             nouveau.session.set_login_token(vole)
             return nouveau
 
-        deja_ouvert = client()
+        deja_ouvert, debut = client(), time.monotonic()
         if not await accepte(deja_ouvert):
             raise NonConcluant("le jeton volé est refusé avant même d'être annulé")
         if mot_de_passe:
@@ -89,10 +91,11 @@ async def essayer(locale: str, mot_de_passe: bool) -> bool:
             if annule := not await accepte(client()):
                 break
         print("Le jeton volé est bien annulé." if annule else "ATTENTION : le jeton volé est toujours accepté.")
-        if annule:
+        # Au-delà, cet accès s'est éteint tout seul : cela ne prouverait rien
+        if annule and time.monotonic() - debut < DUREE_ACCES - 60:
             try:
                 await deja_ouvert.get_api_accounts()
-                print("Un accès ouvert juste avant marche encore, jusqu'à la fin de sa durée (15 minutes pour ceux de Rétro).")
+                print("Un accès ouvert juste avant marche encore : 15 minutes pour ceux de Rétro, peut-être plus pour un voleur.")
             except RenaultException as exc:
                 print(f"Un accès ouvert juste avant n'a plus marché ({type(exc).__name__}).")
         return annule

@@ -12,6 +12,8 @@ import os
 import re
 import secrets
 import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -34,18 +36,32 @@ def enregistrer(chemin: Path, texte: str) -> None:
     provisoire = chemin.with_suffix(".tmp")
     # Fichier créé directement avec les droits 600 : jamais lisible par d'autres
     fd = os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        os.fchmod(f.fileno(), 0o600)  # avant d'écrire, s'il restait d'une coupure avec d'autres droits
-        f.write(texte)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(provisoire, chemin)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)  # avant d'écrire, s'il restait d'une coupure avec d'autres droits
+            f.write(texte)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(provisoire, chemin)
+    except OSError:
+        provisoire.unlink(missing_ok=True)
+        raise
     with suppress(OSError):  # le remplacement est fait ; certains disques ne savent pas le confirmer
         dossier = os.open(chemin.parent, os.O_RDONLY)
         try:
             os.fsync(dossier)
         finally:
             os.close(dossier)
+
+
+def exclure_des_sauvegardes(dossier: Path) -> None:
+    """Sur Mac, Time Machine copierait la clé avec l'accès qu'elle ouvre. Une clé perdue se remplace, elle."""
+    if sys.platform != "darwin":
+        return
+    try:
+        subprocess.run(["/usr/bin/tmutil", "addexclusion", str(dossier)], check=True, capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        journal.warning("Excluez vous-même %s des sauvegardes de l'ordinateur : il contient la clé de l'accès.", dossier)
 
 
 def lire_prive(chemin: Path) -> str:
@@ -61,10 +77,13 @@ class Coffre:
 
     def preparer(self) -> None:
         """Échoue si un accès ne pourrait pas être enregistré, pour le savoir avant de demander un mot de passe."""
+        premiere_fois = not self.cles.exists()
         for dossier in (self.chemin.parent, self.cles):
             dossier.mkdir(mode=0o700, parents=True, exist_ok=True)
             if not os.access(dossier, os.W_OK | os.X_OK):
                 raise PermissionError(f"Impossible d'écrire dans {dossier}.")
+        if premiere_fois:
+            exclure_des_sauvegardes(self.cles)
 
     def lire(self) -> dict:
         """Accès enregistré. S'il date d'avant le chiffrement, il est chiffré au passage."""
@@ -105,7 +124,11 @@ class Coffre:
         try:
             contenu = json.loads(lire_prive(self.chemin))
             if "chiffre" in contenu:
-                return json.loads(self._ouvrir(contenu["cle"]).decrypt(contenu["chiffre"]))
+                acces = json.loads(self._ouvrir(contenu["cle"]).decrypt(contenu["chiffre"]))
+                if contenu.get("ancienne"):  # une coupure a pu empêcher sa suppression
+                    with suppress(OSError):
+                        self._fichier_de_cle(contenu["ancienne"]).unlink(missing_ok=True)
+                return acces
             contenu["login_token"]
         except InvalidToken as exc:
             raise CoffreError(f"{self.chemin} ne s'ouvre pas avec sa clé : {RECONNEXION}.") from exc
@@ -126,7 +149,7 @@ class Coffre:
         enregistrer(self.cles / nom, cle.decode())
         try:
             chiffre = Fernet(cle).encrypt(json.dumps(contenu).encode()).decode()
-            enregistrer(self.chemin, json.dumps({"cle": nom, "chiffre": chiffre}))
+            enregistrer(self.chemin, json.dumps({"cle": nom, "ancienne": ancienne and ancienne.name, "chiffre": chiffre}))
         except OSError:
             (self.cles / nom).unlink()
             raise
