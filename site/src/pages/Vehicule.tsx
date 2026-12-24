@@ -54,7 +54,7 @@ export function Vehicule({ renault, positions }: { renault: StatutRenault | null
         etat={etat} erreur={!fiche && erreur} maintenant={maintenant} />
       <div className={styles.contenu}>
         {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
-        {etat && <CartePosition key={vehicule.id} etat={etat} trajets={fiche.trajets} gareeDepuis={fiche.gareeDepuis} maintenant={maintenant}
+        {etat && <CartePosition key={vehicule.id} vehiculeId={vehicule.id} etat={etat} fiche={fiche} maintenant={maintenant}
           absence={fiche.positionFermee ? 'fermee' : positions === 'sans_cle' ? 'sans_cle' : 'non_transmise'} />}
         {etat && (
           <div className={styles.colonne}>

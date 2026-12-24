@@ -1,0 +1,66 @@
+.trajets { display: flex; flex-direction: column; gap: 12px; }
+.entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.titre { font-size: 16px; line-height: 1.5; font-weight: 600; }
+.aucun { color: var(--texte-doux); }
+.total { color: var(--texte-doux); }
+.total strong { font-size: 20px; font-weight: 600; color: var(--texte); }
+.erreur { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; color: var(--erreur); }
+
+.navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.periode { font-weight: 600; text-align: center; }
+.periode::first-letter { text-transform: uppercase; }
+.fleche {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panneau-fort);
+  color: var(--texte);
+  font-size: 24px;
+  line-height: 1;
+}
+.fleche:hover:enabled { background: #35353e; }
+.fleche:disabled { opacity: 0.35; }
+
+.dates { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.dates label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.dates input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #77758a;
+  border-radius: 12px;
+  background: var(--fond);
+  color: var(--texte);
+  font: inherit;
+}
+.dates p { flex-basis: 100%; color: var(--erreur); }
+
+.liste { list-style: none; margin: 0 -16px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.liste:empty { display: none; }
+.trajet { border-radius: 16px; }
+.trajet:hover { background: #1d1d24; }
+.trajet[data-choisi] { background: var(--panneau-fort); }
+.ligne {
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--texte);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  scroll-margin-top: 420px; /* au clavier, ne pas s'arrêter sous la carte */
+}
+.pastille { width: 10px; height: 10px; border-radius: 50%; background: #77758a; flex: none; }
+.trajet[data-choisi] .pastille { background: var(--accent-clair); }
+.heures { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-weight: 600; }
+.precisions, .alerte { font-size: 14px; font-weight: 400; color: var(--texte-doux); }
+.alerte { color: var(--erreur); }
+.distance { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.detail { padding: 4px 16px 16px 38px; font-size: 14px; color: var(--texte-doux); }
+.detail dl { margin: 0 0 8px; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+.detail dd { margin: 0; color: var(--texte); }

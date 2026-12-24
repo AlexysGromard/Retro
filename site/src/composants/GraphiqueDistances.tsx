@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Rectangle, Tooltip, XAxis, YAxis, type BarShapeProps, type TooltipContentProps } from 'recharts'
 import { distances, graduations, moyenne, type Barre, type Pas } from '../donnees/kilometrage'
 import type { PointKilometrage } from '../donnees/types'
-import { kilometres, nombre } from '../format'
+import { date, kilometres, nombre, nomPeriode } from '../format'
 import { Choix } from './Choix'
 import styles from './Graphique.module.css'
 import { Panneau } from './Panneau'
@@ -15,14 +15,7 @@ const TEXTES: Record<Pas, { enCours: string; precedente: string; /** Une barre s
   mois: { enCours: 'ce mois-ci', precedente: 'Le mois dernier', repere: 2 },
 }
 
-const date = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', options)
 const jourEtMois = (d: Date) => date(d, { day: 'numeric', month: 'long' })
-
-function nomDe({ debut, fin }: Barre, pas: Pas): string {
-  if (pas === 'jour') return date(debut, { weekday: 'long', day: 'numeric', month: 'long' })
-  if (pas === 'mois') return date(debut, { month: 'long', year: 'numeric' })
-  return `du ${debut.getMonth() === fin.getMonth() ? debut.getDate() : jourEtMois(debut)} au ${jourEtMois(fin)}`
-}
 
 function repereDe({ debut }: Barre, pas: Pas): string {
   if (pas === 'jour') return String(debut.getDate())
@@ -57,7 +50,7 @@ export function GraphiqueDistances({ historique, maintenant }: { historique: Poi
   const echelle = graduations(Math.max(...barres.map((b) => b.distance ?? 0)))
   const donnees = barres.map((b, i) => ({
     ...b,
-    nom: nomDe(b, pas),
+    nom: nomPeriode(pas, b.debut, b.fin, maintenant),
     repere: (barres.length - 1 - i) % textes.repere === 0 ? repereDe(b, pas) : '',
     vide: b.distance === null ? echelle.at(-1) : null, // sans relevé : hachures sur toute la hauteur
   }))

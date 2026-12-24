@@ -1,9 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
 import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
 import { oublierCle } from './donnees/cle'
+import { lirePlage } from './donnees/plage'
 import { useActualisation } from './donnees/useActualisation'
+import { useAncre } from './donnees/useAncre'
 import { Accueil } from './pages/Accueil'
 import { Codes } from './pages/Codes'
 import { Compte } from './pages/Compte'
@@ -16,8 +18,9 @@ export function App() {
   const { donnees: acces, erreur, reessayer } = useActualisation('acces', lireAcces)
   const [codes, setCodes] = useState<CodesCrees>()
   const ancre = useAncre()
-  // Chaque page s'ouvre en haut
-  useEffect(() => { scrollTo(0, 0) }, [ancre, codes])
+  // Chaque page s'ouvre en haut, mais changer la période des trajets reste sur la même
+  const page = ancre === '#derniers' || lirePlage(ancre) ? '' : ancre
+  useEffect(() => { scrollTo(0, 0) }, [page, codes])
   // Le message « Votre compte est supprimé » ne concerne pas le compte ouvert ensuite
   const connecte = acces?.connecte
   useEffect(() => { if (connecte && ancre === '#supprime') history.replaceState(null, '', location.pathname) }, [connecte, ancre])
@@ -60,14 +63,6 @@ export function App() {
       <Pied />
     </>
   )
-}
-
-/** Partie de l'adresse après « # », qui choisit la page : le bouton « précédent » du navigateur marche. */
-function useAncre() {
-  return useSyncExternalStore((prevenir) => {
-    addEventListener('hashchange', prevenir)
-    return () => removeEventListener('hashchange', prevenir)
-  }, () => location.hash)
 }
 
 function Pied() {

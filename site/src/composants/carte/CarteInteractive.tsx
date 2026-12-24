@@ -5,27 +5,41 @@ import type { Coordonnees, Trajet } from '../../donnees/types'
 import styles from './CarteInteractive.module.css'
 import { dansZone, ouvrirFond, styleCarte, TEXTES_CARTE, type Zone } from './fond'
 
+const CADRAGE = { padding: 56, maxZoom: 15 }
+
+/** Rectangle qui contient tous ces points. */
+function cadreDe(points: Coordonnees[]): [Coordonnees, Coordonnees] {
+  const bornes: [Coordonnees, Coordonnees] = [[...points[0]], [...points[0]]]
+  for (const point of points) {
+    for (const axe of [0, 1]) {
+      bornes[0][axe] = Math.min(bornes[0][axe], point[axe])
+      bornes[1][axe] = Math.max(bornes[1][axe], point[axe])
+    }
+  }
+  return bornes
+}
+
+const extremitesDe = (trajets: Trajet[]) => trajets.flatMap((t) => [t.depart, t.arrivee])
+
 /** Vue de départ : la voiture et tous les trajets, ou la voiture seule s'il n'y a pas de trajet. */
 function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
-  const points = [voiture, ...trajets.flatMap((t) => [t.depart, t.arrivee])]
-  if (points.length === 1) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
-  const lons = points.map((p) => p[0]), lats = points.map((p) => p[1])
-  return {
-    bounds: [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]] as [Coordonnees, Coordonnees],
-    fitBoundsOptions: { padding: 56, maxZoom: 15 },
-  }
+  if (trajets.length === 0) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
+  return { bounds: cadreDe([voiture, ...extremitesDe(trajets)]), fitBoundsOptions: CADRAGE }
 }
 
 /** Carte de la position et des trajets, chargée à part par CartePosition. */
-export default function CarteInteractive({ voiture, trajets, choisi }: {
+export default function CarteInteractive({ voiture, trajets, choisi, vue }: {
   voiture: Coordonnees
   trajets: Trajet[]
   choisi: Trajet | undefined
+  /** Change quand la carte doit montrer d'autres trajets : une autre période, ou la fin de son chargement */
+  vue: string
 }) {
   /** Zone du fond de carte : undefined pendant le chargement, null s'il est absent */
   const [zone, setZone] = useState<Zone | null>()
   const carte = useRef<MapRef>(null)
-  const cadre = useRef(choisi?.id)
+  const aCadrer = choisi ? choisi.id : vue
+  const cadre = useRef(aCadrer)
   const style = useMemo(() => styleCarte(), [])
 
   useEffect(() => {
@@ -45,17 +59,14 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
     if (dernierChoisi) carte.current?.easeTo({ center: [longitude, latitude], duration: 600 })
   }, [longitude, latitude, dernierChoisi])
 
-  // Cadre un trajet quand il devient le trajet choisi, mais pas à chaque relecture des données.
-  // Celui du départ est déjà visible dans la vue de départ.
+  // Cadre le trajet choisi, ou tous ceux de la période, mais pas à chaque relecture des données.
+  // Ceux du départ sont déjà visibles dans la vue de départ.
   useEffect(() => {
-    if (!choisi || choisi.id === cadre.current) return
-    cadre.current = choisi.id
-    const [lon1, lat1] = choisi.depart, [lon2, lat2] = choisi.arrivee
-    carte.current?.fitBounds(
-      [[Math.min(lon1, lon2), Math.min(lat1, lat2)], [Math.max(lon1, lon2), Math.max(lat1, lat2)]],
-      { padding: 64, maxZoom: 15, duration: 600 },
-    )
-  }, [choisi])
+    if (aCadrer === cadre.current) return
+    cadre.current = aCadrer
+    const montres = choisi ? [choisi] : trajets
+    if (montres.length) carte.current?.fitBounds(cadreDe(extremitesDe(montres)), { ...CADRAGE, duration: 600 })
+  }, [aCadrer, choisi, trajets])
 
   const lignes = useMemo(() => ({
     type: 'FeatureCollection' as const,
@@ -102,7 +113,11 @@ export default function CarteInteractive({ voiture, trajets, choisi }: {
       <AttributionControl position="bottom-right" compact />
       <Source id="trajets" type="geojson" data={lignes}>
         <Layer id="trajets-autres" type="line" filter={['!', ['get', 'choisi']]}
-          layout={{ 'line-cap': 'round' }} paint={{ 'line-color': '#8a889a', 'line-width': 2.5, 'line-dasharray': [1.5, 2] }} />
+          layout={{ 'line-cap': 'round' }} paint={{
+            'line-color': '#8a889a', 'line-width': 2.5, 'line-dasharray': [1.5, 2],
+            // Un mois de tracés cacherait le trajet choisi
+            'line-opacity': choisi && trajets.length > 10 ? 0.3 : 1,
+          }} />
         <Layer id="trajet-choisi" type="line" filter={['get', 'choisi']}
           layout={{ 'line-cap': 'round' }} paint={{ 'line-color': '#ff7a72', 'line-width': 4 }} />
       </Source>

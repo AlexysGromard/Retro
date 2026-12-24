@@ -1,9 +1,14 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
+import type { Fiche } from '../donnees/api'
 import { releveAncien } from '../donnees/fraicheur'
-import type { EtatVehicule, Trajet } from '../donnees/types'
-import { distance, duree, heure, heureApproximative, ilYa, jourRelatif, momentRelatif } from '../format'
+import { lirePlage } from '../donnees/plage'
+import type { EtatVehicule } from '../donnees/types'
+import { useAncre } from '../donnees/useAncre'
+import { useTrajets } from '../donnees/useTrajets'
+import { ilYa, momentRelatif } from '../format'
 import styles from './CartePosition.module.css'
 import { Panneau } from './Panneau'
+import { Trajets } from './Trajets'
 
 // MapLibre est lourd : la carte se charge à part, après le reste de l'écran (ENF-12).
 // Si ce chargement échoue, un message la remplace et le reste de l'écran fonctionne.
@@ -13,22 +18,23 @@ function CarteIndisponible() {
   return <p className={styles.vide}>La carte n'a pas pu être chargée. Rechargez la page.</p>
 }
 
-const TRAJETS_AFFICHES = 5
-
-/** Position de la voiture (EF-16) et derniers trajets, tracés en ligne droite (EF-12). */
-export function CartePosition({ etat, trajets, gareeDepuis, maintenant, absence }: {
+/** Position de la voiture (EF-16) et trajets de la période choisie, tracés en ligne droite (EF-12). */
+export function CartePosition({ vehiculeId, etat, fiche, maintenant, absence }: {
+  vehiculeId: number
   etat: EtatVehicule
-  /** Du plus ancien au plus récent */
-  trajets: Trajet[]
-  gareeDepuis: Date | null
+  fiche: Fiche
   maintenant: Date
   /** Pourquoi il n'y a pas de position, s'il n'y en a pas */
   absence: 'fermee' | 'sans_cle' | 'non_transmise'
 }) {
-  const [choisiId, setChoisiId] = useState<string>()
-  const derniers = useMemo(() => trajets.slice(-TRAJETS_AFFICHES).reverse(), [trajets])
-  // Sans choix de l'utilisateur, le dernier trajet est mis en avant, même s'il vient d'arriver
-  const choisi = derniers.find((t) => t.id === choisiId) ?? derniers[0]
+  const ancre = useAncre()
+  const plage = useMemo(() => lirePlage(ancre), [ancre])
+  const { trajets, complet, erreur, reessayer } = useTrajets(vehiculeId, fiche, plage)
+  const [ouvertId, setOuvertId] = useState<{ ancre: string; id: string }>()
+  const ouvert = ouvertId?.ancre === ancre ? trajets.find((t) => t.id === ouvertId.id) : undefined
+  // Sans période ni choix, le dernier trajet est mis en avant, même s'il vient d'arriver
+  const choisi = ouvert ?? (plage ? undefined : trajets[0])
+  const { gareeDepuis } = fiche
   const position = etat.position
 
   let precision: string | undefined
@@ -40,7 +46,8 @@ export function CartePosition({ etat, trajets, gareeDepuis, maintenant, absence 
       <div className={styles.carte}>
         {position ? (
           <Suspense>
-            <CarteInteractive voiture={position.coordonnees} trajets={derniers} choisi={choisi} />
+            <CarteInteractive voiture={position.coordonnees} trajets={trajets} choisi={choisi}
+              vue={plage ? `${ancre} ${complet}` : 'derniers'} />
           </Suspense>
         ) : (
           <p className={styles.vide}>
@@ -52,41 +59,9 @@ export function CartePosition({ etat, trajets, gareeDepuis, maintenant, absence 
       </div>
 
       {position && (
-        <div className={styles.trajets}>
-          <h3 className={styles.sousTitre}>Derniers trajets</h3>
-          {derniers.length === 0 && (
-            <p className={styles.aucun}>Aucun trajet pour l'instant. Le prochain s'affichera ici après l'arrivée de la voiture.</p>
-          )}
-          <ul className={styles.liste}>
-            {derniers.map((t) => (
-              <li key={t.id}>
-                <button type="button" aria-pressed={t === choisi} className={styles.trajet} onClick={() => setChoisiId(t.id)}>
-                  <LigneTrajet trajet={t} maintenant={maintenant} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Trajets plage={plage} trajets={trajets} complet={complet} erreur={erreur} onReessayer={reessayer}
+          historique={fiche.historique} choisi={choisi} ouvert={ouvert} onOuvrir={(id) => setOuvertId(id ? { ancre, id } : undefined)} maintenant={maintenant} />
       )}
     </Panneau>
-  )
-}
-
-function LigneTrajet({ trajet: t, maintenant }: { trajet: Trajet; maintenant: Date }) {
-  const details = [jourRelatif(t.debut, maintenant)]
-  // Une durée déduite de la distance n'apprendrait rien
-  if (!t.departApproximatif) details.push(duree(t.debut, t.fin))
-  if (t.allerRetour) details.push('aller-retour')
-  if (t.provisoire) details.push("peut encore s'allonger")
-  return (
-    <>
-      <span aria-hidden="true" className={styles.pastille} />
-      <span className={styles.heures}>
-        <span>{t.departApproximatif ? heureApproximative(t.debut) : heure(t.debut)} → {heure(t.fin)}</span>
-        <span className={styles.detail}>{details.join(' · ')}</span>
-        {t.coupure && <span className={styles.alerte}>Des relevés ont manqué : il y a peut-être eu plusieurs trajets.</span>}
-      </span>
-      <span className={styles.distance}>{distance(t.distanceKm)}</span>
-    </>
   )
 }
