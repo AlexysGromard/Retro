@@ -60,7 +60,8 @@ My Renault. Pour l'instant, seuls les comptes ouverts en France sont acceptés. 
 cocher celles à suivre. Leur premier relevé arrive dans la minute, et elles restent invisibles pour les autres comptes
 Rétro. La page « Mes voitures » permet de changer ce choix.
 
-Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange, chiffré.
+Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange et
+une empreinte de l'identifiant My Renault, chiffrés ensemble.
 
 Rétro accepte 5 essais de connexion par heure. Si Renault bloque le compte après trop d'erreurs, il attend 30 minutes
 avant de laisser réessayer.

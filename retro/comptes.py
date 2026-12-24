@@ -373,11 +373,15 @@ class Comptes:
 
         Compacter retire aussi ce qu'une ancienne version de Rétro avait supprimé sans l'effacer du fichier.
         """
-        try:
-            with self.ouvrir() as cnx:
-                if compacter:
+        if compacter:
+            try:
+                with self.ouvrir() as cnx:
                     cnx.execute("PRAGMA temp_store = MEMORY")  # aucune copie de la base ailleurs sur le disque
                     cnx.execute("VACUUM")
+            except sqlite3.DatabaseError as exc:
+                journal.warning("La base n'a pas pu être compactée (%s) : d'anciennes données supprimées peuvent y rester.", exc)
+        try:
+            with self.ouvrir() as cnx:
                 occupe, *_ = cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         except sqlite3.DatabaseError as exc:
             occupe = exc

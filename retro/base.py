@@ -1,10 +1,13 @@
 """Base de données de Rétro (SQLite) : comptes, voitures et relevés."""
 
+import logging
 import sqlite3
 import time
 from contextlib import closing
 from dataclasses import astuple, dataclass
 from pathlib import Path
+
+journal = logging.getLogger("retro.base")
 
 # Plus grand entier que SQLite sait stocker
 ID_MAXIMUM = 2**63 - 1
@@ -239,7 +242,9 @@ class Base:
         with self.cnx:
             self.cnx.execute("DELETE FROM fermetures WHERE id = ?", (numero,))
         # Le fichier garde sinon une copie de l'accès jusqu'à ce que SQLite y recopie son journal
-        self.cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        occupe, *_ = self.cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if occupe:
+            journal.warning("Le journal de la base n'a pas pu être vidé : il le sera au prochain arrêt de Rétro.")
 
     def noter_connexion(self, connexion: int, statut: str, *, fermee: bool = False) -> None:
         """Sans effet si l'utilisateur s'est reconnecté entre-temps. Un accès fermé par Renault ne sert plus : il est effacé."""

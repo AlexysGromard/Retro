@@ -415,6 +415,27 @@ def test_plus_de_trace_d_une_version_precedente(site, reglages):
     assert VIN.encode() not in contenu()
 
 
+def test_journal_vide_meme_si_la_base_ne_peut_pas_etre_compactee(site, renault, reglages, monkeypatch, caplog):
+    # Disque presque plein : compacter demande la place d'une copie de la base, vider le journal presque rien
+    connecter(site, renault)
+    rouler(reglages, 1, VIN)
+    ouverte = Base(reglages.base)
+    ouverte.utilisateurs()
+    vraie = sqlite3.connect
+
+    class SansPlace(sqlite3.Connection):
+        def execute(self, requete, *valeurs):
+            if requete == "VACUUM":
+                raise sqlite3.OperationalError("database or disk is full")
+            return super().execute(requete, *valeurs)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: vraie(*a, factory=SansPlace, **k))
+    assert supprimer(site).status_code == 204
+    assert VIN.encode() not in b"".join(f.read_bytes() for f in reglages.base.parent.glob("b.sqlite*"))
+    assert "compactée" in caplog.text
+    ouverte.fermer()
+
+
 @pytest.mark.parametrize("partir", [deconnecter, supprimer])
 def test_jamais_un_autre_compte_que_celui_affiche(site, renault, reglages, partir):
     # La passkey redemandée peut ouvrir un autre compte du même appareil
