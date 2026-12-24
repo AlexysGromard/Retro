@@ -128,13 +128,13 @@ describe('supprimerCompte', () => {
   it.each([true, false])('transmet le choix de fermer ou non les sessions chez Renault (%s)', async (fermer) => {
     const api = vi.fn(async (_adresse: string, _options: RequestInit) => vide())
     vi.stubGlobal('fetch', api)
-    await supprimerCompte(fermer)
+    await supprimerCompte('retro-abc234', fermer)
     const [adresse, { method, body }] = api.mock.calls[0]
-    expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/compte/suppression', { fermerSessions: fermer }])
+    expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/compte/suppression', { compte: 'retro-abc234', fermerSessions: fermer }])
   })
 
   it("ne passe pas pour réussie quand l'API refuse", async () => {
     vi.stubGlobal('fetch', async () => Response.json({ detail: 'Passkey trop ancienne.' }, { status: 403 }))
-    await expect(supprimerCompte(true)).rejects.toThrow()
+    await expect(supprimerCompte('retro-abc234', true)).rejects.toThrow()
   })
 })

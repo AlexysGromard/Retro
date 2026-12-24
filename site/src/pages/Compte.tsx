@@ -119,7 +119,7 @@ export function Compte({ renault, onCodes }: { renault: StatutRenault | null; on
       </Panneau>
 
       <Depart titre="Supprimer mon compte" resume="Efface votre compte Rétro et toutes ses données. Votre compte My Renault n'est pas supprimé."
-        action="Tout supprimer définitivement" sessions={renault === 'active' || renault === 'a_valider'}
+        action="Tout supprimer définitivement" compte={compte.identifiant} sessions={renault === 'active' || renault === 'a_valider'}
         agir={supprimerCompte} onEchec={reessayer}
         // Recharger la page efface aussi les données gardées en mémoire
         onFini={() => { location.hash = 'supprime'; location.reload() }}>

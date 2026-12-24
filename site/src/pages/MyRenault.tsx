@@ -61,7 +61,7 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
       )}
       {etat.statut && !etat.adresses && !occupe && !reconnexion && (
         <Depart titre="Déconnecter My Renault" resume="Arrête les relevés. Votre historique reste consultable."
-          action="Déconnecter" sessions={connecte} agir={deconnecterRenault} onEchec={relire}
+          action="Déconnecter" compte={etat.compte} sessions={connecte} agir={deconnecterRenault} onEchec={relire}
           onFini={(fermer) => {
             setParti(`My Renault est déconnecté, et votre historique est gardé.${fermer ? ' Rétro demande aussi à Renault de fermer vos sessions.' : ''}`)
             relire()

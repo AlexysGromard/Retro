@@ -16,6 +16,9 @@ export function App() {
   const ancre = useAncre()
   // Chaque page s'ouvre en haut
   useEffect(() => { scrollTo(0, 0) }, [ancre, codes])
+  // Le message « Votre compte est supprimé » ne concerne pas le compte ouvert ensuite
+  const connecte = acces?.connecte
+  useEffect(() => { if (connecte && ancre === '#supprime') history.replaceState(null, '', location.pathname) }, [connecte, ancre])
 
   // Avant tout le reste : ces codes ne pourront plus être affichés
   if (codes) return <Codes creation={codes} onFini={() => { setCodes(undefined); reessayer() }} />

@@ -85,6 +85,7 @@ class VoituresChoisies(BaseModel):
 
 
 class Depart(BaseModel):
+    compte: str  # identifiant affiché
     # Demander aussi à Renault de fermer les sessions, y compris celle de l'application du téléphone
     fermer_sessions: Annotated[bool, Field(alias="fermerSessions")]
 
@@ -263,12 +264,14 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     @routes.post("/renault/deconnexion")
     async def deconnecter_renault(requete: Request, session: Connectee, choix: Depart) -> dict[str, Any]:
-        await connexions.deconnecter(session.utilisateur, requete.state.jeton, fermer_sessions=choix.fermer_sessions)
+        await connexions.deconnecter(session.utilisateur, requete.state.jeton, attendu=choix.compte, fermer_sessions=choix.fermer_sessions)
         return await run_in_threadpool(connexions.etat, session)
 
     @routes.post("/compte/suppression", status_code=204)
     async def supprimer_compte(requete: Request, reponse: Response, choix: Depart) -> None:
-        utilisateur = await run_in_threadpool(comptes.supprimer_compte, requete.state.jeton, fermer_sessions=choix.fermer_sessions)
+        utilisateur = await run_in_threadpool(
+            comptes.supprimer_compte, requete.state.jeton, attendu=choix.compte, fermer_sessions=choix.fermer_sessions
+        )
         await connexions.abandonner(utilisateur)  # un mot de passe My Renault peut être en mémoire
         retirer(reponse, COOKIE_SESSION)
 

@@ -49,7 +49,7 @@ it("montre l'explication de l'API après un refus", async () => {
 it.each([true, false])('déconnecte en transmettant le choix de fermer ou non les sessions chez Renault (%s)', async (fermer) => {
   const api = vi.fn(async (_adresse: string, _options: RequestInit) => new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', api)
-  await deconnecterRenault(fermer)
+  await deconnecterRenault('retro-abc234', fermer)
   const [adresse, { method, body }] = api.mock.calls[0]
-  expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/renault/deconnexion', { fermerSessions: fermer }])
+  expect([method, adresse, JSON.parse(body as string)]).toEqual(['POST', '/api/renault/deconnexion', { compte: 'retro-abc234', fermerSessions: fermer }])
 })

@@ -128,9 +128,9 @@ export async function supprimerPasskey(id: number): Promise<void> {
   await envoyer('DELETE', `/passkeys/${id}`)
 }
 
-/** Efface le compte et toutes ses données, sans retour possible. */
-export async function supprimerCompte(fermerSessions: boolean): Promise<void> {
-  await envoyer('POST', '/compte/suppression', { fermerSessions })
+/** Efface le compte et toutes ses données, sans retour possible. Refusé si la passkey a ouvert un autre compte que `compte`. */
+export async function supprimerCompte(compte: string, fermerSessions: boolean): Promise<void> {
+  await envoyer('POST', '/compte/suppression', { compte, fermerSessions })
 }
 
 export async function seDeconnecter(): Promise<void> {

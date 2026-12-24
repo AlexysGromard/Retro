@@ -261,7 +261,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton chiffré, effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
-- `fermetures` : `id`, `compte` (identifiant, sans lien avec `utilisateurs` : le compte est peut-être déjà supprimé), `cle`, `acces` (jeton chiffré), `demandee_le`. Accès retirés du site, que le collecteur doit encore faire annuler par Renault ; effacés dès sa réponse, et après 24 heures dans tous les cas.
+- `fermetures` : `id`, `compte` (identifiant, sans lien avec `utilisateurs` : le compte est peut-être déjà supprimé), `cle`, `acces` (jeton chiffré), `demandee_le`. Accès retirés du site, que le collecteur doit encore faire annuler par Renault ; effacés dès sa réponse, ou au premier échec passé 24 heures.
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
 - `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.

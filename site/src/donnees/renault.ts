@@ -12,6 +12,8 @@ export interface VoitureRenault {
 }
 
 export interface EtatRenault {
+  /** Identifiant du compte Rétro */
+  compte: string
   /** La passkey a été vérifiée il y a peu */
   confirme: boolean
   /** false si la collecte n'a jamais tourné : l'accès ne pourrait pas être chiffré */
@@ -51,9 +53,9 @@ export async function abandonnerConnexion(): Promise<void> {
   await envoyer('DELETE', '/renault/connexion')
 }
 
-/** Arrête les relevés et efface l'accès enregistré. L'historique reste. */
-export async function deconnecterRenault(fermerSessions: boolean): Promise<void> {
-  await envoyer('POST', '/renault/deconnexion', { fermerSessions })
+/** Arrête les relevés et efface l'accès enregistré. L'historique reste. Refusé si la passkey a ouvert un autre compte que `compte`. */
+export async function deconnecterRenault(compte: string, fermerSessions: boolean): Promise<void> {
+  await envoyer('POST', '/renault/deconnexion', { compte, fermerSessions })
 }
 
 export async function choisirVoitures(vehicules: number[]): Promise<void> {

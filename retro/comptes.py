@@ -111,14 +111,23 @@ class Comptes:
             yield cnx
 
     @contextmanager
-    def modifier_compte(self, jeton: str | None, *, confirmee: bool = True) -> Iterator[tuple[sqlite3.Connection, Session]]:
-        """Revérifie la session au moment d'écrire : une récupération du compte vient peut-être de la fermer."""
+    def modifier_compte(
+        self, jeton: str | None, *, confirmee: bool = True, attendu: str | None = None
+    ) -> Iterator[tuple[sqlite3.Connection, Session]]:
+        """Revérifie la session au moment d'écrire : une récupération du compte vient peut-être de la fermer.
+
+        `attendu` est l'identifiant affiché : la passkey redemandée a pu ouvrir un autre compte.
+        """
         with self.modifier() as cnx:
             session = self._lire_session(cnx, jeton)
             if not session:
                 raise Refus("Connectez-vous", 401)
             if confirmee and not session.confirmee:
                 raise Refus("Confirmez d'abord avec votre passkey.")
+            if attendu is not None:
+                (ouvert,) = cnx.execute("SELECT identifiant FROM utilisateurs WHERE id = ?", (session.utilisateur,)).fetchone()
+                if ouvert != attendu:
+                    raise Refus(f"Cette passkey ouvre un autre compte, {ouvert}. Rien n'a été effacé.", 409)
             yield cnx, session
 
     # Création d'une passkey : à l'inscription, depuis son compte ou avec un code
@@ -344,9 +353,9 @@ class Comptes:
                 (session.utilisateur, empreinte((jeton_session or "").encode())),
             )
 
-    def supprimer_compte(self, jeton_session: str | None, *, fermer_sessions: bool) -> int:
+    def supprimer_compte(self, jeton_session: str | None, *, attendu: str, fermer_sessions: bool) -> int:
         """Efface le compte et tout ce qui lui appartient (EF-45). Renvoie son numéro, qui ne sera jamais réutilisé."""
-        with self.modifier_compte(jeton_session) as (cnx, session):
+        with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
             if fermer_sessions:
                 demander_fermeture(cnx, session.utilisateur)
             cnx.execute(
@@ -355,14 +364,20 @@ class Comptes:
             cnx.execute("DELETE FROM vehicules WHERE utilisateur_id = ?", (session.utilisateur,))
             # Avec ses passkeys, ses codes, ses sessions et son accès My Renault (ON DELETE CASCADE)
             cnx.execute("DELETE FROM utilisateurs WHERE id = ?", (session.utilisateur,))
-        self.vider_journal()
+        self.vider_journal(compacter=True)
         journal.info("Compte %d supprimé", session.utilisateur)
         return session.utilisateur
 
-    def vider_journal(self) -> None:
-        """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé."""
+    def vider_journal(self, *, compacter: bool = False) -> None:
+        """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé.
+
+        Compacter retire aussi ce qu'une ancienne version de Rétro avait supprimé sans l'effacer du fichier.
+        """
         try:
             with self.ouvrir() as cnx:
+                if compacter:
+                    cnx.execute("PRAGMA temp_store = MEMORY")  # aucune copie de la base ailleurs sur le disque
+                    cnx.execute("VACUUM")
                 occupe, *_ = cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         except sqlite3.DatabaseError as exc:
             occupe = exc

@@ -105,8 +105,9 @@ Avant d'agir, le site dit ce qui sera perdu et redemande la passkey.
   retour possible. Le compte My Renault, lui, n'est pas supprimé.
 
 Dans les deux cas, Rétro propose de demander à Renault de fermer les sessions du compte, y compris celles de
-l'application My Renault. Si Renault ne répond pas, Rétro réessaie pendant 24 heures, et garde l'accès chiffré
-jusque-là pour pouvoir le faire. Sans cette demande, l'accès est effacé aussitôt.
+l'application My Renault et celles d'autres comptes Rétro reliés au même compte. Si Renault ne répond pas, Rétro réessaie
+pendant 24 heures, et garde l'accès chiffré jusque-là pour pouvoir le faire ; s'il est éteint, il reprend en se
+rallumant. Se reconnecter entre-temps au même compte My Renault annule la demande. Sans elle, l'accès est effacé aussitôt.
 
 Rétro ne fait pas encore de sauvegarde. Si l'ordinateur est sauvegardé, par exemple avec Time Machine, les données
 effacées restent dans les anciennes sauvegardes jusqu'à leur suppression.

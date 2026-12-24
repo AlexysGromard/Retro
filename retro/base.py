@@ -209,6 +209,10 @@ class Base:
             "JOIN utilisateurs ON utilisateurs.id = utilisateur_id WHERE acces IS NOT NULL ORDER BY connexions_renault.id"
         ).fetchall()
 
+    def connexions_depuis(self, date: int) -> set[int]:
+        """Numéros des accès enregistrés depuis cette date, en secondes."""
+        return {numero for numero, in self.cnx.execute("SELECT id FROM connexions_renault WHERE unixepoch(connectee_le) >= ?", (date,))}
+
     def existe(self, connexion: int) -> bool:
         """Faux si l'utilisateur s'est déconnecté, reconnecté ou a supprimé son compte entre-temps."""
         return bool(self.cnx.execute("SELECT 1 FROM connexions_renault WHERE id = ?", (connexion,)).fetchone())
@@ -223,13 +227,19 @@ class Base:
             ).fetchone()
         )
 
-    def fermetures(self) -> list[tuple[int, str, str, bytes, int]]:
-        """Accès à faire annuler par Renault : numéro, identifiant du compte, nom de la clé, accès chiffré, date."""
-        return self.cnx.execute("SELECT id, compte, cle, acces, demandee_le FROM fermetures ORDER BY id").fetchall()
+    def fermetures(self) -> list[int]:
+        """Numéros des accès à faire annuler par Renault."""
+        return [numero for numero, in self.cnx.execute("SELECT id FROM fermetures ORDER BY id")]
+
+    def fermeture(self, numero: int) -> tuple[str, str, bytes, int]:
+        """Identifiant du compte, nom de la clé, accès chiffré et date de la demande, en secondes."""
+        return self.cnx.execute("SELECT compte, cle, acces, demandee_le FROM fermetures WHERE id = ?", (numero,)).fetchone()
 
     def oublier_fermeture(self, numero: int) -> None:
         with self.cnx:
             self.cnx.execute("DELETE FROM fermetures WHERE id = ?", (numero,))
+        # Le fichier garde sinon une copie de l'accès jusqu'à ce que SQLite y recopie son journal
+        self.cnx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
 
     def noter_connexion(self, connexion: int, statut: str, *, fermee: bool = False) -> None:
         """Sans effet si l'utilisateur s'est reconnecté entre-temps. Un accès fermé par Renault ne sert plus : il est effacé."""
