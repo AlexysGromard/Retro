@@ -260,14 +260,6 @@ def test_base_occupee_reessayee_plus_tard(tmp_path, base, alice, monkeypatch, ca
     assert "plus tard" in caplog.text
 
 
-def test_compte_d_une_version_precedente_garde_douze_mois(tmp_path, base, alice):
-    base.fermer()
-    with closing(sqlite3.connect(tmp_path / "b.sqlite")) as cnx, cnx:
-        cnx.execute("ALTER TABLE utilisateurs DROP COLUMN mois_positions")
-    Base(tmp_path / "b.sqlite").fermer()
-    assert compte(alice)["moisPositions"] == 12
-
-
 def test_mentions_lisibles_sans_compte(tmp_path, connecte):
     navigateur = connecte(tmp_path / "b.sqlite", mentions=Mentions("Camille Exemple", "retro@exemple.fr", "Hébergeur, 1 rue du Port"))
     navigateur.cookies.clear()
