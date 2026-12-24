@@ -6,9 +6,15 @@ import type { Coordonnees, Releve, Trajet } from './types'
 const DEPLACEMENT_M = 100
 /** Au-delà, le compteur a forcément augmenté : s'il n'a pas changé, c'est qu'il est en retard */
 const MANOEUVRE_M = 1000
-/** Immobile au moins ce temps : le trajet est terminé. Sinon, c'est une courte pause ou un relevé pris en route. */
+/** Immobile au moins ce temps : le trajet est terminé, et le compteur a eu le temps d'arriver */
 const ARRET_MS = 10 * 60_000
-/** Trois relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
+/**
+ * Entre deux positions datées, temps qui reste une fois la route faite à VITESSE_ROUTE_KMH : au-delà, la voiture s'est
+ * arrêtée à la première. La Clio VI n'envoie sa position qu'en arrivant (H-1), mais d'autres pourraient le faire en route.
+ */
+const ARRET_COURT_MS = 3 * 60_000
+const VITESSE_ROUTE_KMH = 80
+/** Plusieurs relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
 const COUPURE_MS = 30 * 60_000
 /** Vitesse moyenne supposée quand il faut déduire la durée de la distance */
 const VITESSE_KMH = 50
@@ -127,11 +133,17 @@ export function reconstituer(releves: Releve[]): Parcours {
 
     if (roule || deplace) {
       if (mouvement) {
+        // Arrêt court : une nouvelle arrivée est signalée ailleurs. Le compteur doit avoir changé en même temps que
+        // la position, sinon on ne sait pas à quel trajet vont ses kilomètres.
+        const { compteurLe, lieuLe, arriveeGps } = mouvement
+        const arretCourt = compteurLe !== null && lieuLe !== null && compteurLe <= lieuLe && arriveeGps !== null
+          && roule && deplace && dateChangee
+          && lieuDate - arriveeGps - dureeMs(compteur - avant.kilometrage, VITESSE_ROUTE_KMH) >= ARRET_COURT_MS
         // Trop de temps entre les deux changements : la voiture s'est forcément arrêtée
         const arrivee = dateChangee ? Math.min(lieuDate, debut) : debut
         const route = dureeMs(roule ? compteur - avant.kilometrage : 0, VITESSE_KMH)
         const pause = arrivee - route - (complet(mouvement) ? arriveeDe(mouvement) : mouvement.changeLe)
-        if (pause >= COUPURE_MS && (complet(mouvement) || mouvement.confirme)) {
+        if (arretCourt || (pause >= COUPURE_MS && (complet(mouvement) || mouvement.confirme))) {
           arret = terminer(arret, mouvement)
           mouvement = undefined
         }

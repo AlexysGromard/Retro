@@ -83,7 +83,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-01 | Pour chaque véhicule connecté, le backend relève à intervalle régulier (5 à 10 min, paramétrable) le kilométrage, la dernière position GPS et, si disponibles, l'autonomie, le niveau de carburant ou de batterie et l'état de verrouillage. | M |
+| EF-01 | Pour chaque véhicule connecté, le backend relève à intervalle régulier (5 min par défaut, 5 au minimum, paramétrable) le kilométrage, la dernière position GPS et, si disponibles, l'autonomie, le niveau de carburant ou de batterie et l'état de verrouillage. | M |
 | EF-02 | Chaque relevé est horodaté, associé à son véhicule et enregistré dans la base de données de Rétro. | M |
 | EF-03 | Un relevé identique au précédent (même kilométrage, même position) n'est pas dupliqué ; seul l'horodatage de dernière vérification est mis à jour. | S |
 | EF-04 | En cas d'échec de collecte (cloud Renault indisponible, accès expiré), l'erreur est journalisée et la collecte reprend au cycle suivant, sans bloquer celle des autres véhicules. Si l'accès a expiré ou été révoqué, l'utilisateur est invité à reconnecter son compte. | M |
@@ -92,7 +92,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. Si la voiture est revenue à son point de départ, le trajet est un aller-retour. Un arrêt d'au moins 10 minutes sépare deux trajets. | M |
+| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. Si la voiture est revenue à son point de départ, le trajet est un aller-retour. Un arrêt d'au moins 10 minutes sépare deux trajets. Un arrêt plus court aussi, à partir de 3 minutes environ, si un relevé l'a vu et si le véhicule date ses positions. | M |
 | EF-11 | Un trajet comporte : point de départ, point d'arrivée, heure de départ et d'arrivée estimées, distance (écart de kilométrage). | M |
 | EF-12 | La carte affiche les trajets sous forme de lignes entre départ et arrivée. | M |
 | EF-13 | La carte affiche un itinéraire routier probable calculé avec un moteur de routage (OSRM). | C |
@@ -194,8 +194,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Hypothèse | Moyen de validation | Statut |
 |---|---|---|---|
-| H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. | À vérifier avec le collecteur. |
-| H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. | À vérifier avec le collecteur. |
+| H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. | Constaté sur un aller-retour en Clio VI : une seule position par trajet, datée de l'arrivée, disponible chez Renault moins de 6 minutes après. À confirmer avec d'autres trajets et d'autres modèles : une voiture qui enverrait sa position en route pourrait voir ses trajets coupés dans les bouchons. |
+| H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. | Un relevé toutes les 5 min a bien séparé cet aller et ce retour. Un arrêt plus court que l'intervalle peut encore passer inaperçu. |
 | H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. | Confirmée pour la lecture : chaque donnée indisponible renvoie une erreur distincte (voir 7.3). Appel de phares confirmé ; klaxon à confirmer. |
 | H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. | Techniquement validée avec `renault-api` pour un véhicule ; juridiquement non tranchée. |
 

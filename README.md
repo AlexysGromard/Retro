@@ -88,8 +88,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 | Mettre à jour, après `git pull` | `docker compose up -d --build` | reconstruire le site, puis relancer |
 | Lire les messages | `docker compose logs` | dans le terminal |
 
-- Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 10 minutes
-  (`RETRO_INTERVALLE`, 300 secondes au minimum). Il n'envoie aucune commande aux véhicules.
+- Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
+  (`RETRO_INTERVALLE`, en secondes : 300 au minimum). Il n'envoie aucune commande aux véhicules.
 - **Rien n'est relevé quand l'ordinateur est éteint ou en veille.** Les trajets faits pendant ce temps
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la

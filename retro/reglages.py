@@ -29,7 +29,7 @@ class Reglages:
 
     @classmethod
     def depuis_environnement(cls) -> "Reglages":
-        intervalle = int(os.environ.get("RETRO_INTERVALLE", "600"))
+        intervalle = int(os.environ.get("RETRO_INTERVALLE", "300"))
         if intervalle < INTERVALLE_MINIMUM:
             raise ValueError(
                 f"RETRO_INTERVALLE doit valoir au moins {INTERVALLE_MINIMUM} secondes, "
