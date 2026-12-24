@@ -5,6 +5,7 @@ import type { Coordonnees } from './types'
 
 const SUITE = new CipherSuite(KEM_DHKEM_P256_HKDF_SHA256, KDF_HKDF_SHA256, AEAD_AES_256_GCM)
 const TAILLE_PUBLIQUE = 65, TAILLE_PRIVEE = 32, TAILLE_IV = 12
+const TAILLE_ENVELOPPE = TAILLE_IV + TAILLE_PRIVEE + TAILLE_PUBLIQUE + 16
 
 /**
  * Demandé à l'appareil avec chaque passkey, qui répond par un secret qu'elle seule peut redonner (extension PRF).
@@ -47,11 +48,17 @@ export async function fermerEnveloppe(cle: Cle, secret: Secret): Promise<string>
   return enBase64(new Uint8Array([...iv, ...new Uint8Array(ferme)]))
 }
 
-/** Échoue si le secret n'est pas le bon, ou si la clé n'est pas celle annoncée : les prochaines positions seraient illisibles. */
-export async function ouvrirEnveloppe(enveloppe: string, publique: string, secret: Secret): Promise<Cle> {
-  const octets = enOctets(enveloppe)
-  const contenu = new Uint8Array(await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: octets.subarray(0, TAILLE_IV) }, await serrure(secret), octets.subarray(TAILLE_IV)))
+/**
+ * Une passkey peut avoir plusieurs enveloppes, à la suite : son secret change parfois d'un appareil à l'autre.
+ * Échoue si le secret n'en ouvre aucune, ou si la clé n'est pas celle annoncée : les prochaines positions seraient illisibles.
+ */
+export async function ouvrirEnveloppe(enveloppes: string, publique: string, secret: Secret): Promise<Cle> {
+  const octets = enOctets(enveloppes), cle = await serrure(secret)
+  const essais = Array.from({ length: Math.ceil(octets.length / TAILLE_ENVELOPPE) }, (_, i) => {
+    const enveloppe = octets.subarray(i * TAILLE_ENVELOPPE, (i + 1) * TAILLE_ENVELOPPE)
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: enveloppe.subarray(0, TAILLE_IV) }, cle, enveloppe.subarray(TAILLE_IV))
+  })
+  const contenu = new Uint8Array(await Promise.any(essais))
   if (enBase64(contenu.subarray(TAILLE_PRIVEE)) !== publique) throw new Error('Clé inattendue')
   return { publique, privee: contenu.slice(0, TAILLE_PRIVEE) }
 }

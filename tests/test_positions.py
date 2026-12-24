@@ -3,14 +3,17 @@
 import os
 import sqlite3
 import struct
+import time
+from base64 import urlsafe_b64decode
 from contextlib import closing
 
 import pytest
 from appareil import Appareil, b64
 from cryptography.exceptions import InvalidTag
+from fastapi.testclient import TestClient
 from proprietaire import Proprietaire
 
-from retro import positions
+from retro import api, positions
 from retro.base import Base, Etat
 from retro.comptes import DUREE_CONFIRMATION, Comptes, prouver
 from retro.defis import ESSAIS_MAXIMUM, Refus
@@ -45,6 +48,10 @@ def en_clair(dossier):
     contenu = b"".join(f.read_bytes() for f in dossier.rglob("*") if f.is_file())
     formes = [struct.pack(ordre, v) for v in (LATITUDE, LONGITUDE) for ordre in (">d", "<d")]
     return any(forme in contenu for forme in [*formes, b"47.218", b"1.5536"])
+
+
+def decoder(texte):
+    return urlsafe_b64decode(texte + "==")
 
 
 def protection(proprietaire):
@@ -157,7 +164,14 @@ def test_cle_creee_a_la_connexion_puis_jamais_remplacee(comptes):
         comptes.proteger(session, appareil.identifiant, protection(Proprietaire()))
     neuve = protection(moi)  # la réponse précédente s'est perdue
     comptes.proteger(session, appareil.identifiant, neuve)
-    assert comptes.cle(comptes.session(session)) == {"publique": b64(moi.publique), "enveloppe": b64(neuve.enveloppe)}
+    # Aucune enveloppe n'est écrasée : la passkey donne peut-être un autre secret sur un autre appareil
+    recue = decoder(comptes.cle(comptes.session(session))["enveloppe"])
+    assert len(recue) == 2 * positions.TAILLE_ENVELOPPE and recue.endswith(neuve.enveloppe)
+    for _ in range(9):
+        comptes.proteger(session, appareil.identifiant, derniere := protection(moi))
+    finale = decoder(comptes.cle(comptes.session(session))["enveloppe"])
+    assert len(finale) == positions.ENVELOPPES_MAXIMUM * positions.TAILLE_ENVELOPPE
+    assert finale[: positions.TAILLE_ENVELOPPE] == recue[: positions.TAILLE_ENVELOPPE] and finale.endswith(derniere.enveloppe)
 
 
 def test_cle_refusee_si_la_session_est_celle_d_une_autre_passkey(comptes):
@@ -211,8 +225,11 @@ def test_un_code_donne_son_enveloppe_et_la_nouvelle_passkey_recoit_la_sienne(com
     _, cle, session = recuperer(comptes, preuves[3], neuve)
     assert cle == {"publique": b64(moi.publique), "enveloppe": b64(gardees[3])}
     assert comptes.cle(comptes.session(session))["enveloppe"] == b64(neuve.enveloppe)
-    with comptes.ouvrir() as cnx:  # le code a servi : son enveloppe aussi
-        assert cnx.execute("SELECT COUNT(*) FROM codes_recuperation WHERE enveloppe IS NOT NULL").fetchone() == (9,)
+    # Rien ne prouve que la nouvelle passkey redonnera son secret : le code utilisé ouvre encore les positions...
+    assert comptes.ouvrir_avec_code(comptes.session(session), preuves[3], "ici")["enveloppe"] == b64(gardees[3])
+    comptes.remplacer_codes(session, dix(), moi.publique, enveloppes())  # ... jusqu'aux prochains codes
+    with pytest.raises(Refus, match="inconnu"):
+        comptes.ouvrir_avec_code(comptes.session(session), preuves[3], "ici")
 
 
 def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_rien(comptes):
@@ -220,7 +237,7 @@ def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_r
     moi, preuves, gardees = Proprietaire(), dix(), enveloppes()
     _, session, _ = inscrire(comptes, moi)
     comptes.remplacer_codes(session, preuves, moi.publique, gardees)
-    appareil, _, session = recuperer(comptes, preuves[0])
+    _, _, session = recuperer(comptes, preuves[0])
     assert etat(comptes, session)["positions"] == "autre_passkey"
     with pytest.raises(Refus, match="déjà servi"):  # il ne rouvre plus le compte
         comptes.commencer_recuperation(preuves[0], "ici")
@@ -234,9 +251,6 @@ def test_code_utilise_garde_son_enveloppe_tant_que_la_nouvelle_passkey_n_ouvre_r
         assert comptes.ouvrir_avec_code(comptes.session(session), preuves[i], "ici")["enveloppe"] == b64(gardees[i])
         with pytest.raises(Refus, match="déjà servi"):
             comptes.commencer_recuperation(preuves[i], "ici")
-    comptes.proteger(session, appareil.identifiant, protection(moi))
-    with pytest.raises(Refus):
-        comptes.ouvrir_avec_code(comptes.session(session), preuves[0], "ici")
 
 
 def test_code_d_un_autre_compte_ou_sans_enveloppe_refuse(comptes):
@@ -272,7 +286,9 @@ def test_codes_refuses_s_ils_n_ouvrent_pas_la_cle_du_compte(comptes):
 
 
 def test_code_de_secours_rouvre_le_compte_sans_les_positions(comptes):
-    _, session, numero = inscrire(comptes, Proprietaire())
+    moi, anciennes = Proprietaire(), dix()
+    _, session, numero = inscrire(comptes, moi)
+    comptes.remplacer_codes(session, anciennes, moi.publique, enveloppes())
     code = comptes.creer_code_de_secours(numero).replace("-", "")
     _, cle, session = recuperer(comptes, prouver(code))
     assert cle["enveloppe"] is None and etat(comptes, session)["positions"] == "autre_passkey"
@@ -281,6 +297,8 @@ def test_code_de_secours_rouvre_le_compte_sans_les_positions(comptes):
     comptes.remplacer_codes(session, preuves)
     assert etat(comptes, session)["codesRestants"] == 10 and not etat(comptes, session)["codesOuvrentPositions"]
     recuperer(comptes, preuves[0])
+    with pytest.raises(Refus, match="déjà servi"):  # la feuille perdue ne rouvre plus le compte
+        comptes.commencer_recuperation(anciennes[0], "ici")
 
 
 # Reprise des positions d'une version précédente
@@ -349,6 +367,44 @@ def test_effacement_repris_au_lancement_suivant(tmp_path, ancienne, monkeypatch)
         inscrire(comptes, Proprietaire())
     assert en_clair(tmp_path)
     Comptes(ancienne, "http://localhost:8000")
+    assert not en_clair(tmp_path)
+
+
+def test_cle_creee_pendant_l_effacement_d_un_autre_compte(ancienne, monkeypatch):
+    comptes = Comptes(ancienne, "http://localhost:8000")
+    appareil, session, _ = inscrire(comptes)
+    with comptes.ouvrir() as cnx:  # la voiture d'un second compte, relevée par une ancienne version
+        cnx.execute("INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES ('b', x'00', 't')")
+        cnx.execute("INSERT INTO vehicules (id, utilisateur_id, vin, ajoute_le) VALUES (4, 2, 'VF1B', 't')")
+        cnx.execute("INSERT INTO releves (id, vehicule_id, horodatage, verifie_le) VALUES (900, 4, 't', 't')")
+        cnx.execute("INSERT INTO positions_en_clair VALUES (900, 1, 2)")
+        cnx.commit()
+    vider, passages = Comptes.vider_journal, []
+
+    def vider_puis_autre(self, **options):
+        fait = vider(self, **options)
+        passages.append(1)
+        if len(passages) == 1:
+            with self.modifier() as cnx:
+                self._creer_cle(cnx, 2, Proprietaire().publique)
+        return fait
+
+    monkeypatch.setattr(Comptes, "vider_journal", vider_puis_autre)
+    comptes.proteger(session, appareil.identifiant, protection(Proprietaire()))
+    assert len(passages) == 2 and comptes._marque() == 0
+
+
+def test_effacement_reessaye_pendant_que_le_site_tourne(tmp_path, ancienne, monkeypatch):
+    monkeypatch.setattr(api, "DELAI_EFFACEMENT", 0.05)
+    with monkeypatch.context() as coupure:
+        coupure.setattr(Comptes, "effacer_le_clair", lambda self: None)
+        application = api.creer_api(ancienne)
+        inscrire(Comptes(ancienne, "http://localhost:8000"), Proprietaire())
+    assert en_clair(tmp_path)
+    with TestClient(application, base_url="http://localhost:8000"):
+        fin = time.monotonic() + 5
+        while en_clair(tmp_path) and time.monotonic() < fin:
+            time.sleep(0.05)
     assert not en_clair(tmp_path)
 
 

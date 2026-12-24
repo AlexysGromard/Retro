@@ -6,12 +6,12 @@ import { creerPdf } from '../donnees/pdf'
 import styles from './Compte.module.css'
 
 /** Montre les codes de récupération, une seule fois : ils ne sont gardés nulle part (EF-48). */
-export function Codes({ creation: { identifiant, codes, ouvrentPositions }, onFini }: { creation: CodesCrees; onFini: () => void }) {
+export function Codes({ creation: { identifiant, codes, ouvrentPositions, garderAnciens }, onFini }: { creation: CodesCrees; onFini: () => void }) {
   // Après un échec, on continue : la page du compte dit que ces codes ne marchent peut-être plus
   const terminer = () => garderCodes(codes).catch(() => undefined).then(onFini)
 
   function telecharger() {
-    const adresse = URL.createObjectURL(new Blob([feuille(identifiant, codes, ouvrentPositions)], { type: 'application/pdf' }))
+    const adresse = URL.createObjectURL(new Blob([feuille(identifiant, codes, ouvrentPositions, garderAnciens)], { type: 'application/pdf' }))
     const lien = document.createElement('a')
     lien.href = adresse
     lien.download = `codes-${identifiant}.pdf`
@@ -26,6 +26,7 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions }, onFi
         Si vous perdez vos passkeys, un de ces codes rouvrira votre compte <strong>{identifiant}</strong>
         {ouvrentPositions && ' et l\'historique de vos positions'}. Rétro ne pourra plus vous les montrer.
       </p>
+      {garderAnciens && <p><strong>Gardez aussi vos codes précédents</strong> : ils ne rouvrent plus le compte, mais ils ouvrent encore vos positions, contrairement à ceux-ci.</p>}
       <Panneau titre="À garder en lieu sûr" precision="Chaque code sert une fois">
         {/* Sans traduction : le navigateur enverrait les codes à un service en ligne */}
         <ol className={styles.codes} translate="no">
@@ -44,13 +45,13 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions }, onFi
   )
 }
 
-function feuille(identifiant: string, codes: string[], ouvrentPositions: boolean) {
+function feuille(identifiant: string, codes: string[], ouvrentPositions: boolean, garderAnciens: boolean) {
   const date = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
   return creerPdf(`Codes de récupération de ${identifiant}`, [
     { texte: 'Rétro : codes de récupération', police: 'grasse', taille: 20 },
     { texte: `Compte : ${identifiant}`, ecart: 32 },
     { texte: `Site : ${location.origin}` },
-    { texte: `Créés le ${date}. Ils remplacent les codes précédents.` },
+    { texte: `Créés le ${date}. ${garderAnciens ? 'Gardez aussi les précédents, pour vos positions.' : 'Ils remplacent les codes précédents.'}` },
     ...codes.map((code, i) => ({ texte: `${String(i + 1).padStart(2)}.  ${presenter(code)}`, police: 'fixe' as const, taille: 14, ecart: i ? 26 : 40 })),
     { texte: 'Si vous n\'avez plus aucune passkey', police: 'grasse', taille: 13, ecart: 44 },
     { texte: '1. Ouvrez le site et choisissez « J\'ai perdu ma passkey ».', ecart: 24 },

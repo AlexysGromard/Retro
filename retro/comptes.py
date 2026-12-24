@@ -35,7 +35,7 @@ from webauthn.registration.verify_registration_response import VerifiedRegistrat
 
 from retro.base import Base, creer, preparer_connexion
 from retro.defis import DUREE_DEFI, Defi, Defis, Essais, Refus, Usage
-from retro.positions import Protection, chiffrer, decrire
+from retro.positions import Protection, ajouter_enveloppe, chiffrer, decrire, encoder
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.comptes")
@@ -304,7 +304,7 @@ class Comptes:
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
             identifiant, codes_gardes, cle = cnx.execute(
-                "SELECT identifiant, codes_gardes, cle_positions IS NOT NULL FROM utilisateurs WHERE id = ?", (session.utilisateur,)
+                "SELECT identifiant, codes_gardes, cle_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)
             ).fetchone()
             codes, codes_ouvrants = cnx.execute(
                 "SELECT COUNT(*), COUNT(enveloppe) FROM codes_recuperation WHERE utilisateur_id = ? AND utilise_le IS NULL",
@@ -321,6 +321,7 @@ class Comptes:
             "codesRestants": codes,
             "codesGardes": bool(codes_gardes),
             "codesOuvrentPositions": codes_ouvrants > 0,
+            "publique": cle and encoder(cle),
             "positions": "sans_cle" if not cle else "protegees" if ouvre else "autre_passkey",
             "passkeys": [
                 {
@@ -460,30 +461,39 @@ class Comptes:
             )
             cnx.executemany("DELETE FROM positions_en_clair WHERE releve_id = ?", [(releve,) for releve, *_ in lignes])
             # Numéro libre de SQLite, enregistré avec le reste : il reste une trace à effacer des fichiers, même après une coupure
-            cnx.execute("PRAGMA user_version = 1")
+            (marque,) = cnx.execute("PRAGMA user_version").fetchone()
+            cnx.execute(f"PRAGMA user_version = {marque + 1}")
 
     def _proteger(self, cnx: sqlite3.Connection, utilisateur: int, passkey: int, cle_positions: Protection) -> bool:
         """Faux si l'enveloppe contient une autre clé que celle du compte : elle ne servirait à rien."""
-        if not cnx.execute(
-            "UPDATE passkeys SET enveloppe = ? WHERE id = ? AND (SELECT cle_positions FROM utilisateurs WHERE id = utilisateur_id) = ?",
-            (cle_positions.enveloppe, passkey, cle_positions.publique),
-        ).rowcount:
+        publique, existantes = cnx.execute(
+            "SELECT cle_positions, enveloppe FROM passkeys JOIN utilisateurs ON utilisateurs.id = utilisateur_id "
+            "WHERE passkeys.id = ? AND utilisateur_id = ?",
+            (passkey, utilisateur),
+        ).fetchone()
+        if publique != cle_positions.publique:
             return False
-        # Un code déjà utilisé gardait la sienne au cas où la passkey qu'il a permis de créer n'ouvrirait rien
         cnx.execute(
-            "UPDATE codes_recuperation SET enveloppe = NULL WHERE utilisateur_id = ? AND utilise_le IS NOT NULL", (utilisateur,)
+            "UPDATE passkeys SET enveloppe = ? WHERE id = ?", (ajouter_enveloppe(existantes, cle_positions.enveloppe), passkey)
         )
         return True
 
     def effacer_le_clair(self) -> None:
-        """Retire des fichiers les positions qui viennent d'être chiffrées. Réessayé au lancement si c'est impossible."""
+        """Retire des fichiers les positions qui viennent d'être chiffrées. Réessayé plus tard si c'est impossible (retro/api.py)."""
         try:
-            with self.ouvrir() as cnx:
-                (reste,) = cnx.execute("PRAGMA user_version").fetchone()
-                if reste and self.vider_journal(compacter=True):
-                    cnx.execute("PRAGMA user_version = 0")
+            while marque := self._marque():
+                if not self.vider_journal(compacter=True):
+                    return
+                with self.modifier() as cnx:
+                    # Un autre compte a pu créer sa clé pendant ce temps : ses positions restent alors à effacer
+                    if self._marque() == marque:
+                        cnx.execute("PRAGMA user_version = 0")
         except sqlite3.DatabaseError as exc:
-            journal.warning("Base indisponible (%s) : d'anciennes positions seront effacées au prochain lancement.", exc)
+            journal.warning("Base indisponible (%s) : d'anciennes positions seront effacées plus tard.", exc)
+
+    def _marque(self) -> int:
+        with self.ouvrir() as cnx:
+            return cnx.execute("PRAGMA user_version").fetchone()[0]
 
     # Codes de récupération (EF-48)
     # Le navigateur crée les codes et en tire des « preuves » (site/src/donnees/codes.ts) : le serveur ne voit

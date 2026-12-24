@@ -295,7 +295,7 @@ def test_base_du_ticket_17_reprise(tmp_path):
         comptes = Comptes(chemin, ORIGINE)
     assert comptes.compte(Session(utilisateur=1, passkey=1, confirmee=True)) == {
         "identifiant": "retro-abc234", "confirme": True, "codesRestants": 0, "codesGardes": False,
-        "codesOuvrentPositions": False, "positions": "sans_cle",
+        "codesOuvrentPositions": False, "publique": None, "positions": "sans_cle",
         "passkeys": [
             {"id": 1, "nom": "Passkey", "creeeLe": "2026-12-23T22:00:00+00:00", "utiliseeLe": None, "actuelle": True, "ouvrePositions": False}
         ],

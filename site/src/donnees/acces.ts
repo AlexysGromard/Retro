@@ -2,7 +2,7 @@
 import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { ErreurApi, lire } from './api'
 import {
-  cleEnMemoire, cleGardee, creerCle, fermerEnveloppe, garderCle, oublierCle, ouvrirEnveloppe, SEL, type Cle, type Secret,
+  cleEnMemoire, cleGardee, creerCle, enOctets, fermerEnveloppe, garderCle, oublierCle, ouvrirEnveloppe, SEL, type Cle, type Secret,
 } from './cle'
 import { nouveauxCodes, prouver } from './codes'
 
@@ -47,6 +47,8 @@ interface CompteApi {
   /** Faux pour des codes créés avant la clé des positions */
   codesOuvrentPositions: boolean
   positions: Protection
+  /** Clé publique des positions de ce compte */
+  publique: string | null
 }
 
 export interface Compte extends CompteApi {
@@ -57,7 +59,13 @@ export interface Compte extends CompteApi {
 }
 
 /** Codes à montrer une seule fois */
-export interface CodesCrees { identifiant: string; codes: string[]; ouvrentPositions: boolean }
+export interface CodesCrees {
+  identifiant: string
+  codes: string[]
+  ouvrentPositions: boolean
+  /** Les codes précédents ne rouvrent plus le compte, mais ils sont peut-être les seuls à ouvrir encore les positions */
+  garderAnciens: boolean
+}
 
 /**
  * Résultat d'une demande de passkey pour les positions. « sans_prf » : elle ne sait pas donner de secret ici.
@@ -105,13 +113,14 @@ export const lireAcces = (_cle: string, signal: AbortSignal) => lire<Acces>('/se
 
 export async function lireCompte(_cle: string, signal: AbortSignal): Promise<Compte> {
   const compte = await lire<CompteApi>('/compte', signal)
-  const transmissible = cleEnMemoire() !== undefined
+  // Un autre onglet a pu ouvrir un autre compte : une clé qui n'est pas celle de ce compte ne compte pas
+  const transmissible = compte.publique !== null && cleEnMemoire()?.publique === compte.publique
   // Un code peut encore les ouvrir, comme avec une passkey qui n'en a jamais été capable
   const positions = compte.positions === 'protegees' && impuissante && !transmissible ? 'autre_passkey' : compte.positions
   return {
     ...compte,
     positions,
-    ouvertes: await cleGardee() !== undefined,
+    ouvertes: compte.publique !== null && (await cleGardee())?.publique === compte.publique,
     transmissible,
     // Après un rechargement de la page, redemander la passkey : sans la clé, les nouveaux codes n'ouvriraient pas les positions
     confirme: compte.confirme && (transmissible || positions !== 'protegees'),
@@ -141,7 +150,7 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
   const optionsJSON = { ...options, extensions: { prf: { eval: { first: SEL } } } }
   const reponse = action === 'connexion' ? await startAuthentication({ optionsJSON }) : await startRegistration({ optionsJSON })
   annulation.throwIfAborted()
-  const secret = lireSecret(reponse.clientExtensionResults)
+  const secret = lireSecret(reponse.clientExtensionResults, reponse.response)
   const passkey = { ...reponse, clientExtensionResults: {} }
 
   if (action === 'connexion') {
@@ -174,14 +183,24 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
   return cle ? 'ouvertes' : secret || (prf?.enabled && !prf.results) ? 'fermees' : 'sans_prf'
 }
 
-function lireSecret({ prf }: { prf?: { results?: { first: ArrayBuffer | ArrayBufferView } } }): Secret | undefined {
+function lireSecret(
+  { prf }: { prf?: { results?: { first: ArrayBuffer | ArrayBufferView } } },
+  envoye: { authenticatorData?: string; attestationObject?: string },
+): Secret | undefined {
   const premier = prf?.results?.first
   if (!premier) return undefined
   // Selon le navigateur, c'est un ArrayBuffer ou une vue sur un ArrayBuffer
   const octets = ArrayBuffer.isView(premier) ? new Uint8Array(premier.buffer, premier.byteOffset, premier.byteLength) : new Uint8Array(premier)
   // Un gestionnaire de mots de passe qui répondrait autre chose donnerait une clé facile à deviner
-  return octets.length === 32 ? { usage: 'passkey', valeur: new Uint8Array(octets) } : undefined
+  if (octets.length !== 32) return undefined
+  // Safari 26.4 rend, avec une clé USB, la réponse encore chiffrée de la clé (bug WebKit 311099). Elle figure aussi dans ce
+  // qui est envoyé au serveur, et changerait à chaque fois : ce n'est pas un secret.
+  if ([envoye.authenticatorData, envoye.attestationObject].some((donnees) => donnees && contient(enOctets(donnees), octets))) return undefined
+  return { usage: 'passkey', valeur: new Uint8Array(octets) }
 }
+
+const contient = (donnees: Uint8Array, morceau: Uint8Array) =>
+  donnees.some((_, i) => i + morceau.length <= donnees.length && morceau.every((octet, j) => donnees[i + j] === octet))
 
 const ouvrirAvecCode = async (code: string, { publique, enveloppe }: CleApi) =>
   publique && enveloppe ? ouvrirEnveloppe(enveloppe, publique, { usage: 'code', valeur: new TextEncoder().encode(code) }) : undefined
@@ -236,7 +255,7 @@ export async function creerCodes(): Promise<CodesCrees> {
     }
     throw e
   }
-  return { identifiant, codes, ouvrentPositions: enveloppes !== null }
+  return { identifiant, codes, ouvrentPositions: enveloppes !== null, garderAnciens: publique !== null && !cle }
 }
 
 /**

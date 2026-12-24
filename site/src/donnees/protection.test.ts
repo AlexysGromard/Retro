@@ -2,7 +2,7 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { confirmer, creerCodes, demanderPasskey, lireCompte, seDeconnecter, supprimerCompte } from './acces'
-import { cleEnMemoire, cleGardee, creerCle, enBase64, garderCle, oublierCle } from './cle'
+import { cleEnMemoire, cleGardee, creerCle, enBase64, enOctets, garderCle, oublierCle } from './cle'
 import { prouver } from './codes'
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -11,7 +11,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 
 const signal = new AbortController().signal
 /** Appareil : un secret PRF propre à chaque passkey. `creation` est faux s'il ne le donne qu'à la connexion. */
-interface Appareil { id: string; secret?: Uint8Array; creation?: boolean }
+interface Appareil { id: string; secret?: Uint8Array; creation?: boolean; donnees?: string }
 const appareil = (id: string, options: Partial<Appareil> = {}): Appareil => ({ id, secret: crypto.getRandomValues(new Uint8Array(32)), creation: true, ...options })
 
 /** Ce que garde le serveur (retro/comptes.py) */
@@ -39,12 +39,13 @@ beforeEach(() => {
       'PUT /cle': () => {
         serveur.publique ??= corps.publique
         if (serveur.publique !== corps.publique || serveur.session !== corps.passkey) throw new Error('refusé')
-        serveur.passkeys[corps.passkey] = corps.enveloppe
+        serveur.passkeys[corps.passkey] = enBase64(new Uint8Array([
+          ...enOctets(serveur.passkeys[corps.passkey] ?? ''), ...enOctets(corps.enveloppe)]))
       },
       'POST /cle/code': () => ({ publique: serveur.publique, enveloppe: serveur.codes[corps.preuve] }),
       'PUT /codes': () => { serveur.codes = Object.fromEntries(corps.preuves.map((p: string, i: number) => [p, corps.enveloppes?.[i] ?? null])) },
       'GET /compte': () => ({
-        identifiant: 'retro-abc234', confirme: true, codesOuvrentPositions: Object.values(serveur.codes).some(Boolean),
+        identifiant: 'retro-abc234', confirme: true, publique: serveur.publique, codesOuvrentPositions: Object.values(serveur.codes).some(Boolean),
         positions: !serveur.publique ? 'sans_cle' : serveur.passkeys[serveur.session] ? 'protegees' : 'autre_passkey',
       }),
     }
@@ -58,8 +59,8 @@ afterEach(async () => {
   await oublierCle()
 })
 
-function utiliser({ id, secret, creation }: Appareil) {
-  const reponse = (donne: boolean | undefined) => ({ id, clientExtensionResults: secret ? { prf: { enabled: true, ...(donne && { results: { first: secret } }) } } : {} })
+function utiliser({ id, secret, creation, donnees }: Appareil) {
+  const reponse = (donne: boolean | undefined) => ({ id, response: { authenticatorData: donnees }, clientExtensionResults: secret ? { prf: { enabled: true, ...(donne && { results: { first: secret } }) } } : {} })
   vi.mocked(startRegistration).mockResolvedValue(reponse(creation) as never)
   vi.mocked(startAuthentication).mockResolvedValue(reponse(true) as never)
 }
@@ -206,6 +207,34 @@ describe('clé des positions', () => {
     expect(await connecter(mac)).toBe('ouvertes')
   })
 
+  it("s'ouvre avec chacun des secrets que donne une même passkey, sur place ou par QR code", async () => {
+    const surPlace = appareil('iphone'), parQrCode = appareil('iphone')
+    await inscrire(surPlace)
+    await quitter()
+    await garderCle(await creerCle()) // la clé d'un autre compte n'aide pas
+    expect(await connecter(parQrCode)).toBe('fermees')
+    await connecter(surPlace)
+    expect(await connecter(parQrCode)).toBe('ouvertes') // confiée depuis la mémoire
+    for (const maniere of [surPlace, parQrCode, surPlace]) {
+      await quitter()
+      expect(await connecter(maniere)).toBe('ouvertes')
+    }
+  })
+
+  it("n'est pas confiée à un secret qui part aussi au serveur (clé USB dans Safari 26.4)", async () => {
+    const usb = appareil('usb')
+    usb.donnees = enBase64(new Uint8Array([1, 2, 3, ...usb.secret!, 4]))
+    expect(await inscrire(usb)).toBe('sans_prf')
+    expect(await connecter(usb)).toBe('sans_prf')
+    expect(serveur.publique).toBeNull()
+  })
+
+  it("d'un autre compte, ouvert dans un autre onglet, n'est pas prise pour la bonne", async () => {
+    await inscrire(appareil('mac'))
+    serveur = { publique: (await creerCle()).publique, passkeys: { b: null }, codes: {}, session: 'b' }
+    expect(await lireCompte('', signal)).toMatchObject({ ouvertes: false, transmissible: false })
+  })
+
   it("en panne n'empêche pas de se connecter", async () => {
     const mac = appareil('mac')
     await inscrire(mac)
@@ -263,14 +292,14 @@ describe('codes', () => {
     serveur.passkeys.secours = null
     await quitter()
     await connecter(appareil('secours'))
-    expect((await creerCodes()).ouvrentPositions).toBe(false)
+    expect(await creerCodes()).toMatchObject({ ouvrentPositions: false, garderAnciens: true })
     expect(Object.keys(serveur.codes)).toHaveLength(10)
   })
 
   it('sans clé, rouvrent seulement le compte', async () => {
     await inscrire(appareil('vieux', { secret: undefined }))
-    const { codes, ouvrentPositions } = await creerCodes()
-    expect(ouvrentPositions).toBe(false)
+    const { codes, ...reste } = await creerCodes()
+    expect(reste).toMatchObject({ ouvrentPositions: false, garderAnciens: false })
     expect(serveur.codes[await prouver(codes[0])]).toBeNull()
   })
 })

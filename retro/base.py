@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS passkeys (
     creee_le TEXT NOT NULL,
     nom TEXT NOT NULL DEFAULT 'Passkey',
     utilisee_le TEXT,                          -- dernière connexion
-    enveloppe BLOB                             -- clé privée des positions, que seule cette passkey ouvre
+    enveloppe BLOB                             -- clé privée des positions, que seule cette passkey ouvre (une à quatre)
 );
 CREATE TABLE IF NOT EXISTS codes_recuperation (
     empreinte BLOB PRIMARY KEY,

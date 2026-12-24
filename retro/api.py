@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Lifespan
@@ -36,6 +37,9 @@ from retro.positions import encoder
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.api")
+
+# Entre deux essais, si d'anciennes positions n'ont pas pu être effacées des fichiers
+DELAI_EFFACEMENT = 10 * 60
 
 DOSSIER_SITE = Path(__file__).resolve().parent.parent / "site"
 PAGES = DOSSIER_SITE / "dist"  # site construit par « npm run build »
@@ -151,9 +155,16 @@ def creer_api(
 
     @asynccontextmanager
     async def vivre(api: FastAPI) -> AsyncIterator[None]:
+        effacement = asyncio.create_task(effacer())
         async with vie(api) if vie else nullcontext():
             yield
+        effacement.cancel()
         await connexions.fermer()
+
+    async def effacer() -> None:
+        while True:
+            await asyncio.sleep(DELAI_EFFACEMENT)
+            await run_in_threadpool(comptes.effacer_le_clair)
 
     # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
     api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vivre)

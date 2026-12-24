@@ -260,7 +260,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 ### Modèle de données (première version)
 
 - `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions).
-- `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`, `enveloppe` (clé privée des positions, que seule cette passkey ouvre).
+- `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`, `enveloppe` (clé privée des positions, que seule cette passkey ouvre ; jusqu'à quatre, car son secret change parfois d'un appareil à l'autre).
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`, `enveloppe` (la même clé, que seul ce code ouvre).
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton et empreinte de l'identifiant My Renault, chiffrés ensemble ; effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
@@ -287,7 +287,7 @@ Ce que cela ne protège pas :
 - les dates et le kilométrage restent lisibles ;
 - un site modifié par un pirate pourrait voler la clé d'un utilisateur qui l'ouvre ;
 - les zones de carte demandées par le navigateur révèlent au serveur ce qui est affiché ;
-- une ancienne copie de la base et un ancien code ouvrent ensemble l'historique de cette copie ;
+- une copie de la base et un code, même déjà utilisé, ouvrent ensemble l'historique de cette copie ; remplacer ses codes efface ce qu'ouvraient les précédents ;
 - les positions relevées avant le chiffrement restent lisibles jusqu'à ce que leur propriétaire crée sa clé, et dans les sauvegardes faites avant ;
 - sans passkey compatible ni code, l'historique est perdu, et les positions suivantes aussi : il faut supprimer le compte et en créer un autre.
 

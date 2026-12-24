@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives.asymmetric.ec import SECP256R1, EllipticCurv
 SUITE = hpke.Suite(hpke.KEM.P256, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 # Clé publique non compressée, puis enveloppe : 12 octets au hasard, les deux clés (32 + 65) et le sceau AES-GCM (16)
 TAILLE_CLE, TAILLE_ENVELOPPE = 65, 125
+# Une même passkey donne parfois un autre secret, selon l'appareil ou la façon de s'en servir (sur place ou par QR code)
+ENVELOPPES_MAXIMUM = 4
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,14 @@ class Protection:
 
     publique: bytes
     enveloppe: bytes
+
+
+def ajouter_enveloppe(existantes: bytes | None, neuve: bytes) -> bytes:
+    """Enveloppes d'une passkey, à la suite. Le serveur ne sait pas laquelle s'ouvre : la première n'est jamais écartée."""
+    debut, suite = (existantes or b"")[:TAILLE_ENVELOPPE], (existantes or b"")[TAILLE_ENVELOPPE:]
+    if not debut:
+        return neuve
+    return debut + (suite + neuve)[-(ENVELOPPES_MAXIMUM - 1) * TAILLE_ENVELOPPE :]
 
 
 def encoder(octets: bytes) -> str:
