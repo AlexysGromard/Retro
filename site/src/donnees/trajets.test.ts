@@ -56,22 +56,37 @@ describe('detecterTrajets', () => {
     expect(retour).toMatchObject([{ distanceKm: 12, provisoire: false }, { distanceKm: 13, arrivee: MAISON, allerRetour: false }])
   })
 
-  it('garde ses kilomètres au premier trajet quand le compteur du second arrive en retard', () => {
-    expect(resume([
-      depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), releve('8:30', '8:30', 112, MARCHE, '8:29'), releve('8:35', '9:30', 120, MARCHE, '8:29'),
-    ])).toMatchObject([[MAISON, TRAVAIL, '08:00', '08:17', 12], [TRAVAIL, MARCHE, expect.any(String), '08:29', 8]])
+  it('ne coupe pas un trajet quand un relevé est pris en route', () => {
+    expect(resume([depart, releve('8:10', '8:10', 104, EN_ROUTE, '8:09'), releve('8:20', '12:00', 112, TRAVAIL, '8:17')]))
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:17', 12]])
   })
 
-  it("ne coupe pas pendant un arrêt court si le compteur a encore augmenté : on ne sait pas à quel trajet vont ces kilomètres", () => {
-    expect(resume([
-      depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), releve('8:21', '8:21', 119, TRAVAIL, '8:17'), releve('8:30', '9:30', 120, MARCHE, '8:29'),
-    ])).toEqual([[MAISON, MARCHE, '08:00', '08:29', 20]])
+  it.each([
+    ['le compteur a encore augmenté', releve('8:21', '8:21', 119, TRAVAIL, '8:17'), releve('8:30', '9:30', 120, MARCHE, '8:29')],
+    ['le compteur du second arrive en retard', releve('8:30', '8:30', 112, MARCHE, '8:29'), releve('8:35', '9:30', 120, MARCHE, '8:29')],
+  ])('garde un seul trajet pour un arrêt court si %s : on ne sait pas répartir les kilomètres', (_quoi, ...suite) => {
+    expect(resume([depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), ...suite])).toEqual([[MAISON, MARCHE, '08:00', '08:29', 20]])
   })
 
-  it('sans date GPS, ne coupe un trajet que pour un arrêt de 5 minutes', () => {
-    const pause = (jusqua: string) => detecterTrajets([depart, releve('8:10', jusqua, 104, EN_ROUTE), releve('8:20', '12:00', 112, TRAVAIL)])
-    expect(pause('8:14')).toMatchObject([{ distanceKm: 12, arrivee: TRAVAIL }])
-    expect(pause('8:15')).toMatchObject([{ distanceKm: 4 }, { distanceKm: 8 }])
+  it("va jusqu'à la vraie arrivée quand la position arrive après le compteur, ou est corrigée", () => {
+    const enRetard = [depart, releve('8:20', '8:20', 120, EN_ROUTE, '8:17'), releve('8:25', '18:00', 120, MARCHE, '8:21')]
+    expect(resume(enRetard)).toEqual([[MAISON, MARCHE, '08:00', '08:21', 20]])
+    const corrigee: Coordonnees = [4.902, 45.75]
+    const precisee = [depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), releve('8:25', '8:50', 112, corrigee, '8:19')]
+    expect(resume(precisee)).toEqual([[MAISON, corrigee, '08:00', '08:19', 12]])
+    expect(reconstituer(precisee).gareeDepuis).toEqual(a('8:19'))
+  })
+
+  it('compte le dernier kilomètre reçu un relevé plus tard', () => {
+    const releves = [depart, releve('8:20', '8:20', 111, TRAVAIL, '8:14'), releve('8:25', '18:00', 112, TRAVAIL, '8:14')]
+    expect(resume(releves)).toEqual([[MAISON, TRAVAIL, '08:00', '08:14', 12]])
+    expect(reconstituer(releves).gareeDepuis).toEqual(a('8:14'))
+  })
+
+  it('sans date GPS, ne coupe un trajet que pour un arrêt de 10 minutes', () => {
+    const pause = (jusqua: string) => detecterTrajets([depart, releve('8:10', jusqua, 104, EN_ROUTE), releve('8:25', '12:00', 112, TRAVAIL)])
+    expect(pause('8:19')).toMatchObject([{ distanceKm: 12, arrivee: TRAVAIL }])
+    expect(pause('8:20')).toMatchObject([{ distanceKm: 4 }, { distanceKm: 8 }])
   })
 
   it('attend la seconde donnée quand compteur et position arrivent séparément', () => {
