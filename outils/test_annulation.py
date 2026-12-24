@@ -17,48 +17,13 @@ import sys
 import time
 
 import aiohttp
-from renault_api import gigya
-from renault_api.const import CONF_GIGYA_APIKEY, CONF_GIGYA_URL
-from renault_api.exceptions import NotAuthenticatedException, RenaultException
-from renault_api.gigya.schemas import GigyaResponseSchema
-from renault_api.helpers import get_api_keys
+from renault_api.exceptions import RenaultException
 from renault_api.renault_client import RenaultClient
 
 from retro.connexion import connecter
+from retro.deconnexion import NonConcluant, accepte, annule, fermer_les_sessions
 
-ESSAIS = 3
 DUREE_ACCES = 15 * 60  # demandée par renault-api à chaque accès ouvert avec le jeton
-DELAI_ESSAI = 20  # l'annulation peut mettre un moment à atteindre tous les serveurs
-# Les seuls codes que renault-api traite comme une session fermée. Les autres peuvent être une panne passagère.
-SESSION_FERMEE = (403005, 403013)
-
-
-class NonConcluant(Exception):
-    pass
-
-
-async def fermer_les_sessions(web: aiohttp.ClientSession, locale: str, jeton: str) -> None:
-    """Appel absent de renault-api."""
-    reglages = await get_api_keys(locale, websession=web)
-    await gigya.request(
-        web,
-        "POST",
-        f"{reglages[CONF_GIGYA_URL]}/accounts.logout",
-        data={"ApiKey": reglages[CONF_GIGYA_APIKEY], "login_token": jeton},
-        schema=GigyaResponseSchema,
-    )
-
-
-async def accepte(client: RenaultClient) -> bool:
-    try:
-        await client.get_api_accounts()
-        return True
-    except NotAuthenticatedException as exc:
-        code = getattr(exc.__cause__, "error_code", None)
-        if code not in SESSION_FERMEE:
-            raise NonConcluant(f"réponse inattendue de Renault, code {code}") from exc
-        print(f"  Refusé par Renault (code {code}).")
-        return False
 
 
 async def essayer(locale: str, mot_de_passe: bool) -> bool:
@@ -70,13 +35,8 @@ async def essayer(locale: str, mot_de_passe: bool) -> bool:
         if autre == vole:
             raise NonConcluant("Renault a donné deux fois le même jeton")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
-
-        def client() -> RenaultClient:
-            nouveau = RenaultClient(websession=web, locale=locale)
-            nouveau.session.set_login_token(vole)
-            return nouveau
-
-        deja_ouvert, debut = client(), time.monotonic()
+        deja_ouvert, debut = RenaultClient(websession=web, locale=locale), time.monotonic()
+        deja_ouvert.session.set_login_token(vole)
         if not await accepte(deja_ouvert):
             raise NonConcluant("le jeton volé est refusé avant même d'être annulé")
         if mot_de_passe:
@@ -84,21 +44,16 @@ async def essayer(locale: str, mot_de_passe: bool) -> bool:
         else:
             await fermer_les_sessions(web, locale, autre)
             print("Fermeture de toutes les sessions demandée à Renault.")
-        annule = False
-        for essai in range(ESSAIS):
-            if essai:
-                await asyncio.sleep(DELAI_ESSAI)
-            if annule := not await accepte(client()):
-                break
-        print("Le jeton volé est bien annulé." if annule else "ATTENTION : le jeton volé est toujours accepté.")
+        refuse = await annule(web, locale, vole)
+        print("Le jeton volé est bien annulé." if refuse else "ATTENTION : le jeton volé est toujours accepté.")
         # Au-delà, cet accès s'est éteint tout seul : cela ne prouverait rien
-        if annule and time.monotonic() - debut < DUREE_ACCES - 60:
+        if refuse and time.monotonic() - debut < DUREE_ACCES - 60:
             try:
                 await deja_ouvert.get_api_accounts()
                 print("Un accès ouvert juste avant marche encore : 15 minutes pour ceux de Rétro, peut-être plus pour un voleur.")
             except RenaultException as exc:
                 print(f"Un accès ouvert juste avant n'a plus marché ({type(exc).__name__}).")
-        return annule
+        return refuse
 
 
 def main() -> int:

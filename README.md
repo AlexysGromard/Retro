@@ -123,15 +123,21 @@ Changer de clé ne suffit pas : le voleur a peut-être déjà lu le jeton.
 
 Même chose si le dossier `secrets` a été copié ou sauvegardé par une version de Rétro qui ne le chiffrait pas encore.
 
-1. Sur le site ou l'application My Renault, choisir « Mot de passe oublié » et enregistrer un nouveau mot de passe.
-   D'après SAP, qui gère ces comptes pour Renault, cela ferme toutes les sessions, y compris celle du voleur et celle
-   de Rétro. Un accès qu'il venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la limite.
-2. Changer de clé avec la commande ci-dessus.
-3. Refaire la connexion de Rétro à My Renault.
+1. Fermer toutes les sessions My Renault, celle du voleur comprise :
 
-`uv run python -m outils.test_annulation --mot-de-passe` vérifie, sur son propre compte, qu'un nouveau mot de passe
-annule bien un jeton volé. Sans l'option, c'est Rétro qui demande à Renault de fermer les sessions. Les deux essais
-déconnectent aussi l'application My Renault du téléphone.
+   ```sh
+   docker compose exec collecteur python -m retro.deconnexion   # avec Docker
+   uv run python -m retro.deconnexion                           # sans Docker
+   ```
+
+   Si la commande échoue, ou si le mot de passe a pu être volé lui aussi, choisir « Mot de passe oublié » sur le site
+   ou l'application My Renault et en enregistrer un nouveau.
+2. Se reconnecter dans l'application My Renault, refaire la connexion de Rétro, puis relancer Rétro. Une nouvelle clé
+   est créée au passage.
+
+D'après SAP, qui gère ces comptes pour Renault, ces deux moyens ferment les sessions sur tous les appareils. **Cela n'a
+pas été vérifié avec un vrai compte.** `uv run python -m outils.test_annulation` permet de le faire. Un accès que le
+voleur venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la limite.
 
 ## Développer
 
