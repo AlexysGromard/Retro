@@ -209,6 +209,32 @@ def test_abandon_pendant_que_renault_repond(site, renault, coffre, adresses, com
         assert connecter(site).status_code == 200
 
 
+def test_abandon_trop_tard(site, renault, coffre, monkeypatch):
+    # L'accès est déjà enregistré : répondre « annulée » serait faux
+    renault.comptes["alice@exemple.fr"] = personne()
+    connexions = site.app.state.connexions
+    ecrire = connexions._ecrire
+
+    def ecrire_puis_abandonner(*arguments):
+        ecrire(*arguments)
+        connexions.abandons.update(connexions.occupes)
+
+    monkeypatch.setattr(connexions, "_ecrire", ecrire_puis_abandonner)
+    assert connecter(site).json()["statut"] == "active" and len(acces(coffre)) == 1
+
+
+def test_mot_de_passe_oublie_meme_si_la_base_est_en_panne(site, renault, monkeypatch):
+    renault.comptes["alice@exemple.fr"] = personne(adresses=[ADRESSE])
+    connecter(site)
+
+    def panne(jeton):
+        raise sqlite3.OperationalError("disque plein")
+
+    monkeypatch.setattr(site.app.state.connexions.comptes, "fermer_session", panne)
+    assert site.delete("/api/session").status_code == 500
+    assert site.app.state.connexions.tentatives == {}
+
+
 def test_se_deconnecter_de_retro_abandonne_la_connexion(site, renault):
     renault.comptes["alice@exemple.fr"] = personne(adresses=[ADRESSE])
     appareil_perdu = dict(site.cookies)
@@ -365,8 +391,11 @@ def test_tout_decocher_n_est_pas_oublie(site, coffre):
     assert lire() == [(clio, None), (partie, None)]
     base.noter_presence(utilisateur, {"VF1A"})
     assert lire() == [(clio, None)]
+    with base.cnx:  # choisie, puis partie avant son premier relevé : elle ne reste pas sur l'accueil
+        base.cnx.execute("UPDATE vehicules SET suivi = 1 WHERE id = ?", (partie,))
+    assert site.get("/api/vehicules").json() == []
     site.put("/api/renault/suivis", json={"vehicules": []})
-    assert lire() == [(clio, False)] and base.vehicules(utilisateur)["VF1B"][1] is None
+    assert lire() == [(clio, False)] and base.vehicules(utilisateur)["VF1B"][1] is True
     base.fermer()
 
 

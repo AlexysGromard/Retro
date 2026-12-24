@@ -133,7 +133,8 @@ class Connexions:
                     await self._enregistrer(utilisateur, jeton, tentative.renault)
                 elif await run_in_threadpool(self.comptes.session, jeton) is None:
                     raise Refus("Connectez-vous", 401)
-                self._verifier_abandon(utilisateur)
+                else:
+                    self._verifier_abandon(utilisateur)
             except BaseException:
                 await web.close()
                 raise

@@ -232,12 +232,15 @@ class Base:
         lignes = self.cnx.execute("SELECT vin, id, suivi, transmet FROM vehicules WHERE utilisateur_id = ?", (utilisateur,))
         return {vin: (numero, oui_non(suivi), oui_non(transmet)) for vin, numero, suivi, transmet in lignes}
 
-    def noter_presence(self, utilisateur: int, vins: set[str]) -> None:
-        """Voitures que le compte My Renault contient aujourd'hui. Les autres gardent leur historique et leur choix."""
+    def noter_presence(self, utilisateur: int, vins: set[str], *, complete: bool = True) -> None:
+        """Voitures que le compte My Renault contient aujourd'hui. Les autres gardent leur historique et leur choix.
+
+        `complete` est faux si une partie du compte n'a pas pu être lue : une voiture non listée n'est alors pas partie.
+        """
         with self.cnx:
             self.cnx.executemany(
                 "UPDATE vehicules SET presente = ? WHERE id = ?",
-                [(vin in vins, numero) for vin, (numero, _, _) in self.vehicules(utilisateur).items()],
+                [(vin in vins, numero) for vin, (numero, _, _) in self.vehicules(utilisateur).items() if complete or vin in vins],
             )
 
     def noter_transmet(self, vehicule_id: int, transmet: bool) -> None:

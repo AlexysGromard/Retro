@@ -80,6 +80,9 @@ COCKPIT = SimpleNamespace(totalMileage=5689, fuelAutonomy=176, fuelQuantity=9)
 POSITION = SimpleNamespace(gpsLatitude=47.2, gpsLongitude=-1.5, lastUpdateTime="2026-12-09T08:00:00Z")
 
 
+ENREGISTRER = Collecteur.enregistrer_vehicule  # remplacée dans les premiers tests
+
+
 @pytest.fixture(autouse=True)
 def voitures_choisies(monkeypatch, request):
     """Dans ces premiers tests, toute voiture trouvée est suivie, et ce qu'elle transmet est déjà connu."""
@@ -445,17 +448,23 @@ def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch
     assert lances == [(ALICE, 0), (BOB, 30), (ALICE, 0)]
 
 
-def test_voiture_aux_details_illisibles_sans_bloquer_les_autres(tmp_path):
+@pytest.mark.parametrize("erreur", [RenaultException("détails"), TimeoutError()], ids=["Renault", "réseau"])
+def test_voiture_aux_details_illisibles_sans_bloquer_les_autres(tmp_path, erreur):
     base = ouvrir(tmp_path)
     ancienne = FauxVehicule("VF1BTEST000004321", COCKPIT, POSITION)
 
     async def panne():
-        raise RenaultException("détails")
+        raise erreur
 
     ancienne.get_details = panne
-    asyncio.run(Collecteur(FauxClient([ancienne, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base, 1).cycle(0))
+    collecteur = Collecteur(FauxClient([ancienne, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)]), base, 1)
+    asyncio.run(collecteur.cycle(0))
     assert releves(base) == [(5689, 47.2, 176)]
-    with pytest.raises(RenaultException):  # et non « aucune voiture »
+    del ancienne.get_details
+    asyncio.run(collecteur.cycle(module.PAUSE_MAXIMALE))  # sans attendre le lendemain
+    assert len(releves(base)) == 2
+    ancienne.get_details = panne
+    with pytest.raises(type(erreur)):  # et non « aucune voiture »
         asyncio.run(Collecteur(FauxClient([ancienne]), ouvrir(tmp_path, "autre"), 2).cycle(0))
 
 
@@ -475,6 +484,36 @@ def test_panne_d_un_seul_des_comptes_de_la_personne(tmp_path):
     en_panne.get_api_vehicles, client.get_api_accounts = panne, comptes
     asyncio.run(Collecteur(client, base, 1).cycle(0))
     assert base.cnx.execute("SELECT presente FROM vehicules").fetchall() == [(1,), (1,)]
+    base.noter_presence(1, set())
+    asyncio.run(Collecteur(client, base, 1).cycle(0))
+    assert base.cnx.execute("SELECT vin FROM vehicules WHERE presente").fetchall() == [("VF1ATEST000001234",)]
+
+
+def test_quota_depasse_pendant_les_essais(tmp_path, monkeypatch):
+    # Avec peu d'appels permis à chaque fois, la liste finit quand même par aboutir
+    base = ouvrir(tmp_path)
+    monkeypatch.setattr(Collecteur, "enregistrer_vehicule", ENREGISTRER)
+    vehicules = [FauxVehicule(f"VF1A{i}") for i in range(5)]
+    collecteur, restants = Collecteur(FauxClient(vehicules), base, 1), [0]
+
+    def compter(lire):
+        async def limite():
+            restants[0] -= 1
+            if restants[0] < 0:
+                raise QuotaLimitException("err.func.wired.overloaded", "quota")
+            return await lire()
+
+        return limite
+
+    for vehicule in vehicules:
+        vehicule.get_cockpit = compter(vehicule.get_cockpit)
+    for _ in range(2):
+        restants[0] = 2
+        with pytest.raises(QuotaLimitException):
+            asyncio.run(collecteur.cycle(0))
+    restants[0] = 2
+    asyncio.run(collecteur.cycle(0))
+    assert [v.appels for v in vehicules] == [1] * 5
 
 
 def test_liste_en_panne_sans_arreter_les_releves(tmp_path):

@@ -165,9 +165,11 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     async def deconnecter(requete: Request, reponse: Response) -> None:
         jeton = requete.cookies.get(COOKIE_SESSION)
         ouverte = await run_in_threadpool(comptes.session, jeton)
-        await run_in_threadpool(comptes.fermer_session, jeton)
-        if ouverte:
-            await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
+        try:
+            await run_in_threadpool(comptes.fermer_session, jeton)
+        finally:
+            if ouverte:
+                await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
         retirer(reponse, COOKIE_SESSION)
 
     @routes.post("/inscription/options")

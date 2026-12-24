@@ -85,15 +85,17 @@ class Collecteur:
         self.prochaine_liste = 0.0
         self.prochains: dict[str, float] = {}  # par VIN. Gardé si la voiture est décochée puis recochée.
         self.sans_donnees: set[str] = set()
+        self.essayees: set[str] = set()  # depuis la dernière liste terminée
 
-    async def lister(self) -> None:
+    async def lister(self) -> bool:
+        """Cherche les voitures du compte. Renvoie False s'il faut recommencer bientôt."""
         vehicules, echec = {}, None
         for compte in await self.client.get_api_accounts():
             try:
                 vehicules |= {v.vin: v for v in await compte.get_api_vehicles()}
             except POUR_TOUT_LE_COMPTE:
                 raise
-            except RenaultException as exc:
+            except Exception as exc:
                 echec = echec if indisponible(exc) else exc  # une personne peut avoir un compte vide à côté du bon
         if echec and not vehicules:
             raise echec  # ne pas annoncer « aucune voiture » pour une panne
@@ -103,21 +105,25 @@ class Collecteur:
                 self.enregistrer_vehicule(vehicule, await vehicule.get_details(), suivi=None)
             except POUR_TOUT_LE_COMPTE:
                 raise
-            except RenaultException as exc:
+            except Exception as exc:
                 panne = exc
-                journal.warning("Voiture illisible (%s), nouvel essai demain", resumer(exc))
+                journal.warning("Voiture illisible (%s), nouvel essai dans une heure", resumer(exc))
         connues = self.base.vehicules(self.utilisateur)
         if panne and not connues.keys() & vehicules.keys():
             raise panne
-        if not echec:
-            self.base.noter_presence(self.utilisateur, set(vehicules))
+        self.base.noter_presence(self.utilisateur, set(vehicules), complete=not echec)
         # Les services connectés ont pu être activés depuis. Celles qui sont suivies seront relevées de toute façon.
-        a_essayer = [vin for vin, (_, suivi, transmet) in connues.items() if vin in vehicules and not suivi and not transmet]
+        a_essayer = [
+            vin for vin, (_, suivi, transmet) in connues.items()
+            if vin in vehicules and vin not in self.essayees and not suivi and not transmet
+        ]
         for vin in sorted(a_essayer, key=lambda vin: connues[vin][2] is not None)[:ESSAIS_MAXIMUM]:
             await self.essayer(vehicules[vin], connues[vin][0])
-        self.vehicules, self.sans_donnees = vehicules, set()
+            self.essayees.add(vin)  # après un quota dépassé, on continue avec les suivantes
+        self.vehicules, self.sans_donnees, self.essayees = vehicules, set(), set()
         self.base.noter_liste(self.connexion, maintenant())
         journal.info("Compte %d : %d véhicule(s) chez Renault", self.utilisateur, len(vehicules))
+        return not echec and not panne
 
     async def essayer(self, vehicule, numero: int) -> None:
         """Regarde si la voiture fournit des données, sans en garder aucune : son propriétaire ne l'a pas encore choisie."""
@@ -185,9 +191,9 @@ class Collecteur:
         """Fait ce qui est dû à cette heure. Renvoie False si Renault n'a pas été sollicité."""
         appele = False
         if horloge >= self.prochaine_liste:
-            self.prochaine_liste, appele = horloge + DELAI_LISTE, True
+            appele = True
             try:
-                await self.lister()
+                self.prochaine_liste = horloge + (DELAI_LISTE if await self.lister() else PAUSE_MAXIMALE)
             except Exception as exc:
                 self.prochaine_liste = horloge + PAUSE_MAXIMALE if self.vehicules else 0
                 if isinstance(exc, POUR_TOUT_LE_COMPTE) or not self.vehicules:
