@@ -31,7 +31,7 @@ def lancer(tmp_path):
         env = os.environ | {
             "RETRO_BASE": str(tmp_path / "b.sqlite"),
             "RETRO_COFFRE": str(tmp_path / "absent.json"),
-            "RETRO_CLE": str(tmp_path / "cle"),
+            "RETRO_CLES": str(tmp_path / "cles"),
             "PYTHONUNBUFFERED": "1",
         }
         p = subprocess.Popen(
@@ -90,7 +90,7 @@ def test_port_deja_pris_rien_ne_demarre(lancer):
 
 @pytest.fixture
 def reglages(tmp_path):
-    return Reglages(base=tmp_path / "b.sqlite", coffre=Coffre(tmp_path / "absent.json", tmp_path / "cle"), intervalle=600, port=port_libre())
+    return Reglages(base=tmp_path / "b.sqlite", coffre=Coffre(tmp_path / "absent.json", tmp_path / "cles"), intervalle=600, port=port_libre())
 
 
 def test_base_inutilisable_expliquee_au_lancement(reglages, caplog):

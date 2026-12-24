@@ -11,7 +11,7 @@ from retro.coffre import Coffre
 
 @pytest.fixture
 def coffre(tmp_path):
-    return Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "ailleurs" / "cle")
+    return Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "ailleurs" / "cles")
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def lancer(tmp_path, monkeypatch, coffre):
     monkeypatch.setattr(sys, "argv", ["connexion"])
     monkeypatch.setenv("RETRO_BASE", str(tmp_path / "b.sqlite"))
     monkeypatch.setenv("RETRO_COFFRE", str(coffre.chemin))
-    monkeypatch.setenv("RETRO_CLE", str(coffre.cle))
+    monkeypatch.setenv("RETRO_CLES", str(coffre.cles))
 
     def lancer(comptes, *reponses):
         if comptes:
@@ -84,15 +84,28 @@ def test_reconnexion_du_meme_compte_sans_avertissement(lancer, acces, coffre):
     assert acces()["login_token"] == "nouveau"
 
 
-def test_cle_perdue_une_nouvelle_connexion_suffit(lancer, acces, coffre):
+@pytest.mark.parametrize(("reponse", "jeton"), [("non", "ancien"), ("oui", "nouveau")])
+def test_cle_perdue_l_acces_est_remplace_seulement_apres_accord(lancer, coffre, capsys, reponse, jeton):
+    # Il appartient peut-être à quelqu'un d'autre, et sa clé peut encore être remise en place
     coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
-    coffre.cle.unlink()
-    assert lancer(["retro-un"], "1") == 0
-    assert acces()["login_token"] == "nouveau"
+    (cle,) = coffre.cles.iterdir()
+    contenu = cle.read_text()
+    cle.unlink()
+    assert lancer(["retro-un", "retro-deux"], "2", reponse) == (0 if reponse == "oui" else 1)
+    assert "autre compte" in capsys.readouterr().out
+    if reponse == "non":
+        cle.touch(0o600)
+        cle.write_text(contenu)
+    assert coffre.lire()["login_token"] == jeton
 
 
-def test_mot_de_passe_jamais_demande_si_l_acces_ne_peut_pas_etre_chiffre(lancer, acces, coffre, capsys):
-    coffre.cle.parent.write_text("un fichier à la place du dossier")
+@pytest.mark.parametrize("en_clair", [False, True], ids=["premier accès", "accès en clair"])
+def test_mot_de_passe_jamais_demande_si_l_acces_ne_peut_pas_etre_chiffre(lancer, coffre, capsys, en_clair):
+    if en_clair:
+        coffre.chemin.parent.mkdir()
+        coffre.chemin.touch(0o600)
+        coffre.chemin.write_text('{"locale": "fr_FR", "login_token": "ancien"}')
+    coffre.cles.parent.write_text("un fichier à la place du dossier")
     assert lancer(["retro-un"], "1") == 1
-    assert lancer.connexions == [] and acces() is None
+    assert lancer.connexions == [] and coffre.chemin.exists() == en_clair
     assert "chiffré" in capsys.readouterr().out

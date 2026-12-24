@@ -82,14 +82,18 @@ async def connecter(locale: str) -> dict:
 
 def remplacable(coffre: Coffre, compte: str) -> bool:
     """Un seul accès est gardé : demande avant de remplacer celui d'un autre compte Rétro."""
+    if not coffre.chemin.exists():
+        return True
     try:
         actuel = coffre.lire().get("compte", compte)
-    except CoffreError:
-        return True
-    if actuel == compte:
-        return True
-    print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
-    print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
+    except CoffreError as exc:
+        print(exc)
+        print("Cet accès appartient peut-être à un autre compte Rétro. Continuer le remplace définitivement.")
+    else:
+        if actuel == compte:
+            return True
+        print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
+        print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
     return input("Tapez « oui » pour continuer : ").strip().lower() == "oui"
 
 
@@ -101,12 +105,12 @@ def main() -> int:
     reglages = Reglages.depuis_environnement()
     coffre = reglages.coffre
     compte, _ = choisir_compte(reglages.base)
-    if not remplacable(coffre, compte):
-        print("L'accès enregistré n'a pas changé.")
-        return 1
     try:
         coffre.preparer()  # avant de demander le mot de passe
-    except (CoffreError, OSError) as exc:
+        if not remplacable(coffre, compte):
+            print("L'accès enregistré n'a pas changé.")
+            return 1
+    except OSError as exc:
         print(f"L'accès ne pourrait pas être chiffré. {exc}")
         return 1
     try:
@@ -121,7 +125,7 @@ def main() -> int:
         print("\nInterrompu.")
         return 130
     coffre.ecrire(contenu | {"compte": compte})
-    print(f"Accès enregistré dans {coffre.chemin}, chiffré et sans le mot de passe. Sa clé est à part, dans {coffre.cle}.")
+    print(f"Accès enregistré dans {coffre.chemin}, chiffré et sans le mot de passe. Sa clé est à part, dans {coffre.cles}.")
     print(f"Seul le compte {compte} verra ces voitures.")
     return 0
 

@@ -44,7 +44,7 @@ class Reglages:
             coffre=Coffre(
                 chemin=Path(os.environ.get("RETRO_COFFRE", "secrets/renault.json")),
                 # Hors du dossier du projet, pour qu'une copie de celui-ci ne donne pas accès aux voitures (ENF-03)
-                cle=Path(os.environ.get("RETRO_CLE") or Path.home() / ".config/retro/cle"),
+                cles=Path(os.environ.get("RETRO_CLES") or Path.home() / ".config/retro/cles"),
             ),
             intervalle=intervalle,
             port=port,

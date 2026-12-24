@@ -187,7 +187,7 @@ def test_acces_expire_pendant_un_releve_signale(tmp_path):
 
 def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypatch):
     ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     jetons = []
@@ -212,7 +212,7 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
 
 def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
     ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     cycles = []
@@ -238,7 +238,7 @@ def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
 
 def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
     ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     jetons = []
 
@@ -264,7 +264,7 @@ def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch
 
 def collecter_un_cycle(tmp_path, monkeypatch, acces, pendant_l_attente=None):
     """Lance la collecte ; renvoie le compte à qui iraient les relevés, ou None si elle attend toujours."""
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"} | acces)
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     proprietaires = []
@@ -307,28 +307,25 @@ def test_acces_enregistre_avant_les_comptes_garde_son_proprietaire(tmp_path, mon
     creer = lambda: ouvrir(tmp_path, "retro-un").fermer()  # noqa: E731
     assert collecter_un_cycle(tmp_path, monkeypatch, {}, pendant_l_attente=creer) == 1
     assert "créez" in caplog.text
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     assert coffre.lire() == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
 
 
 def test_proprietaire_impossible_a_noter_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
     # Disque plein : le site s'arrête avec la collecte, et l'historique ne serait plus consultable (ENF-11)
     ouvrir(tmp_path, "retro-un").fermer()
-    ecrire = Coffre.ecrire
 
-    def plein(self, contenu):
-        if "compte" in contenu:
-            raise OSError("disque plein")
-        ecrire(self, contenu)
+    def plein(self, compte):
+        raise OSError("disque plein")
 
-    monkeypatch.setattr(Coffre, "ecrire", plein)
+    monkeypatch.setattr(Coffre, "attribuer", plein)
     assert collecter_un_cycle(tmp_path, monkeypatch, {}) == 1
     assert "disque plein" in caplog.text
 
 
 def attendre_puis(tmp_path, monkeypatch, pendant_l_attente):
     """Lance la collecte avec ce qui est déjà enregistré ; renvoie le jeton utilisé, ou None si elle attend toujours."""
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     jetons = []
 
@@ -368,15 +365,15 @@ def test_acces_en_clair_chiffre_des_le_demarrage(tmp_path, monkeypatch):
 
 def test_cle_perdue_rien_n_est_collecte_ni_ecrit_en_clair(tmp_path, monkeypatch, caplog):
     ouvrir(tmp_path, "retro-un").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"})
     avant = coffre.chemin.read_text()
-    coffre.cle.rename(tmp_path / "rangee")
+    coffre.cles.rename(tmp_path / "rangees")
 
     def remettre(coffre):
-        assert coffre.chemin.read_text() == avant and not coffre.cle.exists()
+        assert coffre.chemin.read_text() == avant and not coffre.cles.exists()
         assert caplog.text.count("introuvable") == 1 and "retro.connexion" in caplog.text
-        (tmp_path / "rangee").rename(coffre.cle)
+        (tmp_path / "rangees").rename(coffre.cles)
 
     assert attendre_puis(tmp_path, monkeypatch, remettre) == "jeton-secret"
 
@@ -386,7 +383,7 @@ def test_jeton_absent_du_journal(tmp_path, monkeypatch, caplog, panne):
     # Une bibliothèque peut mettre dans son erreur l'adresse ou le contenu d'une requête
     caplog.set_level("DEBUG")
     ouvrir(tmp_path, "retro-un").fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "device_ids": {"gmid": "appareil-secret"}, "compte": "retro-un"})
     appels = []
 
@@ -405,7 +402,7 @@ def test_jeton_absent_du_journal(tmp_path, monkeypatch, caplog, panne):
 
     asyncio.run(scenario())
     assert appels == ["jeton-secret"] * 2 and caplog.records
-    cle = coffre.cle.read_text().strip()
+    (cle,) = (f.read_text() for f in coffre.cles.iterdir())
     assert not any(secret in caplog.text for secret in ("jeton-secret", "appareil-secret", cle))
 
 
@@ -425,7 +422,7 @@ def test_acces_sans_proprietaire_avec_plusieurs_comptes_refuse(tmp_path, monkeyp
 
 def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_path, monkeypatch):
     ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
@@ -454,7 +451,7 @@ def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_pa
 def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog, panne):
     # Le site s'arrête avec la collecte : une panne de Renault ne doit pas fermer l'historique (ENF-11)
     ouvrir(tmp_path).fermer()
-    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cle")
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"})
     cycles = []
 

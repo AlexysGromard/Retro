@@ -1,20 +1,28 @@
 """Accès My Renault enregistré : chiffré, avec une clé rangée ailleurs (ENF-02).
 
-Le fichier contient le jeton de session Renault, jamais le mot de passe. Une copie de ce fichier ne sert à rien
-sans la clé, créée à la première connexion. Comme pour les clés SSH, un fichier lisible par d'autres
-utilisateurs est refusé.
+Le fichier contient le jeton de session Renault, jamais le mot de passe. Il indique le nom de la clé qui l'ouvre,
+et une copie de ce fichier ne sert à rien sans elle. Chaque enregistrement crée une clé neuve, puis supprime la
+précédente. Comme pour les clés SSH, un fichier lisible par d'autres utilisateurs est refusé.
 """
 
+import fcntl
 import json
 import logging
 import os
+import re
+import secrets
 import stat
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from cryptography.fernet import Fernet, InvalidToken
 
 journal = logging.getLogger("retro.coffre")
+
+NOM_DE_CLE = re.compile(r"[0-9a-f]{16}")
+RECONNEXION = "refaites la connexion (python -m retro.connexion)"
 
 
 class CoffreError(Exception):
@@ -22,15 +30,22 @@ class CoffreError(Exception):
 
 
 def enregistrer(chemin: Path, texte: str) -> None:
-    """Remplace le fichier d'un seul coup : une coupure laisse l'ancien intact."""
-    chemin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    """Remplace le fichier d'un seul coup : après une coupure, on retrouve l'ancien ou le nouveau, entier."""
     provisoire = chemin.with_suffix(".tmp")
     # Fichier créé directement avec les droits 600 : jamais lisible par d'autres
     fd = os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
+        os.fchmod(f.fileno(), 0o600)  # avant d'écrire, s'il restait d'une coupure avec d'autres droits
         f.write(texte)
-    os.chmod(provisoire, 0o600)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(provisoire, chemin)
+    with suppress(OSError):  # le remplacement est fait ; certains disques ne savent pas le confirmer
+        dossier = os.open(chemin.parent, os.O_RDONLY)
+        try:
+            os.fsync(dossier)
+        finally:
+            os.close(dossier)
 
 
 def lire_prive(chemin: Path) -> str:
@@ -42,62 +57,99 @@ def lire_prive(chemin: Path) -> str:
 @dataclass(frozen=True)
 class Coffre:
     chemin: Path
-    cle: Path
+    cles: Path  # dossier
+
+    def preparer(self) -> None:
+        """Échoue si un accès ne pourrait pas être enregistré, pour le savoir avant de demander un mot de passe."""
+        for dossier in (self.chemin.parent, self.cles):
+            dossier.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not os.access(dossier, os.W_OK | os.X_OK):
+                raise PermissionError(f"Impossible d'écrire dans {dossier}.")
 
     def lire(self) -> dict:
         """Accès enregistré. S'il date d'avant le chiffrement, il est chiffré au passage."""
         if not self.chemin.exists():
             raise CoffreError(f"{self.chemin} introuvable : lancez d'abord la connexion (python -m retro.connexion).")
-        try:
-            contenu = json.loads(lire_prive(self.chemin))
-            if "chiffre" in contenu:
-                return json.loads(self._cles().decrypt(contenu["chiffre"]))
-            contenu["login_token"]
-        except InvalidToken as exc:
-            raise CoffreError(
-                f"{self.chemin} ne s'ouvre pas avec la clé {self.cle} : remettez la bonne clé, "
-                "ou refaites la connexion (python -m retro.connexion)."
-            ) from exc
-        except (OSError, ValueError, TypeError, KeyError) as exc:
-            raise CoffreError(
-                f"{self.chemin} est illisible ({type(exc).__name__}) : refaites la connexion (python -m retro.connexion)."
-            ) from exc
-        self.ecrire(contenu)
-        journal.info("Accès My Renault chiffré : la version en clair est remplacée. Clé : %s", self.cle)
-        return contenu
+        with self._verrou():
+            return self._lire()
 
     def ecrire(self, contenu: dict) -> None:
         self.preparer()
-        chiffre = self._cles().encrypt(json.dumps(contenu).encode())
-        enregistrer(self.chemin, json.dumps({"chiffre": chiffre.decode()}))
+        with self._verrou():
+            self._ecrire(contenu)
 
-    def preparer(self) -> None:
-        """Crée la clé à la première connexion, ou après sa perte. Échoue si l'accès ne pourra pas être chiffré."""
-        if not self.cle.exists():
-            enregistrer(self.cle, Fernet.generate_key().decode())
-        self._cles()
+    def attribuer(self, compte: str) -> None:
+        """Note à qui appartient un accès enregistré avant que Rétro accepte plusieurs comptes."""
+        with self._verrou():
+            contenu = self._lire()
+            if "compte" not in contenu:  # une connexion a pu avoir lieu entre-temps
+                self._ecrire(contenu | {"compte": compte})
 
     def changer_cle(self) -> None:
-        """Chiffre l'accès avec une clé neuve. Peut être interrompu à tout moment, puis recommencé."""
-        if self.chemin.exists():
-            self.lire()  # ne rien changer si l'accès ne s'ouvre pas
-        self.preparer()
-        nouvelle = Fernet.generate_key().decode()
-        enregistrer(self.cle, f"{nouvelle}\n{self.cle.read_text(encoding='utf-8')}")
-        if self.chemin.exists():
-            self.ecrire(self.lire())
-        enregistrer(self.cle, nouvelle)
+        if not self.chemin.exists():
+            raise CoffreError(f"Aucun accès My Renault dans {self.chemin}.")
+        with self._verrou():
+            self._ecrire(self._lire())
 
-    def _cles(self) -> MultiFernet:
-        """Une clé par ligne. La première chiffre ; les suivantes ne restent que le temps d'un changement de clé."""
-        if not self.cle.exists():
-            raise CoffreError(
-                f"Clé {self.cle} introuvable : remettez-la en place, ou refaites la connexion (python -m retro.connexion)."
-            )
+    @contextmanager
+    def _verrou(self) -> Iterator[None]:
+        """Un seul processus à la fois : la collecte, la connexion et le changement de clé peuvent se croiser."""
+        dossier = os.open(self.chemin.parent, os.O_RDONLY)
         try:
-            return MultiFernet([Fernet(ligne) for ligne in lire_prive(self.cle).split()])
+            fcntl.flock(dossier, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(dossier)
+
+    def _lire(self) -> dict:
+        try:
+            contenu = json.loads(lire_prive(self.chemin))
+            if "chiffre" in contenu:
+                return json.loads(self._ouvrir(contenu["cle"]).decrypt(contenu["chiffre"]))
+            contenu["login_token"]
+        except InvalidToken as exc:
+            raise CoffreError(f"{self.chemin} ne s'ouvre pas avec sa clé : {RECONNEXION}.") from exc
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise CoffreError(f"{self.chemin} est illisible ({type(exc).__name__}) : {RECONNEXION}.") from exc
+        self.preparer()
+        self._ecrire(contenu)
+        journal.warning(
+            "L'accès My Renault était enregistré en clair : il est maintenant chiffré. Si le dossier %s a déjà été copié "
+            "ou sauvegardé, suivez « Si un accès est volé » dans le README.",
+            self.chemin.parent,
+        )
+        return contenu
+
+    def _ecrire(self, contenu: dict) -> None:
+        ancienne = self._cle_actuelle()
+        nom, cle = secrets.token_hex(8), Fernet.generate_key()
+        enregistrer(self.cles / nom, cle.decode())
+        try:
+            chiffre = Fernet(cle).encrypt(json.dumps(contenu).encode()).decode()
+            enregistrer(self.chemin, json.dumps({"cle": nom, "chiffre": chiffre}))
+        except OSError:
+            (self.cles / nom).unlink()
+            raise
+        if ancienne:
+            ancienne.unlink(missing_ok=True)
+
+    def _cle_actuelle(self) -> Path | None:
+        """Clé de l'accès qui va être remplacé, même si elle est perdue ou abîmée."""
+        try:
+            return self._fichier_de_cle(json.loads(self.chemin.read_text(encoding="utf-8"))["cle"])
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
+    def _fichier_de_cle(self, nom: str) -> Path:
+        if not NOM_DE_CLE.fullmatch(nom):  # un nom trafiqué désignerait un autre fichier, qui serait supprimé
+            raise ValueError("nom de clé inattendu")
+        return self.cles / nom
+
+    def _ouvrir(self, nom: str) -> Fernet:
+        cle = self._fichier_de_cle(nom)
+        if not cle.exists():
+            raise CoffreError(f"Clé {cle} introuvable : remettez-la en place, ou {RECONNEXION}.")
+        try:
+            return Fernet(lire_prive(cle))
         except (OSError, ValueError) as exc:
-            raise CoffreError(
-                f"La clé {self.cle} est illisible ou abîmée : remettez-la en place, ou supprimez-la et refaites la connexion "
-                "(python -m retro.connexion)."
-            ) from exc
+            raise CoffreError(f"Clé {cle} illisible ou abîmée : remettez-la en place, ou {RECONNEXION}.") from exc

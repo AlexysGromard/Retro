@@ -20,7 +20,7 @@ def main() -> int:
     except (CoffreError, OSError) as exc:
         print(f"La clé n'a pas été changée. {exc}")
         return 1
-    print(f"Nouvelle clé enregistrée dans {coffre.cle}. L'ancienne n'ouvre plus l'accès enregistré ici.")
+    print(f"Clé changée, dans {coffre.cles}. L'ancienne est supprimée et n'ouvre plus l'accès enregistré ici.")
     return 0
 
 

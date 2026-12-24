@@ -88,8 +88,8 @@ def proprietaire(coffre: Coffre, acces: dict, base: Base) -> int:
         acces["compte"] = next(iter(comptes))
         journal.info("Accès My Renault attribué au seul compte Rétro, %s", acces["compte"])
         try:
-            coffre.ecrire(acces)
-        except OSError as exc:  # sans gravité : à refaire au prochain lancement
+            coffre.attribuer(acces["compte"])
+        except (CoffreError, OSError) as exc:  # sans gravité : à refaire au prochain lancement
             journal.warning("Attribution non enregistrée (%s)", exc)
     if acces.get("compte") not in comptes:
         raise CoffreError(
