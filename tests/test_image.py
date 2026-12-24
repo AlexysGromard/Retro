@@ -19,7 +19,10 @@ def test_adresse_de_renault_acceptee(adresse):
 
 
 @pytest.mark.parametrize("adresse", [
-    "http://3dv.renault.com/x",
+    "http://3dv.renault.com:443/x",
+    "https://[::1%.renault.com]/x",
+    "https://exemple.fr%2f.renault.com/x",
+    "https://.renault.com/x",
     "https://renault.com.exemple.fr/x",
     "https://fauxrenault.com/x",
     "https://3dv.renault.com@exemple.fr/x",

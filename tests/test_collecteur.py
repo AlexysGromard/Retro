@@ -852,7 +852,14 @@ def test_sans_image_le_releve_est_enregistre(reglages, renault, photos, caplog, 
         lambda: "image" in caplog.text, lambda: kilometrages(reglages, ALICE) == [5689],
     )
     assert images(reglages) == [] and statut(reglages, ALICE) == ("active", 1)
+    assert ("My Renault ne donne pas d'image" in caplog.text) == (reponse is None)
     assert "BLEU" not in caplog.text and "VF1ATEST" not in caplog.text
+
+
+def test_image_d_une_voiture_non_connectee(reglages, renault, photos):
+    renault.comptes["alice"] = personne(voiture("VF1ATEST000001234", transmet=False, image=IMAGE))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(reglages, listees(reglages, 1), lambda: choisir(reglages, "VF1ATEST000001234"), lambda: images(reglages) == [b"bleue"])
 
 
 class VoitureEnPhoto(FauxVehicule):

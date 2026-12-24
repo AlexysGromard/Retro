@@ -1,5 +1,10 @@
 /* Les images de My Renault font 896 × 504, sur fond transparent, avec du vide autour de la voiture */
-.voiture { position: relative; width: 100%; margin: -6% 0 -5%; }
+.voiture {
+  position: relative;
+  width: 100%;
+  margin: -6% 0 -5%;
+  pointer-events: none; /* le vide de l'image passe devant les boutons */
+}
 
 /* Le sol couvre toute la largeur de l'écran, comme sous la silhouette ; la section coupe ce qui dépasse */
 .voiture::before {

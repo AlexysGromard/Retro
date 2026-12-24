@@ -199,16 +199,18 @@ class Collecteur:
                 ", ".join(dict.fromkeys(resumer(exc) for exc in erreurs)),
                 "demain" if definitif else "au prochain cycle",
             )
+            await self.illustrer(vehicule, details, numero)
             return
         nouveau = self.base.enregistrer(numero, Etat(**valeurs), maintenant())
         self.base.noter_transmet(numero, True)
         journal.info("%s : %s", nom(vehicule, details), "nouveau relevé" if nouveau else "inchangé")
-        if vehicule.vin not in self.illustrees:
-            self.illustrees.add(vehicule.vin)
-            await self.illustrer(vehicule, details, numero)
+        await self.illustrer(vehicule, details, numero)
 
     async def illustrer(self, vehicule, details, numero: int) -> None:
         """Enregistre l'image de la voiture si elle est nouvelle. Une panne laisse la précédente, et ne gêne pas les relevés."""
+        if vehicule.vin in self.illustrees:
+            return
+        self.illustrees.add(vehicule.vin)
         try:
             try:
                 adresse = details.get_picture()

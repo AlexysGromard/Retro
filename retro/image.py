@@ -5,11 +5,15 @@ décrit la voiture, cesse de marcher quand Renault met à jour ses modèles. L'i
 montrée qu'au propriétaire de la voiture, et n'est jamais dans le dépôt (ENF-32).
 """
 
+import re
+
 import aiohttp
 from yarl import URL
 
 # Les images observées sont des PNG à fond transparent de 170 à 260 Ko
 SIGNATURE_PNG = b"\x89PNG\r\n\x1a\n"
+# Un nom de domaine, et rien d'autre : « [::1%.renault.com] » désigne cet ordinateur
+HOTE = re.compile(r"([a-z0-9-]+\.)*renault\.com")
 TAILLE_MAXIMALE = 2 * 1024 * 1024
 DELAI = 15
 
@@ -22,8 +26,7 @@ def verifier_adresse(adresse: object) -> URL:
     """L'adresse vient d'une réponse de Renault : elle ne doit pas pouvoir envoyer Rétro ailleurs, ou sur le réseau local."""
     try:
         url = URL(adresse)
-        hote = url.host or ""
-        if url.scheme == "https" and url.port == 443 and url.user is None and f".{hote}".endswith(".renault.com"):
+        if url.scheme == "https" and url.port == 443 and url.user is None and HOTE.fullmatch(url.host or ""):
             return url
     except (TypeError, ValueError):
         pass
