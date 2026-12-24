@@ -13,6 +13,7 @@ import sqlite3
 import sys
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager, closing, nullcontext
+from dataclasses import astuple
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -34,11 +35,11 @@ from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
 from retro.connexion import Connexions
 from retro.positions import encoder
-from retro.reglages import Reglages
+from retro.reglages import Mentions, Reglages
 
 journal = logging.getLogger("retro.api")
 
-# Entre deux essais, si d'anciennes positions n'ont pas pu être effacées des fichiers
+# Entre deux effacements des trajets trop anciens, ou de positions qui n'ont pas pu être effacées des fichiers
 DELAI_EFFACEMENT = 10 * 60
 
 DOSSIER_SITE = Path(__file__).resolve().parent.parent / "site"
@@ -150,6 +151,7 @@ def creer_api(
     site: Path = PAGES,
     carte: Path = CARTE,
     vie: Lifespan[FastAPI] | None = None,
+    mentions: Mentions = Mentions(),
 ) -> FastAPI:
     comptes = Comptes(base, origine)
     connexions = Connexions(comptes)
@@ -165,10 +167,11 @@ def creer_api(
     async def effacer() -> None:
         while True:
             await asyncio.sleep(DELAI_EFFACEMENT)
-            try:
-                await run_in_threadpool(comptes.effacer_le_clair)
-            except Exception:  # une panne imprévue ne doit pas arrêter les essais suivants
-                journal.exception("D'anciennes positions n'ont pas pu être effacées, nouvel essai plus tard")
+            for effacer_encore in (comptes.effacer_le_clair, comptes.effacer_anciens_trajets):
+                try:
+                    await run_in_threadpool(effacer_encore)
+                except Exception:  # une panne imprévue ne doit pas arrêter les essais suivants
+                    journal.exception("D'anciennes positions n'ont pas pu être effacées, nouvel essai plus tard")
 
     # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
     api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vivre)
@@ -195,6 +198,11 @@ def creer_api(
     async def base_illisible(requete: Request, exc: sqlite3.DatabaseError) -> JSONResponse:
         journal.warning("Base illisible : %s", exc)
         return JSONResponse({"detail": "Base des relevés illisible"}, 500)
+
+    @api.get("/api/mentions")
+    def lire_mentions() -> Mentions:
+        """Lisible sans compte : il faut savoir à qui l'on confie ses données avant de les donner."""
+        return mentions
 
     @api.get("/api/vehicules")
     def vehicules(session: Connectee, cnx: Lecture) -> list[Vehicule]:
@@ -329,7 +337,7 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
         journal.info("Rétro est arrêté")
 
     try:
-        api = creer_api(reglages.base, reglages.origine, vie=vie)
+        api = creer_api(reglages.base, reglages.origine, vie=vie, mentions=reglages.mentions)
     except (sqlite3.DatabaseError, OSError) as exc:
         journal.error("La base %s ne peut pas être ouverte : %s", reglages.base, exc)
         return 1
@@ -345,6 +353,10 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
     )
     journal.info("Rétro est ouvert sur %s (Ctrl+C pour l'arrêter)", reglages.origine)
     signaler_les_manques()
+    if reglages.origine.startswith("https://") and not all(astuple(reglages.mentions)):
+        journal.warning(
+            "Le site ne dit pas qui répond des données : réglez RETRO_RESPONSABLE, RETRO_CONTACT et RETRO_HEBERGEUR avant d'inviter quelqu'un."
+        )
     try:
         serveur.run(sockets=[prise])
     except KeyboardInterrupt:

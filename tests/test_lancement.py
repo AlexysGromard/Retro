@@ -8,13 +8,14 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import replace
 import urllib.error
 import urllib.request
 
 import pytest
 
 from retro import api
-from retro.reglages import Reglages
+from retro.reglages import Mentions, Reglages
 
 
 def port_libre():
@@ -121,3 +122,16 @@ def test_arret_rapide_meme_si_renault_ne_repond_pas(reglages, monkeypatch):
     debut = time.monotonic()
     assert api.servir(reglages, bloquee) == 0
     assert time.monotonic() - debut < 5 and fermetures == ["base"]
+
+
+@pytest.mark.parametrize(
+    ("origine", "contact", "prevenu"),
+    [("https://retro.exemple.fr", "", True), ("https://retro.exemple.fr", "a@exemple.fr", False), ("http://localhost:8000", "", False)],
+)
+def test_mentions_manquantes_signalees_en_ligne(reglages, caplog, origine, contact, prevenu):
+    async def arreter(arret):
+        signal.raise_signal(signal.SIGINT)
+
+    mentions = Mentions("Camille Exemple", contact, "Hébergeur")
+    assert api.servir(replace(reglages, origine=origine, mentions=mentions), arreter) == 0
+    assert ("RETRO_CONTACT" in caplog.text) == prevenu

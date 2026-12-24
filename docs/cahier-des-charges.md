@@ -136,6 +136,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-47 | L'utilisateur peut enregistrer plusieurs passkeys, les nommer et les supprimer. Après la création du compte, le site l'invite à en ajouter une seconde, pour ne pas perdre l'accès en changeant d'appareil. | M |
 | EF-48 | Rétro ne demande aucune adresse e-mail. À la création du compte, il génère 10 codes de récupération à usage unique, affichés une seule fois et téléchargeables en PDF avec l'identifiant du compte. Un code sert à enregistrer une nouvelle passkey, puis il est invalidé. Un utilisateur connecté peut aussi s'en servir pour ouvrir ses positions, sans l'user. L'utilisateur peut regénérer ses codes, ce qui annule les précédents ; s'il n'a pas pu ouvrir ses positions, les nouveaux ne rouvrent que le compte, et les précédents ouvrent encore les positions. L'inscription précise que perdre ses passkeys et ses codes fait perdre le compte et l'historique des positions. | M |
 | EF-49 | Avec une passkey qui ne sait pas ouvrir des données chiffrées (extension PRF absente), tout reste accessible sauf les positions. Le site le dit clairement et propose d'ajouter une autre passkey ou d'utiliser un code. | M |
+| EF-50 | Les positions et les trajets sont effacés automatiquement après 12 mois, durée que l'utilisateur peut changer (1, 3, 6, 12 ou 24 mois). Il reste ensuite un kilométrage par jour. Une voiture garée garde sa dernière position tant qu'elle est relevée. Réduire la durée efface aussitôt ce qui dépasse, après un avertissement et une passkey vérifiée depuis moins de 5 minutes. | M |
+| EF-51 | Une page lisible sans compte dit ce que Rétro garde, pourquoi, combien de temps et qui en répond, avec les mentions légales et des conditions d'utilisation courtes. L'essentiel est rappelé avant la connexion à My Renault, avec la demande de prévenir les autres conducteurs. | M |
 
 ## 6. Exigences non fonctionnelles
 
@@ -178,7 +180,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ENF-31 | Le nom, le logo et l'identité visuelle n'utilisent pas les marques Renault ou My Renault, les noms de modèles ni le logo Renault. Ces noms ne servent qu'à indiquer la compatibilité, avec la mention que Rétro n'est pas un service officiel de Renault. |
 | ENF-32 | L'image d'une voiture appartient à Renault : elle vient du compte My Renault de son propriétaire, n'est montrée qu'à lui, et ne figure jamais dans le dépôt. Aucun fichier interne à Renault n'est utilisé. Le droit de l'afficher est à vérifier avant l'ouverture au public. |
 | ENF-33 | Le projet est développé de manière indépendante, sans utiliser de ressources ni d'informations internes de Renault. |
-| ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. |
+| ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. Les décisions sont notées dans [donnees-personnelles.md](donnees-personnelles.md). Le nom et l'adresse du responsable sont des réglages du serveur, jamais écrits dans le dépôt. |
 | ENF-35 | Le service publie des conditions d'utilisation et une politique de confidentialité avant son ouverture au public. |
 | ENF-36 | Le navigateur ne contacte aucun service tiers : fond de carte, polices, icônes et bibliothèques sont servis par Rétro, pour qu'aucun tiers n'apprenne où se trouvent les véhicules. |
 
@@ -259,7 +261,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions).
+- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions), `mois_positions` (durée de conservation des trajets, EF-50).
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`, `enveloppe` (clé privée des positions, que seule cette passkey ouvre ; jusqu'à quatre, car son secret change parfois d'un appareil à l'autre).
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`, `enveloppe` (la même clé, que seul ce code ouvre).
@@ -302,7 +304,7 @@ Ce que cela ne protège pas :
 | R-4 | Trop de requêtes vers le cloud Renault à mesure que le nombre d'utilisateurs augmente (blocage). | Élevé | Moyenne | ENF-10 ; ouverture progressive. |
 | R-5 | Image de la voiture absente chez Renault, ou droit de l'afficher refusé pour un service public. | Faible | Moyenne | Silhouette par défaut (EF-30). |
 | R-6 | Aucun mode d'accès ne convient à un service ouvert au public. | Très élevé | À évaluer | Trancher H-4 dès J0, avant de développer le MVP. |
-| R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-09, ENF-34 et ENF-35 ; analyse d'impact à envisager avant l'ouverture. |
+| R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-09, ENF-34 et ENF-35, EF-50 et EF-51 ; pas d'analyse d'impact pour quelques testeurs, à refaire avant l'ouverture ([pourquoi](donnees-personnelles.md#analyse-dimpact)). |
 | R-8 | Données absentes ou différentes selon les modèles. | Moyen | Élevée | EF-42 ; tests sur plusieurs modèles et motorisations. |
 
 ## 10. Planning par jalons
@@ -335,7 +337,7 @@ Le projet est considéré conforme quand :
 ## 12. Points ouverts
 
 - [ ] Mode d'accès aux données Renault : API officielle, Data Act ou `renault-api` (bloquant, voir H-4) ?
-- [ ] Durée de conservation des données de localisation ?
+- [x] Durée de conservation des données de localisation : 12 mois, réglable (EF-50).
 - [ ] Financement de l'hébergement si le nombre d'utilisateurs augmente ?
 - [x] Base de données : SQLite pour les essais, PostgreSQL si Rétro devient public.
 - [x] Framework front : React avec TypeScript et Vite.

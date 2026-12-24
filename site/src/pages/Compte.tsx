@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
+import { Conservation } from '../composants/Conservation'
 import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
 import { Positions } from '../composants/Positions'
 import {
-  confirmer, creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
+  choisirDuree, confirmer, creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
   type CodesCrees, type Demande, type Passkey, type StatutRenault,
 } from '../donnees/acces'
 import { useActualisation } from '../donnees/useActualisation'
@@ -68,6 +69,9 @@ export function Compte({ renault, onCodes, onChange }: {
       <p role="alert" className={styles.erreur}>{erreur}</p>
 
       <Positions compte={compte} onChange={actualiser} />
+
+      <Conservation mois={compte.moisPositions} modifiable={confirme} occupe={occupe}
+        onChoisir={(mois) => void modifier('modification', () => choisirDuree(identifiant, mois))} />
 
       <Panneau titre="Passkeys" precision={passkeys.length > 1 && `${passkeys.length} passkeys`}>
         <p className={styles.doux}>

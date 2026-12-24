@@ -26,7 +26,7 @@ def test_nouvel_etat_enregistre(tmp_path):
 
 def test_vehicule_unique_par_compte_et_par_vin(tmp_path):
     base = Base(tmp_path / "retro.sqlite")
-    base.cnx.executemany("INSERT INTO utilisateurs VALUES (?, ?, ?, 't0', 0, NULL)", [(1, "retro-un", b"1"), (2, "retro-deux", b"2")])
+    base.cnx.executemany("INSERT INTO utilisateurs (id, identifiant, identifiant_passkey, cree_le) VALUES (?, ?, ?, 't0')", [(1, "retro-un", b"1"), (2, "retro-deux", b"2")])
     voiture = base.vehicule(1, "VF1A", "Clio", None, None, "t0")
     assert base.vehicule(1, "VF1A", "Clio VI", None, None, "t1") == voiture != base.vehicule(2, "VF1A", "Clio", None, None, "t1")
     assert base.cnx.execute("SELECT modele, ajoute_le FROM vehicules WHERE id = ?", (voiture,)).fetchone() == ("Clio VI", "t0")

@@ -10,7 +10,7 @@ import styles from './Accueil.module.css'
 interface Inscrire { onFini: () => void; onCodes: (codes: CodesCrees) => void }
 
 /**
- * Seul écran visible sans être connecté.
+ * Seul écran visible sans être connecté, avec « Vos données » (Donnees.tsx).
  * `onFini` est appelé après chaque essai, même raté : le compte a pu être créé juste avant une coupure du réseau.
  */
 export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 'connexion' | 'recuperation'; supprime?: boolean; onFini: () => void }) {
@@ -23,6 +23,7 @@ export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 
           {props.etape === 'inscription' && <Inscription onFini={props.onFini} onCodes={props.onCodes} />}
           {props.etape === 'connexion' && <Connexion supprime={props.supprime} onFini={props.onFini} />}
           {props.etape === 'recuperation' && <Recuperation onFini={props.onFini} />}
+          <a className={styles.lien} href="#donnees">Vos données et mentions légales</a>
         </div>
       </div>
     </main>

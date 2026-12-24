@@ -3,7 +3,7 @@ import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
 import { Depart } from '../composants/Depart'
 import { Panneau } from '../composants/Panneau'
-import { demanderPasskey } from '../donnees/acces'
+import { demanderPasskey, enMois } from '../donnees/acces'
 import {
   A_VALIDER, abandonnerConnexion, attendLaCollecte, choisirVoitures, cocheesAuDepart, connecterRenault, demanderCode,
   deconnecterRenault, donnerCode, jamaisChoisi, lireRenault, type EtatRenault,
@@ -104,6 +104,14 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
           <li>Renault donne en échange un accès à votre compte. Rétro le garde chiffré, et s'en sert pour lire le kilométrage, la position, le carburant et l'autonomie. Il n'envoie aucune commande à la voiture.</li>
         </ul>
         <p className={styles.doux}>Rétro est un projet indépendant, qui n'est pas fait par Renault.</p>
+      </Panneau>
+      <Panneau titre="Ce que Rétro garde">
+        <ul className={styles.explications}>
+          <li>Les positions, les trajets et le kilométrage des voitures que vous choisirez, pour vous les montrer. Rien n'est vendu ni partagé.</li>
+          <li>Les positions et les trajets sont effacés au bout de {enMois(12)}, ou de la durée choisie dans « Mon compte ».</li>
+          <li><strong>Si d'autres personnes conduisent la voiture, prévenez-les :</strong> leurs trajets seront enregistrés aussi.</li>
+        </ul>
+        <p><a href="#donnees">Tout savoir sur vos données</a></p>
       </Panneau>
       <Panneau titre="Votre compte My Renault">
         <p className={styles.doux}>Les mêmes identifiants que dans l'application My Renault, où votre voiture doit déjà être ajoutée. Pour l'instant, Rétro n'accepte que les comptes ouverts en France.</p>
@@ -212,7 +220,7 @@ function Voitures({ etat, occupe, agir }: Etape) {
   }
   return (
     <Panneau titre={premiereFois ? 'Quelles voitures suivre ?' : 'Voitures suivies'}>
-      <p className={styles.doux}>Rétro relève régulièrement le kilométrage et la position des voitures cochées. Décocher une voiture garde son historique.</p>
+      <p className={styles.doux}>Rétro relève régulièrement le kilométrage et la position des voitures cochées. Décocher une voiture garde son historique. Si d'autres la conduisent, prévenez-les : leurs trajets sont enregistrés aussi.</p>
       <form className={styles.saisie} onSubmit={(e) => void enregistrer(e)}>
         {vehicules.map((v) => (
           <label key={v.id} className={styles.choix}>

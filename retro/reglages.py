@@ -15,6 +15,15 @@ ORIGINE = re.compile(r"http://localhost(:\d+)?|https://([a-z0-9-]+\.)+[a-z]{2,}(
 
 
 @dataclass(frozen=True)
+class Mentions:
+    """Qui répond des données, affiché sur le site (ENF-34). Vide si ce n'est pas réglé : rien n'est écrit dans le dépôt."""
+
+    responsable: str = ""
+    contact: str = ""
+    hebergeur: str = ""
+
+
+@dataclass(frozen=True)
 class Reglages:
     base: Path
     cles: Path
@@ -22,6 +31,7 @@ class Reglages:
     port: int = 8000
     adresse: str = "127.0.0.1"
     origine: str = "http://localhost:8000"
+    mentions: Mentions = Mentions()
 
     @property
     def coffre(self) -> Coffre:
@@ -52,4 +62,5 @@ class Reglages:
             # Réservé à compose.yaml : ailleurs, le site doit rester derrière HTTPS
             adresse=os.environ.get("RETRO_ADRESSE", "127.0.0.1"),
             origine=origine,
+            mentions=Mentions(*(os.environ.get(f"RETRO_{nom}", "").strip() for nom in ("RESPONSABLE", "CONTACT", "HEBERGEUR"))),
         )

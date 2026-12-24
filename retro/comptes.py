@@ -97,6 +97,7 @@ class Comptes:
         self.defis, self.essais = Defis(), Essais()
         creer(chemin)
         self.effacer_le_clair()
+        self.effacer_anciens_trajets()
 
     @contextmanager
     def ouvrir(self) -> Iterator[sqlite3.Connection]:
@@ -303,8 +304,8 @@ class Comptes:
 
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
-            identifiant, codes_gardes, cle = cnx.execute(
-                "SELECT identifiant, codes_gardes, cle_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)
+            identifiant, codes_gardes, cle, mois = cnx.execute(
+                "SELECT identifiant, codes_gardes, cle_positions, mois_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)
             ).fetchone()
             codes, codes_ouvrants = cnx.execute(
                 "SELECT COUNT(*), COUNT(enveloppe) FROM codes_recuperation WHERE utilisateur_id = ? AND utilise_le IS NULL",
@@ -321,6 +322,7 @@ class Comptes:
             "codesRestants": codes,
             "codesGardes": bool(codes_gardes),
             "codesOuvrentPositions": codes_ouvrants > 0,
+            "moisPositions": mois,
             "publique": cle and encoder(cle),
             "positions": "sans_cle" if not cle else "protegees" if ouvre else "autre_passkey",
             "passkeys": [
@@ -390,6 +392,27 @@ class Comptes:
         self.vider_journal(compacter=True)
         journal.info("Compte %d supprimé", session.utilisateur)
         return session.utilisateur
+
+    # Durée de conservation (ENF-34)
+
+    def choisir_duree(self, jeton_session: str | None, mois: int, *, attendu: str) -> None:
+        """Change la durée de conservation des trajets. Une durée plus courte les efface aussitôt, sans retour possible."""
+        with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
+            cnx.execute("UPDATE utilisateurs SET mois_positions = ? WHERE id = ?", (mois, session.utilisateur))
+            efface = effacer_au_dela(cnx, session.utilisateur)
+        if efface:
+            self.vider_journal()
+
+    def effacer_anciens_trajets(self) -> None:
+        """Efface ce qui dépasse la durée choisie par chacun. Rappelé pendant que le site tourne (retro/api.py)."""
+        try:
+            with self.modifier() as cnx:
+                comptes = cnx.execute("SELECT id FROM utilisateurs").fetchall()
+                efface = sum(effacer_au_dela(cnx, utilisateur) for utilisateur, in comptes)
+            if efface:
+                self.vider_journal()
+        except sqlite3.DatabaseError as exc:
+            journal.warning("Base indisponible (%s) : les anciens trajets seront effacés plus tard.", exc)
 
     def vider_journal(self, *, compacter: bool = False) -> bool:
         """Le fichier -wal de SQLite garde sinon une copie de ce qui vient d'être effacé. Faux s'il peut en rester.
@@ -588,6 +611,38 @@ class Comptes:
                 "INSERT INTO codes_recuperation (empreinte, utilisateur_id) VALUES (?, ?)", (empreinte(prouver(code)), utilisateur)
             )
         return "-".join(code[i : i + 5] for i in range(0, 25, 5))
+
+
+def effacer_au_dela(cnx: sqlite3.Connection, utilisateur: int) -> int:
+    """Au-delà de la durée choisie, ne garde qu'un kilométrage par jour (UTC). Renvoie le nombre de relevés touchés.
+
+    Une voiture garée depuis longtemps garde sa position : elle est encore vérifiée à chaque relevé.
+    """
+    (limite,) = cnx.execute(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%S+00:00', ?, 'unixepoch', '-' || mois_positions || ' months') FROM utilisateurs WHERE id = ?",
+        (int(time.time()), utilisateur),
+    ).fetchone()
+    # « horodatage < limite » se déduit de la seconde condition, mais permet de se servir de l'index
+    anciens = (
+        "SELECT releves.id FROM releves JOIN vehicules ON vehicules.id = vehicule_id "
+        "WHERE utilisateur_id = :utilisateur AND horodatage < :limite AND verifie_le < :limite"
+    )
+    valeurs = {"utilisateur": utilisateur, "limite": limite}
+    supprimes = cnx.execute(
+        f"DELETE FROM releves WHERE id IN ({anciens}) AND (kilometrage IS NULL OR EXISTS ("
+        "SELECT 1 FROM releves AS suivant WHERE suivant.vehicule_id = releves.vehicule_id AND suivant.id > releves.id "
+        # « U » vient après le « T » qui sépare le jour de l'heure : le reste de la journée
+        "AND suivant.horodatage BETWEEN releves.horodatage AND substr(releves.horodatage, 1, 10) || 'U' "
+        "AND suivant.kilometrage IS NOT NULL))",
+        valeurs,
+    ).rowcount
+    en_clair = cnx.execute(f"DELETE FROM positions_en_clair WHERE releve_id IN ({anciens})", valeurs).rowcount
+    alleges = cnx.execute(
+        "UPDATE releves SET position = NULL, position_le = NULL, autonomie = NULL, carburant = NULL "
+        f"WHERE id IN ({anciens}) AND COALESCE(position, position_le, autonomie, carburant) IS NOT NULL",
+        valeurs,
+    ).rowcount
+    return supprimes + en_clair + alleges
 
 
 def demander_fermeture(cnx: sqlite3.Connection, utilisateur: int) -> None:
