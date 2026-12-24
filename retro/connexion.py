@@ -3,7 +3,7 @@
     uv run python -m retro.connexion
 
 Demande l'identifiant et le mot de passe, puis enregistre seulement le jeton de
-session Renault dans le coffre (secrets/renault.json par défaut, droits 600).
+session Renault, chiffré, dans secrets/renault.json par défaut (retro/coffre.py).
 Le mot de passe n'est jamais écrit. Le compte Rétro doit déjà exister : les
 voitures ne seront visibles que par lui. Relancer cette commande si le collecteur
 signale que l'accès a expiré.
@@ -15,7 +15,6 @@ import getpass
 import logging
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 
 import aiohttp
 from renault_api.exceptions import RenaultException
@@ -26,7 +25,7 @@ from renault_api.gigya.exceptions import (
 )
 from renault_api.renault_client import RenaultClient
 
-from retro import coffre
+from retro.coffre import Coffre, CoffreError
 from retro.comptes import choisir_compte
 from retro.reglages import Reglages
 
@@ -81,16 +80,20 @@ async def connecter(locale: str) -> dict:
         }
 
 
-def remplacable(chemin: Path, compte: str) -> bool:
+def remplacable(coffre: Coffre, compte: str) -> bool:
     """Un seul accès est gardé : demande avant de remplacer celui d'un autre compte Rétro."""
+    if not coffre.chemin.exists():
+        return True
     try:
-        actuel = coffre.lire(chemin).get("compte", compte)
-    except coffre.CoffreError:
-        return True
-    if actuel == compte:
-        return True
-    print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
-    print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
+        actuel = coffre.lire().get("compte", compte)
+    except CoffreError as exc:
+        print(exc)
+        print("Cet accès appartient peut-être à un autre compte Rétro. Continuer le remplace définitivement.")
+    else:
+        if actuel == compte:
+            return True
+        print(f"Rétro relève déjà les voitures du compte {actuel}, et ne garde qu'un accès : continuer remplace le sien.")
+        print("Son historique est gardé. Relancez ensuite Rétro pour passer d'un compte à l'autre.")
     return input("Tapez « oui » pour continuer : ").strip().lower() == "oui"
 
 
@@ -100,10 +103,16 @@ def main() -> int:
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     reglages = Reglages.depuis_environnement()
-    chemin = reglages.coffre
+    coffre = reglages.coffre
     compte, _ = choisir_compte(reglages.base)
-    if not remplacable(chemin, compte):
-        print("L'accès enregistré n'a pas changé.")
+    try:
+        print("Préparation de l'enregistrement chiffré…")  # une dizaine de secondes la première fois, sur Mac
+        coffre.preparer()  # avant de demander le mot de passe
+        if not remplacable(coffre, compte):
+            print("L'accès enregistré n'a pas changé.")
+            return 1
+    except OSError as exc:
+        print(f"L'accès ne pourrait pas être chiffré. {exc}")
         return 1
     try:
         contenu = asyncio.run(connecter(args.locale))
@@ -116,8 +125,8 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\nInterrompu.")
         return 130
-    coffre.ecrire(chemin, contenu | {"compte": compte})
-    print(f"Accès enregistré dans {chemin} (lisible par vous seul, sans le mot de passe).")
+    coffre.ecrire(contenu | {"compte": compte})
+    print(f"Accès enregistré dans {coffre.chemin}, chiffré et sans le mot de passe. Sa clé est à part, dans {coffre.cles}.")
     print(f"Seul le compte {compte} verra ces voitures.")
     return 0
 

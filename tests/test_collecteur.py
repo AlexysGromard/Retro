@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import time
 from types import SimpleNamespace
 
 import aiohttp
@@ -14,9 +15,9 @@ from renault_api.kamereon.exceptions import (
     ResourceNotFoundException,
 )
 
-from retro import coffre
 from retro import collecteur as module
 from retro.base import Base
+from retro.coffre import Coffre
 from retro.collecteur import DELAI_LISTE, AccesExpire, Collecteur, tourner
 from retro.reglages import Reglages
 
@@ -187,8 +188,8 @@ def test_acces_expire_pendant_un_releve_signale(tmp_path):
 
 def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypatch):
     ouvrir(tmp_path).fermer()
-    chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     jetons = []
 
@@ -198,12 +199,12 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
         async def cycle(self, horloge):
             jetons.append(self.client.session.login_token)
             if len(jetons) == 1:
-                coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "nouveau"})
+                coffre.ecrire({"locale": "fr_FR", "login_token": "nouveau"})
                 raise AccesExpire
             arret.set()
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
         await asyncio.wait_for(tourner(reglages, arret), timeout=5)
 
     asyncio.run(scenario())
@@ -212,8 +213,8 @@ def test_nouvelle_connexion_prise_en_compte_sans_redemarrage(tmp_path, monkeypat
 
 def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
     ouvrir(tmp_path, "retro-un", "retro-deux").fermer()
-    chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien", "compte": "retro-un"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     cycles = []
 
@@ -223,13 +224,13 @@ def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
         async def cycle(self, horloge):
             cycles.append((self.utilisateur, list(self.vehicules)))
             if len(cycles) == 1:
-                coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"})
+                coffre.ecrire({"locale": "fr_FR", "login_token": "nouveau", "compte": "retro-deux"})
                 self.vehicules = ["véhicule de l'ancien compte"]
                 raise AccesExpire
             arret.set()
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
         await asyncio.wait_for(tourner(reglages, arret), timeout=5)
 
     asyncio.run(scenario())
@@ -238,7 +239,7 @@ def test_reconnexion_pour_un_autre_compte_repart_de_zero(tmp_path, monkeypatch):
 
 def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch, caplog):
     ouvrir(tmp_path).fermer()
-    chemin = tmp_path / "secrets" / "renault.json"
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     jetons = []
 
@@ -250,11 +251,11 @@ def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch
             arret.set()
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
         collecte = asyncio.create_task(tourner(reglages, arret))
         await asyncio.sleep(0.2)
         assert not collecte.done()
-        coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
+        coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"})
         await asyncio.wait_for(collecte, timeout=5)
 
     asyncio.run(scenario())
@@ -264,8 +265,8 @@ def test_connexion_attendue_puis_collecte_sans_redemarrage(tmp_path, monkeypatch
 
 def collecter_un_cycle(tmp_path, monkeypatch, acces, pendant_l_attente=None):
     """Lance la collecte ; renvoie le compte à qui iraient les relevés, ou None si elle attend toujours."""
-    chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"} | acces)
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"} | acces)
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
     proprietaires = []
 
@@ -277,7 +278,7 @@ def collecter_un_cycle(tmp_path, monkeypatch, acces, pendant_l_attente=None):
             arret.set()
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600), arret))
+        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
         await asyncio.sleep(0.1)
         if pendant_l_attente:
             assert not collecte.done()
@@ -307,23 +308,130 @@ def test_acces_enregistre_avant_les_comptes_garde_son_proprietaire(tmp_path, mon
     creer = lambda: ouvrir(tmp_path, "retro-un").fermer()  # noqa: E731
     assert collecter_un_cycle(tmp_path, monkeypatch, {}, pendant_l_attente=creer) == 1
     assert "créez" in caplog.text
-    chemin = tmp_path / "secrets" / "renault.json"
-    assert coffre.lire(chemin) == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    assert coffre.lire() == {"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"}
 
 
 def test_proprietaire_impossible_a_noter_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
     # Disque plein : le site s'arrête avec la collecte, et l'historique ne serait plus consultable (ENF-11)
     ouvrir(tmp_path, "retro-un").fermer()
-    ecrire = coffre.ecrire
 
-    def plein(chemin, contenu):
-        if "compte" in contenu:
-            raise OSError("disque plein")
-        ecrire(chemin, contenu)
+    def plein(self, compte):
+        raise OSError("disque plein")
 
-    monkeypatch.setattr(coffre, "ecrire", plein)
+    monkeypatch.setattr(Coffre, "attribuer", plein)
     assert collecter_un_cycle(tmp_path, monkeypatch, {}) == 1
     assert "disque plein" in caplog.text
+
+
+def attendre_puis(tmp_path, monkeypatch, pendant_l_attente):
+    """Lance la collecte avec ce qui est déjà enregistré ; renvoie le jeton utilisé, ou None si elle attend toujours."""
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
+    jetons = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            jetons.append(self.client.session.login_token)
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
+        await asyncio.sleep(0.1)
+        assert not collecte.done()
+        pendant_l_attente(coffre)
+        await asyncio.sleep(0.1)
+        arret.set()
+        await asyncio.wait_for(collecte, timeout=5)
+
+    asyncio.run(scenario())
+    return jetons[0] if jetons else None
+
+
+def test_acces_en_clair_chiffre_des_le_demarrage(tmp_path, monkeypatch):
+    # Même sans compte Rétro : le jeton ne reste pas lisible en attendant
+    chemin = tmp_path / "secrets" / "renault.json"
+    chemin.parent.mkdir()
+    chemin.touch(0o600)
+    chemin.write_text('{"locale": "fr_FR", "login_token": "jeton-secret"}')
+
+    def verifier(coffre):
+        assert "jeton-secret" not in chemin.read_text()
+        ouvrir(tmp_path, "retro-un").fermer()
+
+    assert attendre_puis(tmp_path, monkeypatch, verifier) == "jeton-secret"
+
+
+def test_site_disponible_pendant_que_l_acces_est_chiffre(tmp_path, monkeypatch):
+    # Sur Mac, exclure la clé des sauvegardes peut prendre dix secondes, et la collecte tourne avec le site
+    ouvrir(tmp_path, "retro-un").fermer()
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton", "compte": "retro-un"})
+    lire = Coffre.lire
+    monkeypatch.setattr(Coffre, "lire", lambda self: (time.sleep(0.5), lire(self))[1])
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def cycle(self, horloge):
+            arret.set()
+
+        monkeypatch.setattr(Collecteur, "cycle", cycle)
+        collecte = asyncio.create_task(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600), arret))
+        attentes = []
+        while not collecte.done():
+            debut = time.monotonic()
+            await asyncio.sleep(0.01)
+            attentes.append(time.monotonic() - debut)
+        await collecte
+        return max(attentes)
+
+    assert asyncio.run(scenario()) < 0.25
+
+
+def test_cle_perdue_rien_n_est_collecte_ni_ecrit_en_clair(tmp_path, monkeypatch, caplog):
+    ouvrir(tmp_path, "retro-un").fermer()
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "compte": "retro-un"})
+    avant = coffre.chemin.read_text()
+    coffre.cles.rename(tmp_path / "rangees")
+
+    def remettre(coffre):
+        assert coffre.chemin.read_text() == avant and not coffre.cles.exists()
+        assert caplog.text.count("introuvable") == 1 and "retro.connexion" in caplog.text
+        (tmp_path / "rangees").rename(coffre.cles)
+
+    assert attendre_puis(tmp_path, monkeypatch, remettre) == "jeton-secret"
+
+
+@pytest.mark.parametrize("panne", [NotAuthenticatedException, RenaultException, aiohttp.ClientError, ValueError])
+def test_jeton_absent_du_journal(tmp_path, monkeypatch, caplog, panne):
+    # Une bibliothèque peut mettre dans son erreur l'adresse ou le contenu d'une requête
+    caplog.set_level("DEBUG")
+    ouvrir(tmp_path, "retro-un").fermer()
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton-secret", "device_ids": {"gmid": "appareil-secret"}, "compte": "retro-un"})
+    appels = []
+
+    async def scenario():
+        arret = asyncio.Event()
+
+        async def comptes(self):
+            appels.append(self.session.login_token)
+            if len(appels) == 2:
+                arret.set()
+            raise panne(f"login_token={self.session.login_token}&gmid={self.session.device_ids['gmid']}")
+
+        monkeypatch.setattr(module.RenaultClient, "get_api_accounts", comptes)
+        monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
+        await asyncio.wait_for(tourner(Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=0), arret), timeout=5)
+
+    asyncio.run(scenario())
+    assert appels == ["jeton-secret"] * 2 and caplog.records
+    (cle,) = (f.read_text() for f in coffre.cles.iterdir())
+    assert not any(secret in caplog.text for secret in ("jeton-secret", "appareil-secret", cle))
 
 
 def test_base_illisible_pendant_l_attente_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog):
@@ -342,8 +450,8 @@ def test_acces_sans_proprietaire_avec_plusieurs_comptes_refuse(tmp_path, monkeyp
 
 def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_path, monkeypatch):
     ouvrir(tmp_path).fermer()
-    chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "ancien"})
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "ancien"})
     monkeypatch.setattr(module, "DELAI_ACCES_REFUSE", 0)
     monkeypatch.setattr(module, "DELAI_CONNEXION", 0.01)
 
@@ -351,11 +459,11 @@ def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_pa
         arret = asyncio.Event()
 
         async def cycle(self, horloge):
-            chemin.unlink()
+            coffre.chemin.unlink()
             raise AccesExpire
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=600)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=600)
         collecte = asyncio.create_task(tourner(reglages, arret))
         await asyncio.sleep(0.2)
         assert not collecte.done()
@@ -371,8 +479,8 @@ def test_acces_supprime_pendant_la_collecte_attend_une_nouvelle_connexion(tmp_pa
 def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog, panne):
     # Le site s'arrête avec la collecte : une panne de Renault ne doit pas fermer l'historique (ENF-11)
     ouvrir(tmp_path).fermer()
-    chemin = tmp_path / "secrets" / "renault.json"
-    coffre.ecrire(chemin, {"locale": "fr_FR", "login_token": "jeton"})
+    coffre = Coffre(tmp_path / "secrets" / "renault.json", tmp_path / "cles")
+    coffre.ecrire({"locale": "fr_FR", "login_token": "jeton"})
     cycles = []
 
     async def scenario():
@@ -385,7 +493,7 @@ def test_erreur_imprevue_sans_arreter_la_collecte(tmp_path, monkeypatch, caplog,
             arret.set()
 
         monkeypatch.setattr(Collecteur, "cycle", cycle)
-        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=chemin, intervalle=0)
+        reglages = Reglages(base=tmp_path / "b.sqlite", coffre=coffre, intervalle=0)
         await asyncio.wait_for(tourner(reglages, arret), timeout=5)
 
     asyncio.run(scenario())

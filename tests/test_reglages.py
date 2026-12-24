@@ -1,16 +1,20 @@
+from pathlib import Path
+
 import pytest
 
 from retro.reglages import Reglages
 
 
 def test_valeurs_par_defaut(monkeypatch):
-    for nom in ("RETRO_ADRESSE", "RETRO_BASE", "RETRO_COFFRE", "RETRO_INTERVALLE", "RETRO_ORIGINE", "RETRO_PORT"):
+    for nom in ("RETRO_ADRESSE", "RETRO_BASE", "RETRO_CLES", "RETRO_COFFRE", "RETRO_INTERVALLE", "RETRO_ORIGINE", "RETRO_PORT"):
         monkeypatch.delenv(nom, raising=False)
     reglages = Reglages.depuis_environnement()
     assert reglages.intervalle == 600
     assert reglages.port == 8000
     assert reglages.adresse == "127.0.0.1"  # l'API n'est jamais ouverte au réseau par défaut
     assert reglages.origine == "http://localhost:8000"
+    # Une copie du dossier du projet ne doit pas emporter la clé
+    assert not reglages.coffre.cles.resolve().is_relative_to(Path(__file__).parents[1])
 
 
 def test_intervalle_trop_court_refuse(monkeypatch):

@@ -20,8 +20,9 @@ services:
     volumes:
       - donnees:/app/donnees
       - secrets:/app/secrets
+      - cles:/app/cles # à part : une copie du volume secrets ne suffit pas à lire l'accès
 
-  # Le site et l'API, sans le volume secrets : seul le collecteur lit le jeton My Renault
+  # Le site et l'API, sans les volumes secrets et cles : seul le collecteur lit le jeton My Renault
   site:
     <<: *commun
     command: python -m retro.api
@@ -40,3 +41,4 @@ services:
 volumes:
   donnees:
   secrets:
+  cles:
