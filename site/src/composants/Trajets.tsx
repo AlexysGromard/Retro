@@ -58,7 +58,7 @@ export function Trajets({ plage, trajets, complet, erreur, onReessayer, historiq
       </div>
       {plage?.genre === 'dates' && <Dates plage={plage} maintenant={maintenant} />}
       {plage && plage.genre !== 'dates' && <Navigation plage={plage} pas={plage.genre} premier={historique[0]?.jour} maintenant={maintenant} />}
-      {plage && !erreur && <p role="status" className={styles.total}><Total plage={plage} trajets={trajets} complet={complet} historique={historique} /></p>}
+      {plage && !erreur && <p role="status" className={styles.total}><Total plage={plage} trajets={trajets} complet={complet} historique={historique} maintenant={maintenant} /></p>}
       {erreur && (
         <div role="alert" className={styles.erreur}>
           <p>{trajets.length ? 'Les trajets plus anciens' : 'Les trajets'} n'ont pas pu être lus.</p>
@@ -83,15 +83,17 @@ export function Trajets({ plage, trajets, complet, erreur, onReessayer, historiq
   )
 }
 
-function Total({ plage, trajets, complet, historique }: { plage: Plage; trajets: Trajet[]; complet: boolean; historique: PointKilometrage[] }) {
+function Total({ plage, trajets, complet, historique, maintenant }: {
+  plage: Plage; trajets: Trajet[]; complet: boolean; historique: PointKilometrage[]; maintenant: Date
+}) {
   const nombre = `${trajets.length} trajet${trajets.length > 1 ? 's' : ''}`
   if (!complet) return trajets.length ? `${nombre}, recherche des plus anciens…` : 'Chargement…'
   if (trajets.length) return <><strong>{kilometres(trajets.reduce((somme, t) => somme + t.distanceKm, 0))} km</strong> en {nombre}</>
   const km = auCompteur(historique, plage.debut, plage.fin)
-  return km > 0
-    // Le compteur compte au jour du relevé, qui peut venir après l'arrivée
-    ? `Aucun trajet arrivé pendant cette période. Le compteur a pourtant augmenté de ${kilometres(km)} km : les positions manquent, ou le trajet est affiché plus tôt.`
-    : 'Aucun trajet pendant cette période.'
+  if (km === 0) return 'Aucun trajet pendant cette période.'
+  // Le compteur peut être en avance sur la position. Il compte aussi au jour du relevé, parfois après l'arrivée.
+  const raison = plage.fin >= minuit(maintenant) ? 'un trajet est peut-être en cours' : 'les positions manquent, ou le trajet est affiché plus tôt'
+  return `Aucun trajet arrivé pendant cette période. Le compteur a pourtant augmenté de ${kilometres(km)} km : ${raison}.`
 }
 
 function Navigation({ plage, pas, premier, maintenant }: { plage: Plage; pas: Pas; premier: Date | undefined; maintenant: Date }) {

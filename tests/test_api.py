@@ -128,9 +128,9 @@ def test_releves_encadres_par_ce_que_l_on_sait_avant_et_apres(base, api):
             Etat(100, **lieu),  # trop ancien
             Etat(**lieu, position_le="2026-12-02T07:00:00Z"),  # dernière position
             Etat(103),  # dernier compteur
-            Etat(autonomie=400),  # dernier relevé
+            Etat(0, autonomie=400),  # dernier relevé : zéro est une valeur manquante
             Etat(105),  # la période
-            Etat(autonomie=300),
+            Etat(0, autonomie=300),
             Etat(107),
             Etat(**lieu, position_le="2026-12-08T07:00:00Z"),
             Etat(109, **lieu),  # trop récent

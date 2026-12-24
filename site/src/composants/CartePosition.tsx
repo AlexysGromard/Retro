@@ -35,7 +35,7 @@ export function CartePosition({ vehiculeId, etat, fiche, maintenant, absence }: 
   // Sans période ni choix, le dernier trajet est mis en avant, même s'il vient d'arriver
   const choisi = ouvert ?? (plage ? undefined : trajets[0])
   // Une période se recadre quand elle a fini de charger, ou quand un trajet vient d'arriver
-  const vue = plage ? [ancre, complet, trajets[0]?.fin.getTime()].join() : 'derniers'
+  const vue = !complet && !erreur ? null : plage ? `${ancre} ${trajets[0]?.fin.getTime()}` : 'derniers'
   const { gareeDepuis } = fiche
   const position = etat.position
 

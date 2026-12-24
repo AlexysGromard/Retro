@@ -272,7 +272,7 @@ def creer_api(
         bords = " UNION ALL ".join(
             f"SELECT * FROM (SELECT id FROM releves WHERE vehicule_id = :vehicule AND {ou} AND {connu} ORDER BY {ordre} LIMIT 1)"
             for ou, ordre in (avant, apres)
-            for connu in ("TRUE", "kilometrage IS NOT NULL", "position IS NOT NULL")
+            for connu in ("TRUE", "kilometrage > 0", "position IS NOT NULL")  # zéro : valeur manquante
         )
         lignes = cnx.execute(
             "SELECT horodatage, verifie_le, kilometrage, position, position_le FROM releves "

@@ -5,6 +5,8 @@ import type { Coordonnees, Trajet } from '../../donnees/types'
 import styles from './CarteInteractive.module.css'
 import { dansZone, ouvrirFond, styleCarte, TEXTES_CARTE, type Zone } from './fond'
 
+/** Zoom sur la voiture quand il n'y a aucun trajet à montrer */
+const SANS_TRAJET = 14
 const CADRAGE = { padding: 56, maxZoom: 15 }
 
 /** Rectangle qui contient tous ces points. */
@@ -23,7 +25,7 @@ const extremitesDe = (trajets: Trajet[]) => trajets.flatMap((t) => [t.depart, t.
 
 /** Vue de départ : la voiture et tous les trajets, ou la voiture seule s'il n'y a pas de trajet. */
 function vueInitiale(voiture: Coordonnees, trajets: Trajet[]) {
-  if (trajets.length === 0) return { longitude: voiture[0], latitude: voiture[1], zoom: 14 }
+  if (trajets.length === 0) return { longitude: voiture[0], latitude: voiture[1], zoom: SANS_TRAJET }
   return { bounds: cadreDe([voiture, ...extremitesDe(trajets)]), fitBoundsOptions: CADRAGE }
 }
 
@@ -32,8 +34,8 @@ export default function CarteInteractive({ voiture, trajets, choisi, vue, suivre
   voiture: Coordonnees
   trajets: Trajet[]
   choisi: Trajet | undefined
-  /** Change quand la carte doit montrer d'autres trajets : une autre période, ou la fin de son chargement */
-  vue: string
+  /** Change quand la carte doit montrer d'autres trajets ; null pendant leur chargement */
+  vue: string | null
   /** Garder la voiture au centre quand elle bouge */
   suivre: boolean
 }) {
@@ -63,11 +65,12 @@ export default function CarteInteractive({ voiture, trajets, choisi, vue, suivre
   // Cadre le trajet choisi, ou tous ceux de la période, mais pas à chaque relecture des données.
   // Ceux du départ sont déjà visibles dans la vue de départ.
   useEffect(() => {
-    if (aCadrer === cadre.current) return
+    if (aCadrer === null || aCadrer === cadre.current) return
     cadre.current = aCadrer
     const montres = choisi ? [choisi] : trajets
     if (montres.length) carte.current?.fitBounds(cadreDe(extremitesDe(montres)), { ...CADRAGE, duration: 600 })
-  }, [aCadrer, choisi, trajets])
+    else carte.current?.easeTo({ center: [longitude, latitude], zoom: SANS_TRAJET, duration: 600 })
+  }, [aCadrer, choisi, trajets, longitude, latitude])
 
   const lignes = useMemo(() => ({
     type: 'FeatureCollection' as const,
