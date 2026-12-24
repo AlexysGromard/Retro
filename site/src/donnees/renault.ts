@@ -63,4 +63,4 @@ export function cocheesAuDepart(vehicules: VoitureRenault[]): number[] {
   return vehicules.filter((v) => (premiereFois ? v.transmet !== false : v.suivi)).map((v) => v.id)
 }
 
-export const A_VALIDER = 'Connectez-vous sur le site ou l\'application My Renault et faites ce qui est demandé : les relevés reprendront tout seuls.'
+export const A_VALIDER = 'Connectez-vous sur le site ou l\'application My Renault et faites ce qui est demandé : les relevés commenceront ou reprendront dans l\'heure.'

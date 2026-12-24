@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react'
 import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
 import { Panneau } from '../composants/Panneau'
@@ -16,6 +16,12 @@ export function MyRenault({ onChange }: { onChange: () => void }) {
   const { donnees: etat, erreur: coupure, reessayer } = useActualisation('renault', lireRenault, attendLaCollecte)
   const [reconnexion, setReconnexion] = useState(false)
   const demande = useDemande()
+  // La collecte peut changer le statut à tout moment : l'accueil doit dire la même chose que cette page
+  const signaler = useEffectEvent(onChange)
+  const statut = etat?.statut
+  useEffect(() => {
+    if (statut !== undefined) signaler()
+  }, [statut])
 
   /** Relit l'état après chaque essai, même raté : la réponse a pu se perdre. */
   async function agir(action: (annulation: AbortSignal) => Promise<void>, passkey = false): Promise<boolean> {
