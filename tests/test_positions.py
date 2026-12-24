@@ -401,6 +401,8 @@ def test_effacement_reessaye_pendant_que_le_site_tourne(tmp_path, ancienne, monk
         application = api.creer_api(ancienne)
         inscrire(Comptes(ancienne, "http://localhost:8000"), Proprietaire())
     assert en_clair(tmp_path)
+    effacer, pannes = Comptes.effacer_le_clair, [RuntimeError("imprévue")]
+    monkeypatch.setattr(Comptes, "effacer_le_clair", lambda self: effacer(self) if not pannes else (_ for _ in ()).throw(pannes.pop()))
     with TestClient(application, base_url="http://localhost:8000"):
         fin = time.monotonic() + 5
         while en_clair(tmp_path) and time.monotonic() < fin:

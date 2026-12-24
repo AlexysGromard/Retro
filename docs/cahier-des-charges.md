@@ -287,7 +287,7 @@ Ce que cela ne protège pas :
 - les dates et le kilométrage restent lisibles ;
 - un site modifié par un pirate pourrait voler la clé d'un utilisateur qui l'ouvre ;
 - les zones de carte demandées par le navigateur révèlent au serveur ce qui est affiché ;
-- une copie de la base et un code, même déjà utilisé, ouvrent ensemble l'historique de cette copie ; remplacer ses codes efface ce qu'ouvraient les précédents ;
+- une copie de la base et un code, même déjà utilisé, ouvrent ensemble l'historique de cette copie ; les remplacer par des codes qui ouvrent les positions retire les précédents de la base ;
 - les positions relevées avant le chiffrement restent lisibles jusqu'à ce que leur propriétaire crée sa clé, et dans les sauvegardes faites avant ;
 - sans passkey compatible ni code, l'historique est perdu, et les positions suivantes aussi : il faut supprimer le compte et en créer un autre.
 

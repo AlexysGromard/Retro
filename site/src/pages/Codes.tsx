@@ -26,7 +26,7 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions, garder
         Si vous perdez vos passkeys, un de ces codes rouvrira votre compte <strong>{identifiant}</strong>
         {ouvrentPositions && ' et l\'historique de vos positions'}. Rétro ne pourra plus vous les montrer.
       </p>
-      {garderAnciens && <p><strong>Gardez aussi vos codes précédents</strong> : ils ne rouvrent plus le compte, mais ils ouvrent encore vos positions, contrairement à ceux-ci.</p>}
+      {garderAnciens && <p><strong>Gardez aussi vos codes précédents</strong> : ils ne rouvrent plus le compte, mais ceux qui ouvraient vos positions les ouvrent encore, contrairement aux nouveaux.</p>}
       <Panneau titre="À garder en lieu sûr" precision="Chaque code sert une fois">
         {/* Sans traduction : le navigateur enverrait les codes à un service en ligne */}
         <ol className={styles.codes} translate="no">

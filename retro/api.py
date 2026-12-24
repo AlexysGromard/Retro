@@ -164,7 +164,10 @@ def creer_api(
     async def effacer() -> None:
         while True:
             await asyncio.sleep(DELAI_EFFACEMENT)
-            await run_in_threadpool(comptes.effacer_le_clair)
+            try:
+                await run_in_threadpool(comptes.effacer_le_clair)
+            except Exception:  # une panne imprévue ne doit pas arrêter les essais suivants
+                journal.exception("D'anciennes positions n'ont pas pu être effacées, nouvel essai plus tard")
 
     # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
     api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vivre)
