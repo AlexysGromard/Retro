@@ -11,6 +11,8 @@ export const PERIODES: Record<Periode, { nom: string; jours: number; libelle: st
 const JOUR_MS = 86_400_000
 /** En dessous, une projection sur un an n'aurait pas de sens */
 const JOURS_POUR_PROJETER = 7
+/** Une valeur qui dure au moins ce temps n'est pas une erreur de passage, comme dans trajets.ts */
+const CONFIRMEE_MS = 30 * 60_000
 
 /** Nombre de jours entre deux dates à minuit, arrondi pour ignorer les changements d'heure. */
 export const joursEntre = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / JOUR_MS)
@@ -19,11 +21,32 @@ export const joursEntre = (a: Date, b: Date) => Math.round((b.getTime() - a.getT
 const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + ecart)
 
 /**
+ * Un compteur ne recule pas : retire ce qui n'est vu qu'un moment et contredit la valeur d'avant ou d'après.
+ * Zéro est une valeur manquante chez Renault.
+ */
+function sansErreurs(paliers: PalierKilometrage[]): PalierKilometrage[] {
+  const gardes: PalierKilometrage[] = []
+  const lus = paliers.filter((p) => p.kilometrage > 0)
+  lus.forEach((p, i) => {
+    const passager = p.jusqua.getTime() - p.depuis.getTime() < CONFIRMEE_MS
+    const avant = gardes.at(-1)?.kilometrage ?? 0, apres = lus[i + 1]?.kilometrage ?? Infinity
+    if (!passager || (p.kilometrage >= avant && p.kilometrage <= apres)) gardes.push(p)
+  })
+  return gardes
+}
+
+/** Distance entre le premier et le dernier point. Si le compteur a reculé pour de bon, on repart de sa nouvelle valeur. */
+function parcourusEntre(points: PointKilometrage[]): number {
+  const reculs = points.reduce((somme, p, i) => somme + Math.max((points[i - 1]?.kilometrage ?? 0) - p.kilometrage, 0), 0)
+  return points[points.length - 1].kilometrage - points[0].kilometrage + reculs
+}
+
+/**
  * Kilométrage en fin de journée, à partir des paliers triés par date.
  * Entre deux paliers, on ne sait pas quel jour la voiture a roulé : ces jours n'ont pas de point.
  */
 export function parJour(tous: PalierKilometrage[]): PointKilometrage[] {
-  const paliers = tous.filter((p) => p.kilometrage > 0) // zéro : valeur manquante chez Renault
+  const paliers = sansErreurs(tous)
   if (paliers.length === 0) return []
   const points: PointKilometrage[] = [
     { jour: minuit(paliers[0].depuis, -1), kilometrage: paliers[0].kilometrage, premierReleve: true },
@@ -59,7 +82,7 @@ export function surPeriode(points: PointKilometrage[], periode: Periode): Resume
   if (!dernier || choisis.length < 2) {
     return { points: choisis, parcourus: 0, moyenneParJour: 0, projectionAnnuelle: null, depuis: null }
   }
-  const parcourus = dernier.kilometrage - choisis[0].kilometrage
+  const parcourus = parcourusEntre(choisis)
   const jours = joursEntre(choisis[0].jour, dernier.jour)
   const moyenneParJour = parcourus / jours
   // Le point de départ est placé la veille du premier relevé
@@ -96,7 +119,7 @@ export interface Barre {
   depuis: Date | null
   /** Dernier jour relevé, si la fin de la période manque : les kilomètres suivants sont comptés dans une autre barre */
   jusqua: Date | null
-  /** Jour du tout premier relevé, s'il tombe en cours de période */
+  /** Jour du tout premier relevé, s'il est dans la période : elle est incomplète */
   premierReleve: Date | null
   enCours: boolean
 }
@@ -114,17 +137,18 @@ export function distances(points: PointKilometrage[], pas: Pas, maintenant: Date
     const debut = debutDe(derniereBarre, pas, i), suivante = debutDe(derniereBarre, pas, i + 1)
     if (suivante <= premierJour) continue
     const fin = minuit(suivante, -1), enCours = i === 0
-    const avant = points.findLast((p) => p.jour < debut) ?? points[0]
-    const dernier = points.findLast((p) => p.jour < suivante) ?? avant
+    const depart = Math.max(points.findLastIndex((p) => p.jour < debut), 0)
+    const choisis = points.slice(depart, points.findLastIndex((p) => p.jour < suivante) + 1)
+    const avant = choisis[0], dernier = choisis[choisis.length - 1]
     const releve = dernier.jour >= debut
     barres.push({
       debut,
       fin,
-      distance: releve ? dernier.kilometrage - avant.kilometrage : null,
+      distance: releve ? parcourusEntre(choisis) : null,
       depuis: releve && joursEntre(avant.jour, debut) > 1 ? avant.jour : null,
       // Le relevé d'aujourd'hui peut ne pas être encore arrivé
       jusqua: releve && joursEntre(dernier.jour, enCours ? minuit(maintenant, -1) : fin) > 0 ? dernier.jour : null,
-      premierReleve: premierJour > debut ? premierJour : null,
+      premierReleve: premierJour >= debut ? premierJour : null,
       enCours,
     })
   }

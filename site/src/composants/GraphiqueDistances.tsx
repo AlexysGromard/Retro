@@ -39,6 +39,11 @@ function remarque(b: Barre): string | null {
   return textes ? textes[0].toUpperCase() + textes.slice(1) : null
 }
 
+function Remarque({ barre }: { barre: Barre }) {
+  const texte = remarque(barre)
+  return texte && <span className={styles.note}>{texte}</span>
+}
+
 const valeur = (b: Barre) => (b.distance === null ? 'Sans relevé' : `${kilometres(b.distance)} km`)
 
 /** Distances parcourues par jour, semaine ou mois (EF-22). */
@@ -67,6 +72,7 @@ export function GraphiqueDistances({ historique, maintenant }: { historique: Poi
               <p className={styles.parcourus}>{kilometres(enCours.distance)} <span>km</span></p>
               <p className={styles.libelle}>{textes.enCours}</p>
             </>}
+        <Remarque barre={enCours} />
       </div>
       {barres.length > 1 && (
         <figure className={styles.graphique} aria-label={`Distances par ${pas}. Les flèches passent d'une barre à l'autre.`}>
@@ -100,6 +106,7 @@ export function GraphiqueDistances({ historique, maintenant }: { historique: Poi
         <div>
           <p className={styles.etiquette}>{textes.precedente}</p>
           <p className={styles.valeur}>{valeur(precedente)}</p>
+          <Remarque barre={precedente} />
         </div>
         {habituelle !== null && (
           <div>
@@ -115,7 +122,7 @@ export function GraphiqueDistances({ historique, maintenant }: { historique: Poi
           <tbody>
             {donnees.toReversed().map((b) => (
               <tr key={b.nom}>
-                <th scope="row">{b.nom}{b.enCours && ' (en cours)'}{remarque(b) && <span className={styles.note}>{remarque(b)}</span>}</th>
+                <th scope="row">{b.nom}{b.enCours && ' (en cours)'}<Remarque barre={b} /></th>
                 <td>{valeur(b)}</td>
               </tr>
             ))}

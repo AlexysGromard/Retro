@@ -87,6 +87,15 @@ describe('parJour', () => {
     expect(parJour([palier(0, a(3, 8))])).toEqual([])
   })
 
+  it('ignore une valeur fausse de passage, trop haute ou trop basse', () => {
+    const autour = [palier(100, a(3, 8), a(3, 20)), palier(112, a(5, 8), a(5, 20))]
+    for (const fausse of [5000, 7]) {
+      expect(resultat(autour[0], palier(fausse, a(4, 8)), autour[1])).toEqual([[2, 100], [3, 100], [5, 112]])
+    }
+    // Pas encore confirmée
+    expect(resultat(...autour, palier(7, a(6, 8)))).toEqual([[2, 100], [3, 100], [5, 112]])
+  })
+
   it('renvoie une liste vide sans relevé', () => expect(parJour([])).toEqual([]))
 })
 
@@ -142,7 +151,8 @@ describe('distances', () => {
   it('dit que la première période est incomplète', () => {
     const barres = calculer('mois', date(12, 9), palier(100, date(11, 12)), palier(150, date(11, 30), date(12, 9)))
     expect(barres.map((b) => b.premierReleve)).toEqual([date(11, 12, 0), null])
-    expect(calculer('jour', date(12, 9), palier(100, date(12, 9)))[0].premierReleve).toBeNull()
+    // Même le premier du mois : la voiture a pu rouler avant, dans la journée
+    expect(calculer('mois', date(12, 9), palier(100, date(12, 1)))[0].premierReleve).toEqual(date(12, 1, 0))
   })
 
   it.each<[Pas, number]>([['jour', 14], ['semaine', 12], ['mois', 12]])("la somme des barres est l'écart du compteur (%s)", (pas, maximum) => {
@@ -167,6 +177,13 @@ describe('distances', () => {
     })
   })
 
+  it('ne compte jamais une distance négative si le compteur recule pour de bon', () => {
+    const paliers = [palier(100, date(12, 6)), palier(120, date(12, 7), date(12, 7, 20)), palier(90, date(12, 8), date(12, 8, 20)), palier(95, date(12, 9))]
+    expect(resume(calculer('jour', date(12, 9), ...paliers))).toEqual([[6, 0], [7, 20], [8, 0], [9, 5]])
+    expect(calculer('semaine', date(12, 9), ...paliers).at(-1)!.distance).toBe(25)
+    expect(surPeriode(parJour(paliers), 'mois').parcourus).toBe(25)
+  })
+
   it("compte au bon jour un trajet fait la nuit du changement d'heure", () => {
     const barres = calculer('jour', date(10, 26), palier(100, date(10, 24)), palier(110, new Date(2026, 9, 25, 0, 30)), palier(125, new Date(2026, 9, 25, 23, 30), date(10, 26)))
     expect(resume(barres)).toEqual([[24, 0], [25, 25], [26, 0]])
@@ -183,6 +200,8 @@ describe('distances', () => {
     // Première semaine incomplète et semaine en cours écartées : (60 + 40) / 2
     expect(moyenne(calculer('semaine', date(12, 15), ...paliers))).toBe(50)
     expect(moyenne(calculer('semaine', date(12, 9), ...paliers.slice(0, 3)))).toBeNull()
+    // Le 7 n'a été relevé qu'à partir de 22 h : il ne reste qu'un jour complet
+    expect(moyenne(calculer('jour', date(12, 9), palier(100, date(12, 7, 22)), palier(140, date(12, 8)), palier(150, date(12, 9))))).toBeNull()
     // Une coupure du 5 au 9 fausse les deux semaines qu'elle touche
     const coupure = [palier(100, date(11, 15)), palier(110, date(11, 22)), palier(140, date(11, 29)), palier(150, date(12, 5)), palier(900, date(12, 9), date(12, 13)), palier(920, date(12, 20), date(12, 21))]
     expect(moyenne(calculer('semaine', date(12, 22), ...coupure))).toBe((10 + 30 + 20) / 3)
