@@ -9,7 +9,7 @@ def test_valeurs_par_defaut(monkeypatch):
     for nom in ("RETRO_ADRESSE", "RETRO_BASE", "RETRO_CLES", "RETRO_INTERVALLE", "RETRO_ORIGINE", "RETRO_PORT"):
         monkeypatch.delenv(nom, raising=False)
     reglages = Reglages.depuis_environnement()
-    assert reglages.intervalle == 600
+    assert reglages.intervalle == 300
     assert reglages.port == 8000
     assert reglages.adresse == "127.0.0.1"  # l'API n'est jamais ouverte au réseau par défaut
     assert reglages.origine == "http://localhost:8000"

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-/** Le collecteur relève la voiture toutes les 10 minutes : relire chaque minute suffit */
+/** Le collecteur relève la voiture toutes les 5 minutes : relire chaque minute suffit */
 const INTERVALLE_MS = 60_000
 /** Après une erreur, on réessaie plus vite, par exemple le temps que l'API démarre */
 const APRES_ERREUR_MS = 10_000

@@ -6,9 +6,12 @@ import type { Coordonnees, Releve, Trajet } from './types'
 const DEPLACEMENT_M = 100
 /** Au-delà, le compteur a forcément augmenté : s'il n'a pas changé, c'est qu'il est en retard */
 const MANOEUVRE_M = 1000
-/** Immobile au moins ce temps : le trajet est terminé. Sinon, c'est une courte pause ou un relevé pris en route. */
-const ARRET_MS = 10 * 60_000
-/** Trois relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
+/**
+ * Immobile au moins ce temps : le trajet est terminé. Un arrêt plus court se voit aussi quand la voiture date ses
+ * positions, car elle les envoie en arrivant (H-1, vérifié sur la Clio VI).
+ */
+const ARRET_MS = 5 * 60_000
+/** Plusieurs relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
 const COUPURE_MS = 30 * 60_000
 /** Vitesse moyenne supposée quand il faut déduire la durée de la distance */
 const VITESSE_KMH = 50
@@ -127,11 +130,15 @@ export function reconstituer(releves: Releve[]): Parcours {
 
     if (roule || deplace) {
       if (mouvement) {
+        // Déjà arrivée quelque part, et une nouvelle arrivée est signalée ailleurs : c'est le trajet suivant.
+        // Sauf si le compteur a augmenté entre les deux : on ne sait pas à quel trajet vont ces kilomètres.
+        const { compteurLe, lieuLe, arriveeGps } = mouvement
+        const autreArrivee = compteurLe !== null && lieuLe !== null && compteurLe <= lieuLe && arriveeGps !== null && deplace && dateChangee
         // Trop de temps entre les deux changements : la voiture s'est forcément arrêtée
         const arrivee = dateChangee ? Math.min(lieuDate, debut) : debut
         const route = dureeMs(roule ? compteur - avant.kilometrage : 0, VITESSE_KMH)
         const pause = arrivee - route - (complet(mouvement) ? arriveeDe(mouvement) : mouvement.changeLe)
-        if (pause >= COUPURE_MS && (complet(mouvement) || mouvement.confirme)) {
+        if (autreArrivee || (pause >= COUPURE_MS && (complet(mouvement) || mouvement.confirme))) {
           arret = terminer(arret, mouvement)
           mouvement = undefined
         }

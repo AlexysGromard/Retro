@@ -16,7 +16,7 @@ services:
     # doublerait les appels à Renault (ENF-10), donc le collecteur ne démarre pas non plus
     depends_on: [site]
     environment:
-      RETRO_INTERVALLE: "600"
+      RETRO_INTERVALLE: "300"
     volumes:
       - donnees:/app/donnees
       - cles:/app/cles # à part : une copie de la base ne suffit pas à lire les accès
