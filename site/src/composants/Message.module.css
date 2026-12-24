@@ -15,4 +15,5 @@
   font-weight: 600;
   text-decoration: none;
 }
-.bouton:hover { background: #e6e3ee; }
+/* La couleur aussi : sinon, un lien prend au survol celle des liens */
+.bouton:hover { background: #e6e3ee; color: #111115; }
