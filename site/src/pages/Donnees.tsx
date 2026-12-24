@@ -108,8 +108,8 @@ export function Donnees() {
           <dd>{reglage(mentions?.hebergeur)}</dd>
         </dl>
         <p className={styles.doux}>
-          Rétro est un projet personnel, gratuit et indépendant. Ce n'est pas un service de Renault. Ces noms sont des marques
-          de Renault, à qui appartient aussi l'image des voitures.
+          Rétro est un projet personnel, gratuit et indépendant. Ce n'est pas un service de Renault. «&nbsp;Renault&nbsp;» et «&nbsp;My Renault&nbsp;»
+          sont ses marques, et c'est à lui qu'appartient aussi l'image des voitures.
         </p>
       </Panneau>
 
