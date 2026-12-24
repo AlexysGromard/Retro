@@ -177,11 +177,23 @@ def test_mot_de_passe_oublie_apres_le_delai_ou_un_abandon(site, renault, monkeyp
     assert donner(site).status_code == 409
 
 
+def test_recommencer_repart_pour_dix_minutes(site, renault, monkeypatch):
+    renault.comptes["alice@exemple.fr"] = personne(adresses=[ADRESSE])
+    monkeypatch.setattr(module, "DUREE_TENTATIVE", 0.4)
+    connecter(site)
+    time.sleep(0.25)
+    monkeypatch.setattr(module, "DUREE_TENTATIVE", 60)
+    connecter(site)
+    time.sleep(0.4)  # la première tentative aurait expiré
+    assert donner(site).json()["statut"] == "active"
+
+
 def test_se_deconnecter_de_retro_abandonne_la_connexion(site, renault):
     renault.comptes["alice@exemple.fr"] = personne(adresses=[ADRESSE])
     appareil_perdu = dict(site.cookies)
     connecter(site)
     site.delete("/api/session")
+    assert site.app.state.connexions.tentatives == {}  # le mot de passe est oublié tout de suite
     site.cookies = appareil_perdu
     assert donner(site).status_code == 401
 
@@ -310,6 +322,7 @@ def test_choisir_ses_voitures_et_pas_celles_d_un_autre(site, coffre):
     autre_compte(site)
     bob = base.utilisateurs()[compte(site)]
     zoe = base.vehicule(bob, "VF1C", "Zoé", None, None, "t0")
+    assert [v["id"] for v in site.get("/api/renault").json()["vehicules"]] == [zoe]
     assert site.put("/api/renault/suivis", json={"vehicules": [clio]}).status_code == 204
     assert {vin: v[1] for vin, v in (base.vehicules(alice) | base.vehicules(bob)).items()} == {"VF1A": False, "VF1B": False, "VF1C": False}
     site.put("/api/renault/suivis", json={"vehicules": [zoe]})

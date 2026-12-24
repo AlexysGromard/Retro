@@ -163,6 +163,22 @@ def test_changer_de_cle_garde_celle_d_un_acces_illisible(mon_coffre, changer, tm
     assert ouvrir(mon_coffre) == {"retro-un": ACCES, "retro-deux": ACCES}
 
 
+def test_aucune_connexion_pendant_le_changement_de_cle(mon_coffre, changer, monkeypatch):
+    # Elle serait chiffrée avec la clé qui va être supprimée
+    vraie, refus = coffre.enregistrer, []
+
+    def ecrire_en_meme_temps(*arguments):
+        vraie(*arguments)
+        with closing(sqlite3.connect(mon_coffre.base, timeout=0)) as cnx:
+            try:
+                cnx.execute("DELETE FROM connexions_renault")
+            except sqlite3.OperationalError as exc:
+                refus.append(exc.sqlite_errorname)
+
+    monkeypatch.setattr(coffre, "enregistrer", ecrire_en_meme_temps)
+    assert changer() == 0 and refus == ["SQLITE_BUSY"]
+
+
 @pytest.mark.parametrize("moment", ["enregistrer", "chiffrer"])
 def test_panne_pendant_le_changement(mon_coffre, changer, monkeypatch, capsys, moment):
     deposer(mon_coffre)

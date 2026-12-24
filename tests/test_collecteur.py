@@ -402,13 +402,54 @@ def test_compte_a_valider_chez_renault_signale_puis_repris(reglages, renault, mo
     )
 
 
-def test_attente_qui_double_apres_chaque_refus(reglages, renault, monkeypatch):
-    monkeypatch.setattr(module, "PREMIERE_PAUSE", 0.1)
-    renault.comptes["alice"] = personne(voiture("VF1A"))
+def test_attente_qui_double_apres_chaque_refus(tmp_path, monkeypatch):
+    pauses = []
+
+    async def dormir(duree):
+        pauses.append(duree)
+        if len(pauses) == 8:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    client = FauxClient([], erreur=RenaultException("panne"))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).tourner())
+    assert pauses == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+
+
+def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch):
+    lances = []
+
+    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage):
+        lances.append((utilisateur, decalage))
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "suivre", suivre)
     connecter(reglages, renault, ALICE, "alice")
-    renault.refus["accounts.getAccountInfo"] = renault.refus["accounts.getJWT"] = 500001
-    collecter(reglages, lambda: time.sleep(0) or None, *[lambda: time.sleep(0.01)] * 100, lambda: renault.appels.total() >= 3)
-    assert renault.appels.total() <= 6
+    connecter(reglages, renault, BOB, "bob")
+    base = Base(reglages.base)
+
+    async def scenario():
+        collecte = module.Collecte(base, reglages.coffre, 600)
+        await collecte.ajuster(30)
+        ancienne = collecte.taches[1]
+        await asyncio.sleep(0)
+        connecter(reglages, renault, ALICE, "alice")
+        await collecte.ajuster()
+        await asyncio.sleep(0)
+        assert ancienne.cancelled() and len(collecte.taches) == 2
+        await collecte.arreter()
+
+    asyncio.run(scenario())
+    base.fermer()
+    assert lances == [(ALICE, 0), (BOB, 30), (ALICE, 0)]
+
+
+def test_peu_de_voitures_essayees_a_la_fois(reglages, renault):
+    renault.comptes["alice"] = personne(*(voiture(f"VF1A{i:02}") for i in range(module.ESSAIS_MAXIMUM + 3)))
+    connecter(reglages, renault, ALICE, "alice")
+    collecter(reglages, listees(reglages, 1))
+    assert renault.appels["cockpit"] == module.ESSAIS_MAXIMUM
 
 
 def test_panne_de_la_liste_jamais_prise_pour_un_compte_sans_voiture(reglages, renault):
