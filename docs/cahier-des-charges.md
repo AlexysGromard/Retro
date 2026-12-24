@@ -106,7 +106,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|---|
 | EF-20 | Le site affiche le kilométrage actuel et la date du dernier relevé. | M |
 | EF-21 | Le site affiche un graphique de l'évolution du kilométrage dans le temps. | M |
-| EF-22 | Le site affiche les distances parcourues par jour, semaine et mois. | S |
+| EF-22 | Le site affiche les distances parcourues par jour, semaine (du lundi au dimanche) et mois, à l'heure locale. Une période sans relevé est signalée, jamais comptée comme zéro ; ses kilomètres s'ajoutent à la période du relevé suivant, qui le dit. La somme des distances est égale à l'écart du compteur. | S |
 | EF-23 | Le site affiche une projection du kilométrage annuel. | C |
 
 ### 5.4 Image de la voiture et commandes
@@ -246,7 +246,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 | Base de données | SQLite pendant les essais avec quelques testeurs ; PostgreSQL à prévoir si Rétro devient public | Décidé |
 | Carte | MapLibre GL + fond de carte Protomaps (fichier PMTiles des données OpenStreetMap, hébergé par Rétro, ENF-36) | Décidé |
 | Itinéraires | OSRM (bonus) | Envisagé |
-| Graphiques | Recharts | Envisagé |
+| Graphiques | Recharts | Décidé |
 | Image de la voiture | PNG à fond transparent donné par My Renault, téléchargé par le collecteur et servi par Rétro (ENF-36) | Décidé |
 | Authentification | Passkeys (WebAuthn) uniquement : `py_webauthn` côté backend, `@simplewebauthn/browser` côté site | Décidé |
 | Chiffrement des positions | HPKE (RFC 9180, courbe P-256, AES-256-GCM) : `cryptography` côté backend, `hpke` et Web Crypto côté site ; clé ouverte par l'extension PRF des passkeys | Décidé |

@@ -22,7 +22,8 @@ const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMonth(), d
  * Kilométrage en fin de journée, à partir des paliers triés par date.
  * Entre deux paliers, on ne sait pas quel jour la voiture a roulé : ces jours n'ont pas de point.
  */
-export function parJour(paliers: PalierKilometrage[]): PointKilometrage[] {
+export function parJour(tous: PalierKilometrage[]): PointKilometrage[] {
+  const paliers = tous.filter((p) => p.kilometrage > 0) // zéro : valeur manquante chez Renault
   if (paliers.length === 0) return []
   const points: PointKilometrage[] = [
     { jour: minuit(paliers[0].depuis, -1), kilometrage: paliers[0].kilometrage, premierReleve: true },
@@ -70,4 +71,76 @@ export function surPeriode(points: PointKilometrage[], periode: Periode): Resume
     projectionAnnuelle: jours < JOURS_POUR_PROJETER ? null : Math.round((moyenneParJour * 365) / 100) * 100,
     depuis: jours === PERIODES[periode].jours ? null : debut,
   }
+}
+
+/** Durée regroupée par chaque barre du graphique des distances */
+export type Pas = 'jour' | 'semaine' | 'mois'
+
+/** Nombre de barres affichées */
+const BARRES: Record<Pas, number> = { jour: 14, semaine: 12, mois: 12 }
+
+/** Premier jour de la période de `d`, décalée de `ecart` périodes. Les semaines commencent le lundi. */
+function debutDe(d: Date, pas: Pas, ecart = 0): Date {
+  if (pas === 'jour') return minuit(d, ecart)
+  if (pas === 'semaine') return minuit(d, ecart * 7 - (d.getDay() + 6) % 7)
+  return new Date(d.getFullYear(), d.getMonth() + ecart, 1)
+}
+
+export interface Barre {
+  /** Premier et dernier jours de la période */
+  debut: Date
+  fin: Date
+  /** null si la période n'a aucun relevé */
+  distance: number | null
+  /** Dernier jour relevé avant la période, si des jours manquent entre les deux : leurs kilomètres sont comptés ici */
+  depuis: Date | null
+  /** Dernier jour relevé, si la fin de la période manque : les kilomètres suivants sont comptés dans une autre barre */
+  jusqua: Date | null
+  /** Jour du tout premier relevé, s'il tombe en cours de période */
+  premierReleve: Date | null
+  enCours: boolean
+}
+
+/**
+ * Distances par jour, semaine ou mois (EF-22), de la plus ancienne à celle en cours, à partir des points de parJour().
+ * Leur somme est toujours l'écart du compteur entre la veille de la première barre et le dernier relevé.
+ */
+export function distances(points: PointKilometrage[], pas: Pas, maintenant: Date): Barre[] {
+  if (points.length < 2) return []
+  const premierJour = points[1].jour // points[0] est placé la veille du premier relevé
+  const derniereBarre = debutDe(maintenant, pas)
+  const barres: Barre[] = []
+  for (let i = 1 - BARRES[pas]; i <= 0; i++) {
+    const debut = debutDe(derniereBarre, pas, i), suivante = debutDe(derniereBarre, pas, i + 1)
+    if (suivante <= premierJour) continue
+    const fin = minuit(suivante, -1), enCours = i === 0
+    const avant = points.findLast((p) => p.jour < debut) ?? points[0]
+    const dernier = points.findLast((p) => p.jour < suivante) ?? avant
+    const releve = dernier.jour >= debut
+    barres.push({
+      debut,
+      fin,
+      distance: releve ? dernier.kilometrage - avant.kilometrage : null,
+      depuis: releve && joursEntre(avant.jour, debut) > 1 ? avant.jour : null,
+      // Le relevé d'aujourd'hui peut ne pas être encore arrivé
+      jusqua: releve && joursEntre(dernier.jour, enCours ? minuit(maintenant, -1) : fin) > 0 ? dernier.jour : null,
+      premierReleve: premierJour > debut ? premierJour : null,
+      enCours,
+    })
+  }
+  return barres
+}
+
+/** Distance moyenne des périodes entières et entièrement relevées ; null s'il y en a moins de deux. */
+export function moyenne(barres: Barre[]): number | null {
+  const completes = barres.filter((b) => b.distance !== null && !b.enCours && !b.depuis && !b.jusqua && !b.premierReleve)
+  return completes.length < 2 ? null : completes.reduce((somme, b) => somme + (b.distance ?? 0), 0) / completes.length
+}
+
+/** Valeurs rondes de l'axe, de 0 jusqu'au-dessus du maximum : 4 intervalles au plus. */
+export function graduations(maximum: number): number[] {
+  const voulu = Math.max(maximum / 4, 1)
+  const dizaine = 10 ** Math.floor(Math.log10(voulu))
+  const ecart = [1, 2, 5, 10].map((n) => n * dizaine).find((n) => n >= voulu) ?? voulu
+  return Array.from({ length: Math.max(Math.ceil(maximum / ecart), 1) + 1 }, (_, i) => i * ecart)
 }

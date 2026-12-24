@@ -1,0 +1,36 @@
+/* Commun au kilométrage et aux distances */
+.parcourus { font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.parcourus span { font-size: 0.45em; font-weight: 500; letter-spacing: -0.01em; }
+.libelle { margin-top: 4px; color: var(--texte-doux); }
+
+.graphique { margin: 0; font-variant-numeric: tabular-nums; }
+.graphique :global(.recharts-surface) { overflow: visible; }
+
+.bulle {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #2a2a32;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.bulleDate { color: #c9c7d1; }
+.bulleKm { font-weight: 600; }
+
+.chiffres { display: flex; flex-wrap: wrap; gap: 16px 40px; padding-top: 16px; border-top: 1px solid var(--trait); }
+.etiquette { font-size: 14px; color: var(--texte-doux); }
+.valeur { margin-top: 4px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Légende des hachures : même dessin que dans le graphique (Hachures, GraphiqueDistances.tsx) */
+.legende { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; color: var(--texte-doux); }
+.legende span { display: inline-flex; align-items: center; gap: 8px; }
+
+.detail summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; color: var(--texte-doux); text-decoration: underline; }
+.detail summary:hover { color: #ffb3ad; }
+.tableau { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tableau th, .tableau td { padding: 8px 0; border-top: 1px solid var(--trait); text-align: left; font-weight: 400; vertical-align: top; }
+.tableau :is(th, td):last-child { padding-left: 16px; text-align: right; white-space: nowrap; }
+.tableau thead th { border-top: 0; font-size: 14px; color: var(--texte-doux); }
+.tableau tfoot :is(th, td) { font-weight: 600; }
+.note { display: block; font-size: 14px; color: var(--texte-doux); }

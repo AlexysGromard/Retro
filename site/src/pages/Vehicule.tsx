@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ApiMuette } from '../composants/ApiMuette'
 import { Carburant } from '../composants/Carburant'
 import { CartePosition } from '../composants/CartePosition'
+import { GraphiqueDistances } from '../composants/GraphiqueDistances'
 import { GraphiqueKilometrage } from '../composants/GraphiqueKilometrage'
 import { Heros } from '../composants/Heros'
 import { Message } from '../composants/Message'
@@ -57,7 +58,12 @@ export function Vehicule({ renault, positions }: { renault: StatutRenault | null
           absence={fiche.positionFermee ? 'fermee' : positions === 'sans_cle' ? 'sans_cle' : 'non_transmise'} />}
         {etat && (
           <div className={styles.colonne}>
-            {fiche.historique.length > 0 && <GraphiqueKilometrage historique={fiche.historique} />}
+            {fiche.historique.length > 0 && (
+              <>
+                <GraphiqueDistances historique={fiche.historique} maintenant={maintenant} />
+                <GraphiqueKilometrage historique={fiche.historique} />
+              </>
+            )}
             <Carburant etat={etat} />
           </div>
         )}

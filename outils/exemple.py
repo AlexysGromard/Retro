@@ -44,7 +44,9 @@ def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
     alea = random.Random(11)
     for jour in range(365, 1, -1):
         for heures in (0, 10):
-            if alea.random() < 0.6:
+            if 9 <= jour <= 12:  # collecteur arrêté : la voiture roule sans être relevée
+                garee = Etat(garee.kilometrage + 7, *LYON[0], date(days=jour), 400, 30)
+            elif alea.random() < 0.6:
                 ailleurs = [lieu for lieu in LYON if lieu != (garee.latitude, garee.longitude)]
                 rouler(alea.randint(3, 25), alea.choice(ailleurs), (jour * 24 - heures) * 60)
     # Les derniers trajets montrent chaque cas : normal, collecte coupée, heure de départ déduite, aller-retour

@@ -3,10 +3,13 @@ import { Area, AreaChart, CartesianGrid, Tooltip, XAxis, YAxis, type TooltipCont
 import { joursEntre, PERIODES, surPeriode, type Periode } from '../donnees/kilometrage'
 import type { PointKilometrage } from '../donnees/types'
 import { nombre } from '../format'
-import styles from './GraphiqueKilometrage.module.css'
+import { Choix } from './Choix'
+import styles from './Graphique.module.css'
 import { Panneau } from './Panneau'
 
 const date = (t: number, options: Intl.DateTimeFormatOptions) => new Date(t).toLocaleDateString('fr-FR', options)
+
+const NOMS: Record<Periode, string> = { semaine: PERIODES.semaine.nom, mois: PERIODES.mois.nom, annee: PERIODES.annee.nom }
 
 /**
  * Repères de l'axe du temps, selon la durée réellement affichée : au début, l'historique est plus court que la période.
@@ -44,9 +47,9 @@ function enDonnees(points: PointKilometrage[]): Donnee[] {
   })
 }
 
-/** Évolution du kilométrage (EF-21) et distances parcourues (EF-22). */
+/** Évolution du kilométrage (EF-21) et rythme annuel (EF-23). */
 export function GraphiqueKilometrage({ historique }: { historique: PointKilometrage[] }) {
-  const [periode, setPeriode] = useState<Periode>('semaine')
+  const [periode, setPeriode] = useState<Periode>('annee') // les distances récentes sont déjà dans GraphiqueDistances
   const resume = useMemo(() => surPeriode(historique, periode), [historique, periode])
   const donnees = useMemo(() => enDonnees(resume.points), [resume])
   const axe = reperes(donnees)
@@ -57,18 +60,8 @@ export function GraphiqueKilometrage({ historique }: { historique: PointKilometr
     ? `depuis le ${date(resume.depuis.getTime(), { day: 'numeric', month: 'long' })}`
     : PERIODES[periode].libelle
 
-  const choixPeriode = (
-    <div role="group" aria-label="Période" className={styles.periodes}>
-      {(Object.keys(PERIODES) as Periode[]).map((p) => (
-        <button key={p} type="button" aria-pressed={p === periode} className={styles.periode} onClick={() => setPeriode(p)}>
-          {PERIODES[p].nom}
-        </button>
-      ))}
-    </div>
-  )
-
   return (
-    <Panneau titre="Kilométrage" actions={choixPeriode}>
+    <Panneau titre="Kilométrage" actions={<Choix nom="Période" options={NOMS} choisi={periode} onChoisir={setPeriode} />}>
       <div>
         <p className={styles.parcourus}>+{nombre(resume.parcourus)} <span>km</span></p>
         <p className={styles.libelle}>parcourus {libelle}</p>

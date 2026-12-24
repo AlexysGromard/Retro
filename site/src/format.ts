@@ -7,6 +7,9 @@ const distances = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 /** Certaines voitures donnent leur kilométrage avec des décimales, d'où des trajets de quelques mètres */
 export const distance = (km: number) => (km < 0.1 ? 'moins de 100 m' : `${distances.format(km)} km`)
 
+/** « 0 » ou « 12,3 » : au contraire de `distance`, ne pas avoir roulé est une réponse */
+export const kilometres = (km: number) => distances.format(km)
+
 export const heure = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 /** « vers 08:05 », arrondi à 5 minutes en dessous pour ne pas dépasser l'heure d'arrivée */
