@@ -39,9 +39,20 @@ Une fois le compte créé, Rétro affiche 10 codes de récupération, une seule 
 ailleurs que sur cet ordinateur. La page « Mon compte » permet d'ajouter une seconde passkey et de remplacer
 ses codes.
 
+**Les positions sont chiffrées dès l'inscription**, sans rien à régler ni code de plus : seuls les passkeys et ces mêmes
+codes de récupération les ouvrent, dans le navigateur. La personne qui héberge Rétro ne peut pas relire l'historique,
+ni le retrouver si tout est perdu.
+
+Toutes les passkeys ne savent pas ouvrir des données chiffrées : celles du trousseau iCloud (macOS 15.4 et iOS 18.4 ou
+plus récents) et du gestionnaire de mots de passe de Google le savent, pas celles que Chrome enregistre dans son profil sur
+Mac. Avec une passkey qui ne le sait pas, tout marche sauf les positions, et le site le dit.
+
 Si la passkey est perdue, choisir « J'ai perdu ma passkey » et taper un code : il permet d'en enregistrer une
-nouvelle, puis ne sert plus. En dernier recours, sans passkey ni code, cette commande crée un code de secours
-pour le compte choisi dans la liste :
+nouvelle, qui ouvre aussi les positions, puis ne sert plus à se connecter.
+
+En dernier recours, sans passkey ni code, la commande ci-dessous crée un code de secours pour le compte choisi dans la
+liste. **Il rouvre le compte, pas les positions** : ni les anciennes ni les suivantes. Un code
+retrouvé plus tard les ouvre encore, dans « Mon compte ». Sinon, supprimer le compte et en créer un autre.
 
 ```sh
 docker compose exec site python -m retro.comptes   # avec Docker
@@ -94,7 +105,19 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la
   minute, avec les mêmes voitures et le même historique.
+- Sans clé pour les protéger, les positions ne sont pas enregistrées : le site affiche alors « Protéger mes positions ».
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
+
+### Après la mise à jour qui chiffre les positions
+
+Ouvrir le site aussitôt : aucune position n'est enregistrée avant la fin de l'étape 1.
+
+1. Choisir « Protéger mes positions ». Les positions déjà relevées sont chiffrées, puis leur version lisible est effacée
+   de la base.
+2. Dans « Mon compte », remplacer les codes de récupération : les anciens n'ouvrent pas les positions.
+3. Confirmer avec chacune de ses autres passkeys, sur leur appareil.
+
+Les sauvegardes faites avant, par exemple par Time Machine, gardent les positions lisibles jusqu'à leur suppression.
 
 ## Partir, ou tout effacer
 
@@ -160,6 +183,16 @@ D'après SAP, qui gère ces comptes pour Renault, ces deux moyens ferment les se
 pas été vérifié avec un vrai compte.** `uv run python -m outils.test_annulation` permet de le faire. Un accès que le
 voleur venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la limite.
 
+## Ce que le chiffrement des positions ne couvre pas
+
+- Rétro voit chaque position au moment où il la relève, et garde un accès à My Renault, qui donne la dernière.
+- Les dates, le kilométrage et le carburant restent lisibles dans la base, ainsi que la date de chaque position.
+- Le site est servi par Rétro : s'il était modifié par un pirate, il pourrait voler la clé quand on ouvre ses positions.
+- Le serveur fournit le fond de carte : il voit passer les zones affichées, sans les enregistrer.
+- La clé ne se change pas. Si un code ou une passkey a été volé avec une copie de la base, l'historique est lisible.
+- Le navigateur garde la clé jusqu'à la déconnexion : se déconnecter sur un ordinateur partagé.
+- Un autre programme servi sur `localhost` pourrait demander la même passkey : n'y confirmer que Rétro.
+
 ## Développer
 
 ### Essayer sans voiture
@@ -180,7 +213,8 @@ que `RETRO_ORIGINE`.
 ### API
 
 Elle lit les relevés sans pouvoir les modifier. Sans être connecté au site, elle répond 401. Pour la voiture d'un
-autre compte, elle répond 404, comme si elle n'existait pas.
+autre compte, elle répond 404, comme si elle n'existait pas. Les positions sont renvoyées chiffrées : seul le navigateur
+du propriétaire les ouvre.
 
 | Adresse | Contenu |
 |---|---|

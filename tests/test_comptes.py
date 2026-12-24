@@ -41,11 +41,10 @@ def test_inscription_puis_connexion_sans_rien_saisir(comptes):
     assert comptes.session(nouvelle).utilisateur == utilisateur and nouvelle != session
 
 
-def test_options_exigent_le_deverrouillage_et_preparent_le_chiffrement(comptes):
+def test_options_exigent_le_deverrouillage(comptes):
     options = comptes.commencer_inscription()[1]
     choix = options["authenticatorSelection"]
     assert (choix["residentKey"], choix["userVerification"]) == ("required", "required")
-    assert options["extensions"] == {"prf": {}}
     assert options["rp"] == {"id": "localhost", "name": "Rétro"}
     assert comptes.commencer_connexion()[1]["userVerification"] == "required"
 

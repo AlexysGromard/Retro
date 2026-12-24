@@ -7,6 +7,7 @@ import aiohttp
 import pytest
 from faux_renault import personne, voiture
 from marshmallow import ValidationError
+from proprietaire import Proprietaire
 from renault_api.exceptions import NotAuthenticatedException, RenaultException
 from renault_api.gigya.exceptions import GigyaResponseException
 from renault_api.kamereon.exceptions import (
@@ -21,6 +22,8 @@ from retro.base import Base
 from retro.coffre import Coffre, chiffrer, nommer
 from retro.collecteur import DELAI_LISTE, Collecteur, tourner
 from retro.reglages import Reglages
+
+MOI = Proprietaire()
 
 
 class FauxVehicule:
@@ -103,8 +106,8 @@ def ouvrir(tmp_path, *identifiants):
     base = Base(tmp_path / "b.sqlite")
     with base.cnx:
         base.cnx.executemany(
-            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le) VALUES (?, ?, 't0')",
-            [(i, i.encode()) for i in identifiants or ["retro-abc234"]],
+            "INSERT INTO utilisateurs (identifiant, identifiant_passkey, cree_le, cle_positions) VALUES (?, ?, 't0', ?)",
+            [(i, i.encode(), MOI.publique) for i in identifiants or ["retro-abc234"]],
         )
         if not identifiants:  # connexion des premiers tests, numéro 0
             base.cnx.execute(
@@ -114,7 +117,9 @@ def ouvrir(tmp_path, *identifiants):
 
 
 def releves(base):
-    return base.cnx.execute("SELECT kilometrage, latitude, autonomie FROM releves").fetchall()
+    """Kilométrage, latitude et autonomie de chaque relevé."""
+    lignes = base.cnx.execute("SELECT vehicule_id, kilometrage, position, autonomie FROM releves")
+    return [(km, position and MOI.ouvrir(voiture, position)[0], autonomie) for voiture, km, position, autonomie in lignes]
 
 
 def test_releve_enregistre_puis_deduplique(tmp_path):
@@ -616,6 +621,16 @@ def test_acces_illisible_signale_meme_apres_une_panne_de_la_base(reglages, renau
 
     monkeypatch.setattr(Base, "noter_connexion", bancal)
     collecter(reglages, lambda: statut(reglages, ALICE) == ("a_reconnecter", 1))
+
+
+def test_positions_non_enregistrees_signalees(reglages, renault, caplog):
+    renault.comptes |= {"alice": personne(voiture("VF1A")), "bob": personne(voiture("VF1B"))}
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    Base(reglages.base).cnx.execute("UPDATE utilisateurs SET cle_positions = NULL WHERE id = ?", (BOB,)).connection.commit()
+    collecter(reglages, listees(reglages, 2))
+    signales = [r.getMessage() for r in caplog.records if "positions non enregistrées" in r.getMessage()]
+    assert len(signales) == 1 and signales[0].startswith(f"Compte {BOB} ")
 
 
 def test_peu_de_voitures_essayees_a_la_fois(reglages, renault):

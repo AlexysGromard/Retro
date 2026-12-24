@@ -83,9 +83,9 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 | ID | Exigence | Priorité |
 |---|---|---|
-| EF-01 | Pour chaque véhicule connecté, le backend relève à intervalle régulier (5 min par défaut, 5 au minimum, paramétrable) le kilométrage, la dernière position GPS et, si disponibles, l'autonomie, le niveau de carburant ou de batterie et l'état de verrouillage. | M |
+| EF-01 | Pour chaque véhicule connecté, le backend relève à intervalle régulier (5 min par défaut, 5 au minimum, paramétrable) le kilométrage, la dernière position GPS et, si disponibles, l'autonomie, le niveau de carburant ou de batterie et l'état de verrouillage. La position est chiffrée avant d'être enregistrée (ENF-09) ; tant que l'utilisateur n'a pas de clé, elle n'est pas enregistrée et le site le dit. | M |
 | EF-02 | Chaque relevé est horodaté, associé à son véhicule et enregistré dans la base de données de Rétro. | M |
-| EF-03 | Un relevé identique au précédent (même kilométrage, même position) n'est pas dupliqué ; seul l'horodatage de dernière vérification est mis à jour. | S |
+| EF-03 | Un relevé identique au précédent (même kilométrage, même position) n'est pas dupliqué ; seul l'horodatage de dernière vérification est mis à jour. Le collecteur compare avec la dernière position qu'il a vue, gardée en mémoire ; après un redémarrage, avec la date que le véhicule lui donne. Aucune empreinte de la position n'est enregistrée. | S |
 | EF-04 | En cas d'échec de collecte (cloud Renault indisponible, accès expiré), l'erreur est journalisée et la collecte reprend au cycle suivant, sans bloquer celle des autres véhicules. Si l'accès a expiré ou été révoqué, l'utilisateur est invité à reconnecter son compte. | M |
 
 ### 5.2 Trajets
@@ -134,7 +134,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-45 | L'utilisateur peut supprimer son compte et toutes ses données : relevés, trajets, passkeys, codes, sessions et accès My Renault. Même avertissement, même passkey et même choix que pour EF-44. | M |
 | EF-46 | L'utilisateur peut exporter ses relevés et ses trajets dans un format courant (CSV ou JSON). | S |
 | EF-47 | L'utilisateur peut enregistrer plusieurs passkeys, les nommer et les supprimer. Après la création du compte, le site l'invite à en ajouter une seconde, pour ne pas perdre l'accès en changeant d'appareil. | M |
-| EF-48 | Rétro ne demande aucune adresse e-mail. À la création du compte, il génère 10 codes de récupération à usage unique, affichés une seule fois et téléchargeables en PDF avec l'identifiant du compte. Un code sert uniquement à enregistrer une nouvelle passkey, puis il est invalidé. L'utilisateur peut regénérer ses codes, ce qui annule les précédents. L'inscription précise que perdre ses passkeys et ses codes fait perdre le compte. | M |
+| EF-48 | Rétro ne demande aucune adresse e-mail. À la création du compte, il génère 10 codes de récupération à usage unique, affichés une seule fois et téléchargeables en PDF avec l'identifiant du compte. Un code sert à enregistrer une nouvelle passkey, puis il est invalidé. Un utilisateur connecté peut aussi s'en servir pour ouvrir ses positions, sans l'user. L'utilisateur peut regénérer ses codes, ce qui annule les précédents ; s'il n'a pas pu ouvrir ses positions, les nouveaux ne rouvrent que le compte, et les précédents ouvrent encore les positions. L'inscription précise que perdre ses passkeys et ses codes fait perdre le compte et l'historique des positions. | M |
+| EF-49 | Avec une passkey qui ne sait pas ouvrir des données chiffrées (extension PRF absente), tout reste accessible sauf les positions. Le site le dit clairement et propose d'ajouter une autre passkey ou d'utiliser un code. | M |
 
 ## 6. Exigences non fonctionnelles
 
@@ -145,6 +146,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. Pour le véhicule d'un autre, Rétro répond comme s'il n'existait pas. |
 | ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. Le mot de passe est transmis à Renault ; si un code est demandé, il reste en mémoire 10 minutes au plus. Le site chiffre les jetons avec une clé publique, et seul le collecteur a la clé qui les relit. Connecter un compte demande une passkey vérifiée depuis moins de 5 minutes, et le nombre de tentatives est limité. |
 | ENF-08 | Rétro n'enregistre que la clé publique de chaque passkey ; aucun mot de passe Rétro n'existe. La passkey est liée au domaine du site, ce qui protège de l'hameçonnage. Le serveur ne reçoit jamais un code de récupération, seulement une valeur que le navigateur en tire ; il n'en enregistre que l'empreinte et limite la fréquence des tentatives. Ajouter, renommer ou supprimer une passkey et remplacer ses codes demandent une passkey vérifiée depuis moins de 5 minutes. Le PDF est créé dans le navigateur. |
+| ENF-09 | Les positions enregistrées ne peuvent être relues que par leur propriétaire. Son navigateur crée une paire de clés ; Rétro n'a que la clé publique, et la clé privée dans des enveloppes que seuls une passkey ou un code de récupération ouvrent. Ni le secret de la passkey ni le code ne quittent le navigateur. Avec la base et toutes les clés du serveur, aucune position enregistrée n'est lisible. Limites en 8, « Chiffrement des positions ». |
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git, et la clé des jetons n'est ni dans la base ni dans ses sauvegardes. On peut la changer sans reconnecter les comptes. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
@@ -245,6 +247,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 | Graphiques | Recharts | Envisagé |
 | 3D | three.js (ou react-three-fiber) + modèles GLB | Envisagé |
 | Authentification | Passkeys (WebAuthn) uniquement : `py_webauthn` côté backend, `@simplewebauthn/browser` côté site | Décidé |
+| Chiffrement des positions | HPKE (RFC 9180, courbe P-256, AES-256-GCM) : `cryptography` côté backend, `hpke` et Web Crypto côté site ; clé ouverte par l'extension PRF des passkeys | Décidé |
 | Déploiement | Docker Compose sur le VPS | Envisagé |
 
 ### Accès aux véhicules
@@ -256,20 +259,37 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr).
-- `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`.
+- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions).
+- `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`, `enveloppe` (clé privée des positions, que seule cette passkey ouvre ; jusqu'à quatre, car son secret change parfois d'un appareil à l'autre).
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
-- `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`.
+- `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`, `enveloppe` (la même clé, que seul ce code ouvre).
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton et empreinte de l'identifiant My Renault, chiffrés ensemble ; effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
 - `fermetures` : `id`, `compte` (identifiant, sans lien avec `utilisateurs` : le compte est peut-être déjà supprimé), `cle`, `acces` (jeton chiffré), `demandee_le`. Accès retirés du site, que le collecteur doit encore faire annuler par Renault ; effacés dès sa réponse, au premier échec passé 24 heures, ou si le même compte My Renault est reconnecté entre-temps.
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
 - `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
-- `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
+- `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `position` (latitude et longitude, chiffrées ensemble), `autonomie`, `carburant`, `batterie`, `verrouillage`.
+- `positions_en_clair` : positions relevées avant le chiffrement, en attente de la clé de leur propriétaire ; chiffrées puis effacées dès qu'il la crée.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
 
 Un véhicule appartient à un compte Rétro, et non à une connexion My Renault : son historique reste après une déconnexion ou une reconnexion. Si deux comptes suivent la même voiture, chacun a ses propres relevés. Quand une voiture change de propriétaire, le nouveau part donc d'un historique vide, et l'ancien garde le sien, qui s'arrête quand la voiture quitte son compte My Renault.
 
-Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des relevés. Les positions seront en effet chiffrées avec une clé que seul l'utilisateur détient, et le serveur ne pourra plus les relire.
+Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des relevés. Les positions sont en effet chiffrées avec une clé que seul l'utilisateur détient, et le serveur ne peut pas les relire.
+
+### Chiffrement des positions
+
+- La clé naît dans le navigateur, à l'inscription ou à la première connexion qui suit la mise à jour. Elle n'est jamais remplacée.
+- Toutes les passkeys compatibles et tous les codes valables ouvrent la même clé. Un code donne deux valeurs distinctes : l'une rouvre le compte et va au serveur, l'autre ouvre les positions et reste dans le navigateur.
+- Le navigateur garde la clé, sous une forme qu'il ne peut pas exporter, jusqu'à la déconnexion.
+
+Ce que cela ne protège pas :
+
+- le serveur voit chaque position au moment du relevé, et garde un accès à My Renault, qui donne la dernière ;
+- les dates et le kilométrage restent lisibles ;
+- un site modifié par un pirate pourrait voler la clé d'un utilisateur qui l'ouvre ;
+- les zones de carte demandées par le navigateur révèlent au serveur ce qui est affiché ;
+- une copie de la base et un code, même déjà utilisé, ouvrent ensemble l'historique de cette copie ; les remplacer par des codes qui ouvrent les positions retire les précédents de la base ;
+- les positions relevées avant le chiffrement restent lisibles jusqu'à ce que leur propriétaire crée sa clé, et dans les sauvegardes faites avant ;
+- sans passkey compatible ni code, l'historique est perdu, et les positions suivantes aussi : il faut supprimer le compte et en créer un autre.
 
 ## 9. Risques
 
@@ -277,11 +297,11 @@ Les trajets ne sont pas enregistrés : le navigateur les recalcule à partir des
 |---|---|---|---|---|
 | R-1 | Renault modifie ou bloque l'accès à son API et la collecte s'arrête pour tous les utilisateurs. | Élevé | Moyenne | Privilégier une voie officielle (H-4) ; connecteur isolé ; collecte tolérante aux pannes (EF-04) ; historique conservé. |
 | R-2 | Trajets mal détectés (position trop peu fréquente, trajets fusionnés). | Moyen | Moyenne | Valider H-1 et H-2 avant de développer la carte ; ajuster l'algorithme. |
-| R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-07 ; revue de sécurité avant l'ouverture. Un jeton volé s'annule avec `python -m retro.deconnexion` (appel `accounts.logout`) ou un nouveau mot de passe My Renault : toutes les sessions du compte sont fermées. C'est supposé d'après la documentation de SAP, et non vérifié avec un vrai compte. |
+| R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-09 ; revue de sécurité avant l'ouverture. L'historique des positions reste illisible, même avec la base et toutes les clés du serveur. Un jeton volé s'annule avec `python -m retro.deconnexion` (appel `accounts.logout`) ou un nouveau mot de passe My Renault : toutes les sessions du compte sont fermées. C'est supposé d'après la documentation de SAP, et non vérifié avec un vrai compte. |
 | R-4 | Trop de requêtes vers le cloud Renault à mesure que le nombre d'utilisateurs augmente (blocage). | Élevé | Moyenne | ENF-10 ; ouverture progressive. |
 | R-5 | Modèles 3D introuvables ou de licence incompatible pour une partie de la gamme. | Faible | Élevée | Modèle générique par défaut (EF-30). |
 | R-6 | Aucun mode d'accès ne convient à un service ouvert au public. | Très élevé | À évaluer | Trancher H-4 dès J0, avant de développer le MVP. |
-| R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-34 et ENF-35 ; analyse d'impact à envisager avant l'ouverture. |
+| R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-09, ENF-34 et ENF-35 ; analyse d'impact à envisager avant l'ouverture. |
 | R-8 | Données absentes ou différentes selon les modèles. | Moyen | Élevée | EF-42 ; tests sur plusieurs modèles et motorisations. |
 
 ## 10. Planning par jalons
@@ -320,7 +340,8 @@ Le projet est considéré conforme quand :
 - [x] Framework front : React avec TypeScript et Vite.
 - [x] Méthode d'authentification : passkeys uniquement (EF-40).
 - [x] Récupération du compte : codes de récupération imprimables, sans e-mail (EF-48).
-- [ ] Nom de domaine et sous-domaine du site ?
+- [x] Passkey qui ne sait pas ouvrir des données chiffrées : tout afficher sauf les positions, et le dire (EF-49).
+- [ ] Nom de domaine et sous-domaine du site ? Les passkeys, et donc la clé des positions, sont liées au domaine : le choisir avant d'inviter des testeurs.
 - [ ] Source et licence des modèles 3D ?
 - [ ] Géocodage inverse (adresses) : quel service hébergé par Rétro (ENF-36) ? En attendant, aucune adresse n'est affichée.
 
@@ -336,6 +357,7 @@ Le projet est considéré conforme quand :
 | **Code de récupération** | Code à usage unique, imprimé par l'utilisateur, qui permet d'enregistrer une nouvelle passkey après la perte des précédentes. |
 | **PMTiles** | Format de fond de carte en un seul fichier, servi comme un fichier statique. |
 | **Passkey** | Clé de connexion sans mot de passe (norme WebAuthn), stockée sur l'appareil ou dans un gestionnaire de mots de passe et déverrouillée par empreinte, visage ou code de l'appareil. |
+| **PRF** | Extension des passkeys qui donne au navigateur un secret toujours identique, propre à la passkey. Rétro s'en sert pour ouvrir la clé des positions. |
 | **Gigya** | Service d'identité utilisé par My Renault pour l'authentification. |
 | **Kamereon** | Plateforme cloud de Renault qui expose les données du véhicule. |
 | **Relevé** | Photographie horodatée de l'état du véhicule collectée par Rétro. |

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
 import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
+import { oublierCle } from './donnees/cle'
 import { useActualisation } from './donnees/useActualisation'
 import { Accueil } from './pages/Accueil'
 import { Codes } from './pages/Codes'
@@ -19,6 +20,8 @@ export function App() {
   // Le message « Votre compte est supprimé » ne concerne pas le compte ouvert ensuite
   const connecte = acces?.connecte
   useEffect(() => { if (connecte && ancre === '#supprime') history.replaceState(null, '', location.pathname) }, [connecte, ancre])
+  // Session fermée ou expirée : ce navigateur ne doit plus pouvoir lire les positions
+  useEffect(() => { if (connecte === false) void oublierCle() }, [connecte])
 
   // Avant tout le reste : ces codes ne pourront plus être affichés
   if (codes) return <Codes creation={codes} onFini={() => { setCodes(undefined); reessayer() }} />
@@ -36,16 +39,21 @@ export function App() {
       ? <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
       : <Accueil etape="connexion" supprime={ancre === '#supprime'} onFini={reessayer} />
   }
-  if (ancre === '#compte') return <Compte renault={acces.renault} onCodes={setCodes} />
+  if (ancre === '#compte') return <Compte renault={acces.renault} onCodes={setCodes} onChange={reessayer} />
   if (ancre === '#my-renault') return <MyRenault onChange={reessayer} />
   return (
     <>
-      {acces.sansCodes && (
+      {acces.positions === 'sans_cle' && (
         <p className={styles.rappel}>
-          Sans codes de récupération en lieu sûr, perdre votre passkey vous ferait perdre votre compte. <a href="#compte">Créer mes codes</a>
+          Rétro n'enregistre pas encore vos positions : il faut d'abord les protéger avec votre passkey. <a href="#compte">Protéger mes positions</a>
         </p>
       )}
-      <Vehicule renault={acces.renault} />
+      {acces.sansCodes && (
+        <p className={styles.rappel}>
+          Sans codes de récupération en lieu sûr, perdre votre passkey vous ferait perdre votre compte et vos positions. <a href="#compte">Créer mes codes</a>
+        </p>
+      )}
+      <Vehicule renault={acces.renault} positions={acces.positions} />
       <Pied />
     </>
   )

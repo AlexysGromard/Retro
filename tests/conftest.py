@@ -5,6 +5,7 @@ import pytest
 from appareil import Appareil
 from fastapi.testclient import TestClient
 from faux_renault import FauxRenault
+from proprietaire import Proprietaire
 from renault_api import const
 
 from retro import coffre
@@ -19,11 +20,19 @@ class Navigateur(TestClient):
         super().__init__(api, base_url=origine, headers={"Origin": origine}, follow_redirects=False)
         self.origine = origine
 
-    def inscrire(self, appareil=None):
+    def inscrire(self, appareil=None, proprietaire=None):
+        """Crée un compte, avec la clé de ses positions si un propriétaire est indiqué."""
         appareil = appareil or Appareil(self.origine)
         options = self.post("/api/inscription/options").json()
-        assert self.post("/api/inscription", json=appareil.creer(options)).status_code == 204
+        cle = {"cle": proprietaire.protection()} if proprietaire else {}
+        assert self.post("/api/inscription", json=appareil.creer(options) | cle).status_code == 204
+        self.proprietaire = proprietaire
         return appareil
+
+    def en_clair(self, vehicule, position):
+        """Position comme le site l'affiche, déchiffrée avec la clé de l'utilisateur."""
+        latitude, longitude = self.proprietaire.ouvrir(vehicule, position["chiffree"])
+        return {"latitude": latitude, "longitude": longitude, "transmiseLe": position["transmiseLe"]}
 
 
 @pytest.fixture(autouse=True)
@@ -70,11 +79,11 @@ def avancer(monkeypatch):
 
 @pytest.fixture
 def connecte():
-    """Navigateur déjà connecté à un compte neuf."""
+    """Navigateur déjà connecté à un compte neuf, dont les positions sont chiffrées."""
 
-    def connecte(*args, **options):
+    def connecte(*args, appareil=None, proprietaire=True, **options):
         navigateur = Navigateur(*args, **options)
-        navigateur.inscrire()
+        navigateur.inscrire(appareil, Proprietaire() if proprietaire is True else proprietaire)
         return navigateur
 
     return connecte

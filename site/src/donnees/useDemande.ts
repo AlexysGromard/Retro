@@ -10,7 +10,7 @@ export function useDemande() {
   const [erreur, setErreur] = useState<string>()
 
   /** Renvoie faux après un échec, expliqué dans `erreur`, ou une annulation. */
-  async function lancer(demande: Demande, agir: (annulation: AbortSignal) => Promise<void>): Promise<boolean> {
+  async function lancer(demande: Demande, agir: (annulation: AbortSignal) => Promise<unknown>): Promise<boolean> {
     const arret = new AbortController()
     setEssai({ demande, arret })
     setErreur(undefined)

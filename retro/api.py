@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Lifespan
@@ -32,9 +33,13 @@ from retro.acces import Connectee, proteger
 from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
 from retro.connexion import Connexions
+from retro.positions import encoder
 from retro.reglages import Reglages
 
 journal = logging.getLogger("retro.api")
+
+# Entre deux essais, si d'anciennes positions n'ont pas pu être effacées des fichiers
+DELAI_EFFACEMENT = 10 * 60
 
 DOSSIER_SITE = Path(__file__).resolve().parent.parent / "site"
 PAGES = DOSSIER_SITE / "dist"  # site construit par « npm run build »
@@ -63,8 +68,7 @@ class Vehicule(Modele):
 
 
 class Position(Modele):
-    latitude: float
-    longitude: float
+    chiffree: str  # en base64, lisible par le seul navigateur de l'utilisateur (retro/positions.py)
     transmise_le: datetime | None
 
 
@@ -126,11 +130,9 @@ def lire_date(texte: str | None) -> datetime | None:
 
 
 def lire_position(ligne: sqlite3.Row) -> Position | None:
-    if ligne["latitude"] is None or ligne["longitude"] is None:
+    if ligne["position"] is None:
         return None
-    return Position(
-        latitude=ligne["latitude"], longitude=ligne["longitude"], transmise_le=lire_date(ligne["position_le"])
-    )
+    return Position(chiffree=encoder(ligne["position"]), transmise_le=lire_date(ligne["position_le"]))
 
 
 def en_utc(date: datetime) -> str:
@@ -153,9 +155,19 @@ def creer_api(
 
     @asynccontextmanager
     async def vivre(api: FastAPI) -> AsyncIterator[None]:
+        effacement = asyncio.create_task(effacer())
         async with vie(api) if vie else nullcontext():
             yield
+        effacement.cancel()
         await connexions.fermer()
+
+    async def effacer() -> None:
+        while True:
+            await asyncio.sleep(DELAI_EFFACEMENT)
+            try:
+                await run_in_threadpool(comptes.effacer_le_clair)
+            except Exception:  # une panne imprévue ne doit pas arrêter les essais suivants
+                journal.exception("D'anciennes positions n'ont pas pu être effacées, nouvel essai plus tard")
 
     # Pas de documentation interactive : elle charge ses scripts chez un tiers (ENF-36)
     api = FastAPI(title="Rétro", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vivre)
@@ -207,8 +219,7 @@ def creer_api(
         if compteur is None:
             return None
         position = cnx.execute(
-            "SELECT latitude, longitude, position_le FROM releves "
-            "WHERE vehicule_id = ? AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id DESC LIMIT 1",
+            "SELECT position, position_le FROM releves WHERE vehicule_id = ? AND position IS NOT NULL ORDER BY id DESC LIMIT 1",
             (vehicule_id,),
         ).fetchone()
         return Etat(
@@ -239,7 +250,7 @@ def creer_api(
         debut = en_utc(depuis)
         fin = en_utc(jusqua) if jusqua else "9999"
         lignes = cnx.execute(
-            "SELECT horodatage, verifie_le, kilometrage, latitude, longitude, position_le FROM releves "
+            "SELECT horodatage, verifie_le, kilometrage, position, position_le FROM releves "
             "WHERE vehicule_id = :vehicule AND horodatage <= :fin AND horodatage >= COALESCE("
             "(SELECT MAX(horodatage) FROM releves WHERE vehicule_id = :vehicule AND horodatage <= :debut), :debut) "
             "ORDER BY horodatage, id",

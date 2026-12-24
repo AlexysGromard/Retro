@@ -1,0 +1,13 @@
+.etiquette { display: block; margin-top: 16px; font-weight: 600; }
+.champ {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: 16px ui-monospace, monospace;
+}
+.champ::placeholder { color: #8b8996; }

@@ -6,7 +6,7 @@ import { GraphiqueKilometrage } from '../composants/GraphiqueKilometrage'
 import { Heros } from '../composants/Heros'
 import { Message } from '../composants/Message'
 import { chargerFiche, chargerVehicules, type Fiche } from '../donnees/api'
-import type { StatutRenault } from '../donnees/acces'
+import type { Protection, StatutRenault } from '../donnees/acces'
 import { A_VALIDER } from '../donnees/renault'
 import { useActualisation } from '../donnees/useActualisation'
 import styles from './Vehicule.module.css'
@@ -14,7 +14,7 @@ import styles from './Vehicule.module.css'
 const sansReleve = (fiche: Fiche) => fiche.etat === null
 
 /** Écran principal : la voiture choisie, sa position et son kilométrage. */
-export function Vehicule({ renault }: { renault: StatutRenault | null }) {
+export function Vehicule({ renault, positions }: { renault: StatutRenault | null; positions: Protection | null }) {
   const maintenant = useMaintenant()
   const [choisi, setChoisi] = useState<number | null>(null)
   const liste = useActualisation('vehicules', chargerVehicules)
@@ -53,7 +53,8 @@ export function Vehicule({ renault }: { renault: StatutRenault | null }) {
         etat={etat} erreur={!fiche && erreur} maintenant={maintenant} />
       <div className={styles.contenu}>
         {!fiche && erreur && <ApiMuette niveau="h2" onReessayer={reessayer} />}
-        {etat && <CartePosition key={vehicule.id} etat={etat} trajets={fiche.trajets} gareeDepuis={fiche.gareeDepuis} maintenant={maintenant} />}
+        {etat && <CartePosition key={vehicule.id} etat={etat} trajets={fiche.trajets} gareeDepuis={fiche.gareeDepuis} maintenant={maintenant}
+          absence={fiche.positionFermee ? 'fermee' : positions === 'sans_cle' ? 'sans_cle' : 'non_transmise'} />}
         {etat && (
           <div className={styles.colonne}>
             {fiche.historique.length > 0 && <GraphiqueKilometrage historique={fiche.historique} />}

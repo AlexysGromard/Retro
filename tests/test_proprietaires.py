@@ -116,6 +116,6 @@ def test_releves_deja_collectes_repris(tmp_path, comptes, proprietaire):
         base.enregistrer(99, Etat(1), DEBUT)
     # Une même voiture peut maintenant être suivie par deux comptes
     with base.cnx:
-        base.cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0)")
+        base.cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0, NULL)")
     assert base.vehicule(9, VIN, "Clio", None, None, DEBUT) not in (3, 5)
     base.fermer()

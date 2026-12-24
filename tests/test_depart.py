@@ -7,6 +7,7 @@ from contextlib import closing
 
 import pytest
 from faux_renault import CODE, MOT_DE_PASSE, personne, voiture
+from proprietaire import Proprietaire
 
 from retro import collecteur
 from retro.base import Base, Etat
@@ -138,7 +139,7 @@ def test_plus_aucun_appel_apres_une_deconnexion(site, renault, reglages):
 def connecter_bob(site, renault):
     alice = dict(site.cookies)
     site.cookies.clear()
-    site.inscrire()
+    site.inscrire(proprietaire=Proprietaire())
     connecter(site, renault, "bob@exemple.fr", voiture(AUTRE_VIN, "Zoé"))
     bob = dict(site.cookies)
     site.cookies.clear()
@@ -250,7 +251,7 @@ def test_fermeture_demandee_par_l_un_de_deux_comptes_relies_au_meme(site, renaul
     lire(reglages, "UPDATE connexions_renault SET connectee_le = '2026-12-01T00:00:00+00:00'")
     alice = dict(site.cookies)
     site.cookies.clear()
-    site.inscrire()
+    site.inscrire(proprietaire=Proprietaire())
     connecter(site, renault)
     site.cookies.clear()
     site.cookies.update(alice)
@@ -348,8 +349,9 @@ def test_deconnecter_oublie_une_connexion_en_cours(site, renault, reglages):
 
 def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     connecter(site, renault)
-    rouler(reglages, 1, VIN)
-    site.put("/api/codes", json={"preuves": [f"{i:043}" for i in range(10)]})
+    releve = rouler(reglages, 1, VIN)
+    with closing(sqlite3.connect(reglages.base)) as cnx, cnx:  # reste d'une version précédente
+        cnx.execute("INSERT INTO positions_en_clair VALUES (?, 47.2, -1.5)", (releve,))
     identifiant = site.get("/api/compte").json()["identifiant"]
     bob = connecter_bob(site, renault)
     rouler(reglages, 2, AUTRE_VIN)
@@ -364,13 +366,14 @@ def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     tables = {t for t, in lire(reglages, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
         "utilisateurs", "passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault", "releves",
-        "cle_publique", "fermetures",  # une nouvelle table doit être vidée elle aussi
+        "cle_publique", "fermetures", "positions_en_clair",  # une nouvelle table doit être vidée elle aussi
     }
     assert lire(reglages, "SELECT id FROM utilisateurs") == [(2,)]
     for table in ("passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault"):
         assert {u for u, in lire(reglages, f"SELECT utilisateur_id FROM {table}")} <= {2}
     assert lire(reglages, "SELECT vin FROM releves JOIN vehicules ON vehicules.id = vehicule_id") == [(AUTRE_VIN,)]
     assert lire(reglages, "SELECT COUNT(*) FROM releves") == [(1,)]
+    assert lire(reglages, "SELECT * FROM positions_en_clair") == []
     assert lire(reglages, "SELECT * FROM fermetures") == [] == lire(reglages, "PRAGMA foreign_key_check")
     assert not any(r in contenu() for r in reperes)
     assert contenu().count(POSITION_LE.encode()) == 1  # celle de bob

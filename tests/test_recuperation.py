@@ -160,8 +160,8 @@ def test_ajout_commence_par_un_autre_compte(comptes, compte):
     _, session, _ = compte
     jeton, options = comptes.commencer_ajout(session)
     with comptes.modifier() as cnx:
-        cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0)")
-        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL)")
+        cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0, NULL)")
+        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL, NULL)")
         autre = comptes._ouvrir_session(cnx, 9, 9)
     with pytest.raises(Refus, match="expiré"):
         comptes.terminer_ajout(autre, jeton, Appareil().creer(options))
@@ -196,8 +196,8 @@ def test_renommer(comptes, compte):
 def test_passkey_d_un_autre_compte_intouchable(comptes, compte):
     _, session, _ = compte
     with comptes.ouvrir() as cnx:
-        cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0)")
-        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL)")
+        cnx.execute("INSERT INTO utilisateurs VALUES (9, 'retro-autre', x'09', '2026-12-24', 0, NULL)")
+        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL, NULL)")
     for changement in (lambda: comptes.renommer_passkey(session, 9, "x"), lambda: comptes.supprimer_passkey(session, 9)):
         with pytest.raises(Refus) as refus:
             changement()
@@ -295,8 +295,9 @@ def test_base_du_ticket_17_reprise(tmp_path):
         comptes = Comptes(chemin, ORIGINE)
     assert comptes.compte(Session(utilisateur=1, passkey=1, confirmee=True)) == {
         "identifiant": "retro-abc234", "confirme": True, "codesRestants": 0, "codesGardes": False,
+        "codesOuvrentPositions": False, "publique": None, "positions": "sans_cle",
         "passkeys": [
-            {"id": 1, "nom": "Passkey", "creeeLe": "2026-12-23T22:00:00+00:00", "utiliseeLe": None, "actuelle": True}
+            {"id": 1, "nom": "Passkey", "creeeLe": "2026-12-23T22:00:00+00:00", "utiliseeLe": None, "actuelle": True, "ouvrePositions": False}
         ],
     }
     with comptes.ouvrir() as cnx:  # se reconnecter une fois : on ne sait pas quelle passkey les a ouvertes
