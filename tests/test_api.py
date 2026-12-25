@@ -108,9 +108,18 @@ def test_releves_d_une_periode_avec_celui_d_avant(base, api):
             "depuis": "2026-12-05T08:00:00Z",
             "jusqua": "2026-12-05T09:00:00Z",
             "kilometrage": None,
+            "autonomieKm": None,
+            "carburantL": None,
             "position": {"latitude": 47.2, "longitude": -1.5, "transmiseLe": "2026-12-05T07:55:00Z"},
         }
     ]
+
+
+def test_releves_avec_l_autonomie_et_le_carburant(base, api):
+    identifiant = clio(base)
+    base.enregistrer(identifiant, Etat(100, autonomie=540, carburant=30.5), "2026-12-01T08:00:00+00:00")
+    (lu,) = api.get(f"/api/vehicules/{identifiant}/releves", params={"depuis": "2026-12-01T00:00:00Z"}).json()
+    assert (lu["autonomieKm"], lu["carburantL"]) == (540, 30.5)
 
 
 @pytest.mark.parametrize("depuis", ["", "hier", "2026-12-01T00:00:00", "0001-01-01T00:00:00+05:00", "' OR 1=1 --"])

@@ -51,7 +51,11 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
   adresse. Plusieurs comptes malveillants peuvent les épuiser ; l'invitation les écarte.
 - Rétro ne coupe pas les connexions trop lentes : le serveur web placé devant doit le faire (#26).
 - Après une récupération, les anciennes passkeys restent valables tant qu'on ne les supprime pas dans « Mon compte ».
-- Dans un autre onglet resté ouvert, les trajets restent affichés jusqu'à une minute après la déconnexion.
+- Dans un autre onglet resté ouvert, les trajets restent affichés jusqu'à une minute après la déconnexion, et les fichiers déjà
+  préparés par « Télécharger mes données » y restent aussi (5 minutes au plus si Rétro ne répond pas).
+- La passkey est redemandée avant de télécharger ses données, mais par le site, pas par le serveur : il donne déjà les mêmes relevés
+  à la page de la voiture. Avec un cookie volé, les positions restent illisibles. Une personne devant un ordinateur laissé ouvert
+  voit déjà les trajets à l'écran.
 - La passkey n'est pas redemandée avant une commande : devant sa voiture, ce serait trop long. Une confirmation suffit, car ni
   les phares ni le klaxon n'ouvrent la voiture ou ne disent où elle est. En ajouter une autre demanderait de revoir ce choix.
 - La limite d'une commande par minute se fie aux commandes enregistrées. Si deux personnes ont accès à la même voiture et que l'une

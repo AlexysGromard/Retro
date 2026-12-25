@@ -76,7 +76,7 @@ Suivre quelqu'un à son insu est interdit par les conditions d'utilisation.
 | Droit | Comment |
 |---|---|
 | Accès | Sur le site ; pour le reste, par e-mail |
-| Récupération des données | Par e-mail, sans les positions, que Rétro ne sait pas ouvrir. L'export sur le site viendra avec le ticket #31. |
+| Récupération des données | Relevés et trajets : « Télécharger mes données », dans « Mon compte », en CSV ou en JSON. Le navigateur crée les fichiers, car lui seul ouvre les positions. Compte et commandes : par e-mail. Pleins corrigés : sur le site seulement, car Rétro ne sait pas les ouvrir. |
 | Effacement | Réduire la durée ou supprimer son compte |
 | Opposition, limitation | Décocher la voiture, déconnecter My Renault, ou par e-mail |
 | Rectification | Par e-mail ; les relevés viennent de Renault |

@@ -130,6 +130,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   minute, avec les mêmes voitures et le même historique.
 - Les positions et les trajets sont effacés au bout de 12 mois ; il reste ensuite un kilométrage par jour. Chacun change
   cette durée dans « Mon compte ». La réduire efface tout de suite ce qui dépasse, sans retour possible.
+- « Télécharger mes données », dans « Mon compte », donne les relevés et les trajets en CSV, pour un tableur, ou en JSON. Ces
+  fichiers contiennent les positions et ne sont pas chiffrés. Un relevé allégé au bout de la durée choisie y est noté à midi (UTC).
 - Sans clé pour les protéger, les positions ne sont pas enregistrées : le site affiche alors « Protéger mes positions ».
 - Les relevés faits avec Docker et sans Docker sont séparés : mieux vaut garder la même façon de lancer Rétro.
 
