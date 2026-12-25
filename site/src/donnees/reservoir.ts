@@ -4,7 +4,7 @@ import { envoyer } from './acces'
 import { ErreurApi, lire, lireReleves } from './api'
 import { cleGardee, fermerCorrection, ouvrirCorrection } from './cle'
 import {
-  aParis, arretDuPlein, choisirStation, depense, detecterPleins, lireCorrection, litresAjoutes, prixAffiche, stationsAutour, veille,
+  aParis, arretDuPlein, depense, detecterPleins, lireCorrection, litresAjoutes, prixAffiche, trouverStation, veille,
   type Carburant, type Correction, type Depense, type Niveau, type Plein, type Prix, type Station, type Stations,
 } from './pleins'
 
@@ -37,6 +37,8 @@ export async function chargerReservoir(vehiculeId: number, signal: AbortSignal):
   }
   return { carburant: recu.carburant, niveaux, pleins: detecterPleins(niveaux), corrections, corrigeable: Boolean(cle) }
 }
+
+const SUITE_MS = 30 * 60_000
 
 /** Fichiers déjà lus : ils sont publics, et ceux des jours terminés ne changent plus */
 const lus = new Map<string, Promise<unknown>>()
@@ -74,25 +76,26 @@ export interface PleinComplet extends Depense {
 export async function completer(vehiculeId: number, plein: Plein, { carburant, corrections }: Reservoir, signal: AbortSignal): Promise<PleinComplet> {
   const correction = corrections.get(plein.vuLe.getTime()) ?? {}
   const litres = litresAjoutes(plein)
-  const releves = await lireReleves(vehiculeId, plein.avant.depuis, plein.apres.depuis, signal)
-  const arret = arretDuPlein(plein, releves)
-  const le = arret?.arriveeLe ?? plein.vuLe
+  // Jusqu'au relevé suivant : la position arrive parfois après la jauge
+  const releves = await lireReleves(vehiculeId, plein.avant.depuis, new Date(plein.vuLe.getTime() + SUITE_MS), signal)
+  const le = arretDuPlein(plein, releves)?.arriveeLe ?? plein.vuLe
   const sans = { plein, le, station: null, prixConnus: false, proches: [], correction, ...depense(litres, null, correction) }
   if (!carburant) return sans
 
   const jour = aParis(le).slice(0, 10)
-  const [stations, duJour] = await Promise.all([lireUneFois<Stations>('/prix/stations', true), lirePrix(jour, carburant)])
-  const deLaVeille = await lirePrix(veille(jour), carburant)
+  const [stations, duJour, deLaVeille] = await Promise.all([
+    lireUneFois<Stations>('/prix/stations', true), lirePrix(jour, carburant), lirePrix(veille(jour), carburant),
+  ])
   if (!stations) return sans
-  const lieux = arret ? [arret.position] : releves.filter((r) => r.position && r.depuis <= plein.apres.depuis).map((r) => r.position!.coordonnees)
-  const proches = stationsAutour(lieux, stations, duJour ?? deLaVeille ?? {})
-  let station = arret && choisirStation(proches)
+  // Une station qui n'a plus ce carburant le soir manque au fichier du jour : celui de la veille la connaît encore
+  const lieu = trouverStation(plein, releves, stations, { ...deLaVeille, ...duJour })
+  let { station } = lieu
   if (correction.station !== undefined) {
     const [, , adresse, ville] = stations[correction.station] ?? []
     station = adresse === undefined ? null : { id: correction.station, adresse, ville, metres: 0 }
   }
   const affiche = station && prixAffiche(station.id, le, duJour, deLaVeille)
-  return { ...sans, station, prixConnus: Boolean(duJour ?? deLaVeille), proches, ...depense(litres, affiche, correction) }
+  return { ...sans, station, prixConnus: Boolean(duJour ?? deLaVeille), proches: lieu.proches, ...depense(litres, affiche, correction) }
 }
 
 export async function choisirCarburant(vehiculeId: number, carburant: Carburant): Promise<void> {

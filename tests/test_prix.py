@@ -7,6 +7,7 @@ import json
 import zipfile
 from datetime import date, datetime, timedelta
 
+import aiohttp
 import pytest
 
 from retro import prix
@@ -45,7 +46,7 @@ def test_stations_et_prix_lus():
     ('latitude="4574850"', 'latitude="nan"'),
     ('latitude="4574850"', 'latitude="inf"'),
     ('id="69000001"', 'id="../../x"'),
-    ("2026-12-23T08:30:12", "2009-04-17T17:45:00"),  # observé : prix jamais remis à jour
+    ("2026-12-23T08:30:12", "2009-04-17T17:45:00"),  # observé : prix abandonné
     ('valeur="1.789"', 'valeur="0"'),
     ('valeur="1.789"', 'valeur="1789"'),
     ('valeur="1.789"', 'valeur="inf"'),
@@ -58,9 +59,16 @@ def test_station_mal_remplie_ignoree(avant, apres):
     assert list(trouves["E10"]) == ["69000002"]
 
 
+def test_prix_ancien_station_encore_connue():
+    """Le GPL change rarement : sans elle, le site choisirait une station voisine."""
+    _, trouves = prix.analyser(archive(STATION.replace("2026-12-23T08:30:12", "2026-08-01T08:30:12")), JOUR)
+    assert trouves["E10"] == {"69000001": [None, "2026-08-01T08:30"]}
+
+
 @pytest.mark.parametrize("contenu", [
     b"<!doctype html><p>Fichier absent</p>",  # réponse de la source, avec le statut 200, pour une date qu'elle n'a pas
     archive(STATION)[:-40],
+    archive(STATION)[:60] + bytes(20) + archive(STATION)[80:],  # abîmée en route
     archive(xml="<pdv_liste><pdv>"),
     archive(),
 ])
@@ -130,6 +138,35 @@ def test_jours_manquants_rattrapes(tmp_path, source):
     assert demandes == ["instantane", "jour/20261220"]
 
 
+def test_un_jour_en_panne_n_empeche_pas_les_autres(tmp_path, source, monkeypatch):
+    demandes, _ = source
+    normale = prix.telecharger
+
+    async def telecharger(chemin):
+        contenu = await normale(chemin)
+        if chemin in ("instantane", "jour/20261223"):
+            raise TimeoutError
+        return contenu
+
+    monkeypatch.setattr(prix, "telecharger", telecharger)
+    maintenant = datetime(2026, 12, 24, 12, tzinfo=prix.PARIS)
+    assert asyncio.run(prix.actualiser(tmp_path, maintenant)) is False  # à réessayer bientôt
+    assert prix.manquants(tmp_path, maintenant.date()) == [JOUR]
+
+
+def test_reseau_coupe_vite_abandonne(tmp_path, monkeypatch):
+    demandes = []
+
+    async def telecharger(chemin):
+        demandes.append(chemin)
+        raise aiohttp.ClientConnectionError
+
+    monkeypatch.setattr(prix, "telecharger", telecharger)
+    monkeypatch.setattr(prix, "PAUSE", 0)
+    assert asyncio.run(prix.actualiser(tmp_path, datetime(2026, 12, 24, 12, tzinfo=prix.PARIS))) is False
+    assert len(demandes) == prix.PANNES_MAXIMUM
+
+
 def test_rien_demande_sans_voiture_a_essence(tmp_path, source, monkeypatch):
     demandes, _ = source
     base = Base(tmp_path / "b.sqlite")
@@ -181,4 +218,6 @@ def test_prix_donnes_pour_la_france_entiere(tmp_path, connecte):
     prix.enregistrer(tmp_path / "prix", JOUR, archive(STATION))
     assert api.get("/api/prix/stations").json() == {"69000001": [4.8467, 45.7485, "1 rue de l'Exemple", "LYON"]}
     assert api.get("/api/prix/2026-12-23/E10").json() == {"69000001": [1789, "2026-12-23T08:30"]}
+    (tmp_path / "prix" / "2026-12-23" / "SP98.json.gz").write_bytes(b"")  # coupure de courant pendant l'écriture
+    assert api.get("/api/prix/2026-12-23/SP98").status_code == 404
     assert [api.get(f"/api/prix/{chemin}").status_code for chemin in ("2026-12-23/Kerosene", "..%2f..%2fb/E10", "2026-12-24/E10")] == [422, 404, 404]

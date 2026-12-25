@@ -6,7 +6,7 @@ Rétro télécharge la France entière, et le navigateur y cherche lui-même la 
 s'est arrêtée (ENF-36). Rangés à côté de la base, ces fichiers publics ne contiennent rien sur les utilisateurs :
 
     prix/stations.json.gz                  { numéro : [longitude, latitude, adresse, ville] }
-    prix/2026-12-24/E10.json.gz            { numéro : [millièmes d'euro, date du prix à l'heure de Paris] }
+    prix/2026-12-24/E10.json.gz            { numéro : [millièmes d'euro ou null, date du prix à Paris] }
     prix/2026-12-25-provisoire/E10.json.gz la journée en cours, remplacée une fois terminée
 """
 
@@ -15,10 +15,12 @@ import gzip
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, get_args
@@ -41,12 +43,15 @@ DELAI = 60
 TAILLE_MAXIMALE, TAILLE_OUVERTE = 20 * 1024 * 1024, 200 * 1024 * 1024
 # La source ne garde que 30 jours. Le dernier pourrait disparaître pendant le téléchargement.
 JOURS_DISPONIBLES = 29
-# Un prix que la station n'a pas confirmé depuis longtemps ne veut plus rien dire : certains datent de 2009
-JOURS_VALABLES = 60
+# Au-delà, un prix n'est plus donné, mais on sait encore que la station vend ce carburant : celui du GPL change peu.
+# Plus ancien encore, il est abandonné : certains datent de 2009.
+JOURS_VALABLES, JOURS_CONNUS = 60, 400
 # Les relevés, et donc les pleins, ne sont jamais gardés plus de 24 mois
 JOURS_GARDES = 740
 # Entre deux lectures de la journée en cours, puis entre deux fichiers, pour ne pas presser la source
 DELAI_LECTURE, PAUSE = 3 * 3600, 2
+# Demandes ratées avant de conclure que le réseau est coupé
+PANNES_MAXIMUM = 3
 APRES_UNE_PANNE = 30 * 60
 
 Stations = dict[str, list]
@@ -69,7 +74,7 @@ def ouvrir(archive: bytes) -> bytes:
             if fichier.file_size > TAILLE_OUVERTE:
                 raise PrixIllisibles("fichier trop lourd")
             return fichiers.read(fichier)
-    except (zipfile.BadZipFile, ValueError) as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
         raise PrixIllisibles("archive inattendue") from exc
 
 
@@ -77,7 +82,7 @@ def analyser(archive: bytes, jour: date) -> tuple[Stations, Prix]:
     """Stations et prix utilisables, par carburant. Une station mal remplie est ignorée."""
     stations: Stations = {}
     prix: Prix = {carburant: {} for carburant in CARBURANTS}
-    ancien = (jour - timedelta(days=JOURS_VALABLES)).isoformat()
+    ancien, abandonne = ((jour - timedelta(days=ecart)).isoformat() for ecart in (JOURS_VALABLES, JOURS_CONNUS))
     try:
         for _, noeud in ElementTree.iterparse(io.BytesIO(ouvrir(archive))):
             if noeud.tag != "pdv":
@@ -98,8 +103,8 @@ def analyser(archive: bytes, jour: date) -> tuple[Stations, Prix]:
                         datetime.fromisoformat(maj)
                     except (ValueError, OverflowError):
                         continue
-                    if offre.get("nom") in prix and 0 < millimes < 10_000 and maj >= ancien:
-                        prix[offre.get("nom")][numero] = [millimes, maj]
+                    if offre.get("nom") in prix and 0 < millimes < 10_000 and maj >= abandonne:
+                        prix[offre.get("nom")][numero] = [millimes if maj >= ancien else None, maj]
             noeud.clear()
     except ElementTree.ParseError as exc:
         raise PrixIllisibles("contenu illisible") from exc
@@ -112,6 +117,8 @@ def ecrire(chemin: Path, contenu: object) -> None:
     """D'un coup : le site ne lit jamais un fichier à moitié écrit."""
     with tempfile.NamedTemporaryFile(dir=chemin.parent, delete=False) as provisoire:
         provisoire.write(gzip.compress(json.dumps(contenu, ensure_ascii=False, separators=(",", ":")).encode()))
+        provisoire.flush()
+        os.fsync(provisoire.fileno())  # sinon, après une coupure de courant, le fichier peut exister mais être vide
     Path(provisoire.name).replace(chemin)
 
 
@@ -178,17 +185,22 @@ async def telecharger(chemin: str) -> bytes:
     return bytes(contenu)
 
 
-async def actualiser(dossier: Path, maintenant: datetime) -> None:
-    """Prix du moment, puis jours terminés qui manquent."""
-    aujourdhui = maintenant.astimezone(PARIS).date()
+async def actualiser(dossier: Path, maintenant: datetime) -> bool:
+    """Prix du moment, puis jours terminés qui manquent. Faux si le réseau a manqué : à réessayer bientôt."""
+    aujourdhui, pannes = maintenant.astimezone(PARIS).date(), 0
     await asyncio.to_thread(ranger, dossier, aujourdhui)
-    await asyncio.to_thread(enregistrer, dossier, aujourdhui, await telecharger("instantane"), provisoire=True)
-    for jour in manquants(dossier, aujourdhui):
-        await asyncio.sleep(PAUSE)
+    for jour in (aujourdhui, *manquants(dossier, aujourdhui)):
+        provisoire = jour == aujourdhui
         try:
-            await asyncio.to_thread(enregistrer, dossier, jour, await telecharger(f"jour/{jour:%Y%m%d}"))
-        except PrixIllisibles as exc:  # les autres jours sont peut-être disponibles
-            journal.warning("Prix des carburants du %s indisponibles (%s), nouvel essai plus tard", jour, exc)
+            archive = await telecharger("instantane" if provisoire else f"jour/{jour:%Y%m%d}")
+            await asyncio.to_thread(enregistrer, dossier, jour, archive, provisoire=provisoire)
+        except (PrixIllisibles, aiohttp.ClientError, TimeoutError) as exc:  # les autres jours sont peut-être disponibles
+            journal.warning("Prix des carburants du %s indisponibles (%s), nouvel essai plus tard", jour, exc or type(exc).__name__)
+            pannes += not isinstance(exc, PrixIllisibles)
+            if pannes == PANNES_MAXIMUM:
+                break
+        await asyncio.sleep(PAUSE)
+    return not pannes
 
 
 def utiles(base: Base) -> bool:
@@ -202,8 +214,7 @@ async def suivre_les_prix(base: Base, dossier: Path) -> None:
         pause = 60
         try:
             if utiles(base):
-                pause = DELAI_LECTURE
-                await actualiser(dossier, datetime.now(PARIS))
+                pause = DELAI_LECTURE if await actualiser(dossier, datetime.now(PARIS)) else APRES_UNE_PANNE
         except Exception as exc:
             pause = APRES_UNE_PANNE
             journal.warning("Prix des carburants indisponibles (%s), nouvel essai dans %d s", type(exc).__name__, pause)

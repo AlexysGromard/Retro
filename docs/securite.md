@@ -41,7 +41,7 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 | Une copie de la base | Lire numéros de série, modèles, images, dates, kilométrages, carburant et noms des passkeys | Lire les positions et les pleins corrigés, utiliser les accès My Renault, se connecter |
 | La base et le dossier des clés | En plus, utiliser les accès My Renault : position actuelle et commandes | Lire l'historique des positions |
 | Le droit de modifier la base ou le site | Remplacer les clés publiques, et lire les positions et les accès **suivants** ; voler la clé de ceux qui ouvrent un site modifié | Lire l'historique de ceux qui ne reviennent pas sur le site |
-| Un cookie de connexion | Voir ce que voit l'utilisateur, positions exclues, 30 jours au plus | Changer les passkeys, les codes, les voitures suivies ou supprimer le compte |
+| Un cookie de connexion | Voir ce que voit l'utilisateur, positions exclues, 30 jours au plus ; changer le carburant choisi, remplacer ou effacer ses pleins corrigés | Changer les passkeys, les codes, les voitures suivies ou supprimer le compte |
 | Un code de récupération | Ouvrir le compte et ses positions | Rester discret : le code est barré et les autres appareils sont déconnectés |
 
 ## Limites connues

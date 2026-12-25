@@ -114,7 +114,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 | Lire les messages | `docker compose logs` | dans le terminal |
 
 - Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
-  (`RETRO_INTERVALLE`, en secondes : 300 au minimum). Il n'envoie aucune commande aux véhicules.
+  (`RETRO_INTERVALLE`, en secondes : 300 au minimum. Au-delà de 1800, les stations des pleins ne sont plus reconnues).
+  Il n'envoie aucune commande aux véhicules.
 - Il télécharge aussi l'image de la voiture, si My Renault en donne une, et la garde dans sa base. Sinon, le site montre
   une silhouette. Cette image appartient à Renault : ne pas la publier.
 - Si une voiture transmet son carburant, Rétro télécharge les

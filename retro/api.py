@@ -7,10 +7,12 @@ Il faut une session pour lire les relevés (retro/acces.py). L'API n'écoute que
 """
 
 import asyncio
+import gzip
 import logging
 import socket
 import sqlite3
 import sys
+import zlib
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager, closing, nullcontext
 from dataclasses import astuple
@@ -171,9 +173,10 @@ def lire_position(ligne: sqlite3.Row) -> Position | None:
 def prix_ranges(chemin: Path | None) -> Response:
     """Fichier déjà compressé (retro/prix.py), que le navigateur ouvre lui-même."""
     try:
-        if chemin:
-            return Response(chemin.read_bytes(), media_type="application/json", headers={"Content-Encoding": "gzip"})
-    except FileNotFoundError:
+        contenu = chemin.read_bytes() if chemin else b""
+        if gzip.decompress(contenu):  # vide ou abîmé : comme absent, sinon il bloquerait l'affichage de tous les pleins
+            return Response(contenu, media_type="application/json", headers={"Content-Encoding": "gzip"})
+    except (OSError, EOFError, zlib.error):
         pass
     raise HTTPException(404, "Prix inconnus")
 

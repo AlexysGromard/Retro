@@ -26,45 +26,66 @@ export type Carburant = keyof typeof CARBURANTS
 /** Période pendant laquelle la jauge et le compteur n'ont pas changé */
 export interface Niveau { depuis: Date; jusqua: Date; kilometrage: number | null; litres: number; autonomieKm: number | null }
 
-/** Hausse de la jauge. `vuLe` ne change plus ensuite : il désigne ce plein. */
-export interface Plein { vuLe: Date; avant: Niveau; apres: Niveau }
+export interface Plein {
+  /** Relevé qui a montré la hausse. Il désigne ce plein, et ne change plus ensuite. */
+  vuLe: Date
+  avant: Niveau
+  /** Niveau atteint, avec le compteur du premier relevé qui a montré la hausse */
+  apres: Niveau
+  /** Temps passé ensuite sans rouler, d'après les relevés connus */
+  resteeMs: number
+}
 
 const kmEntre = (a: Niveau, b: Niveau) => (a.kilometrage && b.kilometrage ? Math.max(b.kilometrage - a.kilometrage, 0) : 0)
 
 /** La jauge a plus baissé que ce que la voiture a pu brûler */
 const baisseImpossible = (a: Niveau, b: Niveau) => a.litres - b.litres >= HAUSSE_L + kmEntre(a, b) * CONSOMMATION_MAX
 
-/** Pleins reconnus dans des niveaux triés par date, du plus ancien au plus récent. */
-export function detecterPleins(niveaux: Niveau[]): Plein[] {
-  const pleins: Plein[] = []
-  let bas: Niveau | undefined
-  /** Niveau d'avant une baisse impossible, tant qu'elle n'a pas duré */
-  let suspect: Niveau | undefined
-  let precedent: Niveau | undefined
+/** Regroupe les niveaux identiques, et retire les valeurs de passage : trop hautes ou trop basses, puis corrigées aussitôt. */
+function sansErreurs(niveaux: Niveau[]): Niveau[] {
+  const gardes: Niveau[] = []
   for (const n of niveaux) {
-    const dernier = pleins.at(-1)
-    if (!bas || !precedent) bas = n
-    else if (dernier && dernier.apres === precedent && n.kilometrage === precedent.kilometrage && n.litres > precedent.litres) {
+    // Du plus récent au plus ancien, un niveau après lequel tout n'aurait été qu'une erreur
+    for (let i = gardes.length - 2; i >= 0 && n.depuis.getTime() - gardes[i + 1].depuis.getTime() < PASSAGE_MS; i--) {
+      const dernier = gardes[gardes.length - 1]
+      const tropHaut = gardes[i + 1].litres - gardes[i].litres >= HAUSSE_L && baisseImpossible(dernier, n)
+      const tropBas = baisseImpossible(gardes[i], gardes[i + 1]) && n.litres - dernier.litres >= HAUSSE_L
+      if (tropHaut || tropBas) {
+        gardes.length = i + 1
+        gardes[i] = { ...gardes[i], jusqua: dernier.jusqua } // la voiture était bien relevée pendant ce temps
+        break
+      }
+    }
+    const dernier = gardes.at(-1)
+    if (dernier && dernier.litres === n.litres && dernier.kilometrage === n.kilometrage) {
+      gardes[gardes.length - 1] = { ...n, depuis: dernier.depuis }
+    } else gardes.push(n)
+  }
+  return gardes
+}
+
+/** Pleins reconnus dans des niveaux triés par date, du plus ancien au plus récent. */
+export function detecterPleins(tous: Niveau[]): Plein[] {
+  const niveaux = sansErreurs(tous)
+  const pleins: Plein[] = []
+  let bas = niveaux[0]
+  niveaux.slice(1).forEach((n, i) => {
+    const precedent = niveaux[i], dernier = pleins.at(-1)
+    const gareeAuPlein = dernier && n.kilometrage === dernier.apres.kilometrage
+    if (gareeAuPlein) dernier.resteeMs = n.jusqua.getTime() - dernier.vuLe.getTime()
+    if (gareeAuPlein && n.litres > dernier.apres.litres && n.depuis.getTime() - dernier.vuLe.getTime() < PASSAGE_MS) {
       // La jauge monte en plusieurs fois
-      dernier.apres = bas = n
-    } else if (n.litres - bas.litres >= HAUSSE_L) {
-      const passager = n.depuis.getTime() - bas.depuis.getTime() < PASSAGE_MS
-      const retour = suspect && passager && n.litres - suspect.litres < HAUSSE_L
-      if (!retour) pleins.push({ vuLe: n.depuis, avant: { ...bas, jusqua: precedent.jusqua }, apres: n })
+      dernier.apres = { ...dernier.apres, litres: n.litres, autonomieKm: n.autonomieKm }
       bas = n
-      suspect = undefined
-    } else if (dernier?.apres === precedent && baisseImpossible(precedent, n) && n.litres - dernier.avant.litres < HAUSSE_L
-      && n.depuis.getTime() - dernier.vuLe.getTime() < PASSAGE_MS) {
-      // Une hausse qui ne dure pas n'était pas un plein
-      pleins.pop()
+    } else if (n.litres - bas.litres >= HAUSSE_L) {
+      const avant = { ...bas, jusqua: precedent.jusqua }
+      pleins.push({ vuLe: n.depuis, avant, apres: n, resteeMs: n.jusqua.getTime() - n.depuis.getTime() })
       bas = n
     } else if (n.litres <= bas.litres || n.kilometrage !== bas.kilometrage) {
       // Sans avoir roulé, une petite hausse peut être le début d'une grande
-      suspect = baisseImpossible(precedent, n) ? precedent : undefined
       bas = n
     }
-    precedent = n
-  }
+  })
   return pleins
 }
 
@@ -78,11 +99,12 @@ export function litresAjoutes({ avant, apres }: Plein): number {
 }
 
 /** Litres aux 100 km d'après la jauge, sans compter les moments où l'on a fait le plein ; null si la distance est trop courte. */
-export function consommation(niveaux: Niveau[], pleins: Plein[]): number | null {
+export function consommation(tous: Niveau[], pleins: Plein[]): number | null {
+  const niveaux = sansErreurs(tous)
   let km = 0, litres = 0
   niveaux.slice(1).forEach((n, i) => {
     const avant = niveaux[i]
-    const plein = pleins.some((p) => avant.depuis >= p.avant.depuis && n.depuis <= p.apres.depuis)
+    const plein = pleins.some((p) => avant.depuis >= p.avant.depuis && n.depuis <= p.vuLe)
     const erreur = n.litres - avant.litres >= HAUSSE_L || baisseImpossible(avant, n)
     // Des relevés ont manqué : un plein a pu passer inaperçu
     const coupure = n.depuis.getTime() - avant.jusqua.getTime() > PASSAGE_MS
@@ -99,19 +121,19 @@ export interface Arret { position: Coordonnees; arriveeLe: Date }
  * Où la voiture s'est arrêtée juste avant que la jauge monte ; null si ce n'est pas sûr.
  * Le compteur dit quels relevés vont ensemble : le même qu'au dernier niveau bas.
  */
-export function arretDuPlein({ avant, apres }: Plein, releves: Releve[]): Arret | null {
+export function arretDuPlein({ vuLe, avant, apres }: Plein, releves: Releve[]): Arret | null {
   // Des relevés ont manqué : la voiture a pu s'arrêter ailleurs
-  if (!avant.kilometrage || apres.depuis.getTime() - avant.jusqua.getTime() > PASSAGE_MS) return null
+  if (!avant.kilometrage || vuLe.getTime() - avant.jusqua.getTime() > PASSAGE_MS) return null
   const premier = releves.findIndex((r) => r.kilometrage === avant.kilometrage)
   if (premier < 0) return null
   const vusLe = releves[premier].depuis.getTime()
   for (const r of releves.slice(premier)) {
-    if (r.depuis > apres.depuis) break
+    if (r.depuis > vuLe) break
     if (!r.position) continue
     const arrivee = Math.min(r.position.transmiseLe?.getTime() ?? Infinity, r.depuis.getTime())
     // Position d'avant ce trajet, que Renault n'a pas encore remplacée
     if (arrivee < vusLe - PASSAGE_MS) continue
-    const arret = apres.depuis.getTime() - arrivee - dureeMs(kmEntre(avant, apres), 50)
+    const arret = vuLe.getTime() - arrivee - dureeMs(kmEntre(avant, apres), 50)
     return arret <= ARRET_MAX_MS ? { position: r.position.coordonnees, arriveeLe: new Date(arrivee) } : null
   }
   return null
@@ -119,8 +141,8 @@ export function arretDuPlein({ avant, apres }: Plein, releves: Releve[]): Arret 
 
 /** Longitude, latitude, adresse et ville, par numéro (retro/prix.py) */
 export type Stations = Record<string, [number, number, string, string]>
-/** Millièmes d'euro et date du prix à l'heure de Paris, par numéro de station */
-export type Prix = Record<string, [number, string]>
+/** Millièmes d'euro, ou null si le prix est trop ancien, et sa date à l'heure de Paris, par numéro de station */
+export type Prix = Record<string, [number | null, string]>
 
 export interface Station { id: string; adresse: string; ville: string; metres: number }
 
@@ -134,11 +156,35 @@ export function stationsAutour(lieux: Coordonnees[], stations: Stations, prix: P
   }).sort((a, b) => a.metres - b.metres).slice(0, PROPOSEES)
 }
 
-/** Station du plein, parmi celles qui entourent l'arrêt. Dans le doute, aucune : c'est à l'utilisateur de le dire. */
+/** La plus proche de l'arrêt ; null si elle est trop loin, ou si une autre est presque aussi proche. */
 export function choisirStation(proches: Station[]): Station | null {
   const [premiere, seconde] = proches
   if (!premiere || premiere.metres > PRES_M) return null
   return seconde && seconde.metres <= PRES_M && seconde.metres - premiere.metres < ECART_M ? null : premiere
+}
+
+export interface Lieu {
+  arret: Arret | null
+  /** null dans le doute : c'est à l'utilisateur de le dire */
+  station: Station | null
+  /** De quoi la préciser, de la plus proche à la plus éloignée */
+  proches: Station[]
+}
+
+/** Station du plein, à partir des relevés qui entourent la hausse. */
+export function trouverStation(plein: Plein, releves: Releve[], stations: Stations, prix: Prix): Lieu {
+  const { avant, apres, vuLe, resteeMs } = plein
+  const arret = arretDuPlein(plein, releves)
+  const autour = (lieux: Coordonnees[]) => stationsAutour(lieux, stations, prix)
+  // La hausse vient d'habitude du trajet suivant. Mais si la voiture est vite repartie, elle a pu l'envoyer de la station.
+  const suivant = kmEntre(avant, apres) > 0 && resteeMs <= ARRET_MAX_MS
+    ? releves.findLast((r) => r.position && r.kilometrage === apres.kilometrage && r.depuis >= vuLe)?.position?.coordonnees
+    : undefined
+  const station = arret && choisirStation(autour([arret.position]))
+  const autre = suivant && autour([suivant]).find((s) => s.metres <= PRES_M && s.id !== station?.id)
+  const lieux = arret ? [arret.position, ...(autre ? [suivant] : [])]
+    : releves.flatMap((r) => (r.position && r.depuis.getTime() <= vuLe.getTime() + PASSAGE_MS ? [r.position.coordonnees] : []))
+  return { arret, station: autre ? null : station, proches: autour(lieux) }
 }
 
 const horloge = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
@@ -151,7 +197,7 @@ export const veille = (jour: string) => new Date(Date.parse(jour) - 86_400_000).
 export function prixAffiche(id: string, moment: Date, jour: Prix | null, avant: Prix | null): number | null {
   const duJour = jour?.[id]
   const choisi = duJour && duJour[1] <= aParis(moment) ? duJour : avant?.[id] ?? duJour
-  return choisi ? choisi[0] / 1000 : null
+  return choisi?.[0] ? choisi[0] / 1000 : null
 }
 
 /** Ce que l'utilisateur a corrigé ; ce qui manque reste estimé. Une station vide : elle n'est pas dans la liste. */

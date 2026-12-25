@@ -7,24 +7,28 @@ const signal = new AbortController().signal
 const VU_LE = '2026-12-21T09:30:00Z'
 let cle: Cle
 let demandes: string[]
+let carburant: string
 let envois: { vuLe: string; chiffree: string | null }[]
 
 beforeEach(async () => {
   cle = await creerCle()
   await garderCle(cle)
   demandes = []
+  carburant = 'E10'
   envois = []
   const niveau = (depuis: string, jusqua: string, kilometrage: number, litres: number) =>
     ({ depuis: `2026-12-21T${depuis}:00Z`, jusqua: `2026-12-21T${jusqua}:00Z`, kilometrage, litres, autonomieKm: litres * 20 })
   const position = { chiffree: await chiffrer(cle.publique, 1, 45.75, 4.85), transmiseLe: '2026-12-21T08:57:00Z' }
   const reponses: Record<string, () => unknown> = {
     '/api/vehicules/1/reservoir': () => ({
-      carburant: 'E10', niveaux: [niveau('06:00', '08:55', 100, 10), niveau('09:00', '09:25', 120, 9), niveau('09:30', '09:30', 140, 38)],
+      carburant, niveaux: [niveau('06:00', '08:55', 100, 10), niveau('09:00', '09:25', 120, 9), niveau('09:30', '09:30', 140, 38)],
       corrections: envois.slice(-1).filter((e) => e.chiffree),
     }),
     '/api/vehicules/1/releves': () => [{ depuis: '2026-12-21T09:00:00Z', jusqua: '2026-12-21T09:25:00Z', kilometrage: 120, position }],
     '/api/prix/stations': () => ({ 7: [4.8501, 45.7501, '1 rue X', 'Lyon'], 8: [4.86, 45.76, '2 rue Y', 'Lyon'] }),
     '/api/prix/2026-12-21/E10': () => ({ 7: [1800, '2026-12-21T12:00'], 8: [1900, '2026-12-21T08:00'] }), // changé après l'arrêt, à 9 h 57
+    '/api/prix/2026-12-21/SP98': () => ({ 8: [1900, '2026-12-21T08:00'] }),
+    '/api/prix/2026-12-20/SP98': () => ({ 7: [1700, '2026-12-20T08:00'] }),
     '/api/prix/2026-12-20/E10': () => ({ 7: [1700, '2026-12-20T08:00'] }),
   }
   vi.stubGlobal('fetch', vi.fn(async (adresse: string, options?: RequestInit) => {
@@ -54,6 +58,11 @@ it("estime la station et le prix à l'heure de l'arrêt, sans dire au serveur o�
   expect(plein.montant).toBeCloseTo(51)
   expect(plein.proches.map((s) => s.id)).toEqual(['7', '8'])
   expect(demandes.filter((d) => /45\.|4\.8|station.+7/.test(d))).toEqual([])
+})
+
+it("trouve une station qui n'a plus ce carburant à la fin de la journée", async () => {
+  carburant = 'SP98'
+  expect((await lire()).plein).toMatchObject({ station: { id: '7' }, prixLitre: 1.7 })
 })
 
 it('relit une correction, que le serveur reçoit fermée', async () => {

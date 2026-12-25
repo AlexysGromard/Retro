@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   aParis, arretDuPlein, choisirStation, consommation, depense, detecterPleins, lireCorrection, litresAjoutes, prixAffiche, stationsAutour,
-  veille, type Niveau, type Prix, type Stations,
+  trouverStation, veille, type Niveau, type Prix, type Stations,
 } from './pleins'
 import type { Coordonnees, Releve } from './types'
 
@@ -28,12 +28,27 @@ describe('detecterPleins', () => {
     ['petites variations de la jauge', ['08:00', 100, 20], ['09:00', 100, 22], ['10:00', 100, 19], ['11:00', 120, 22]],
     ['valeur haute de passage', ['08:00', 100, 20], ['09:00', 100, 45], ['09:05', 100, 20]],
     ['valeur basse de passage', ['08:00', 100, 40], ['09:00', 100, 5], ['09:05', 100, 40]],
+    ['valeur basse, autonomie changée entre-temps', ['08:00', 100, 40], ['09:00', 100, 5, 100], ['09:05', 100, 5, 90], ['09:10', 100, 40]],
+    ['valeur haute, autonomie changée entre-temps', ['08:00', 100, 20], ['09:00', 100, 45, 900], ['09:05', 100, 45, 890], ['09:10', 100, 20]],
+    ['valeurs hautes différentes', ['08:00', 100, 20], ['09:00', 100, 45], ['09:05', 100, 44], ['09:10', 100, 20]],
+    ['valeurs basses différentes', ['08:00', 100, 40], ['09:00', 100, 5], ['09:05', 100, 6], ['09:10', 100, 40]],
   ] as [string, ...Parameters<typeof niveaux>][])('ignore : %s', (_cas, ...liste) => {
     expect(vus(...liste)).toEqual([])
   })
 
   it('réunit une hausse en plusieurs fois, sans changer sa date', () => {
     expect(vus(['08:00', 100, 9], ['09:00', 100, 11], ['09:05', 100, 25], ['09:10', 100, 40])).toEqual([['09:05', 31]])
+  })
+
+  it('compte un seul plein quand la jauge hésite', () => {
+    expect(vus(['08:00', 100, 9], ['09:00', 100, 20], ['09:05', 100, 20, 390], ['09:10', 100, 40])).toEqual([['09:00', 31]])
+    expect(vus(['08:00', 100, 9], ['09:00', 100, 45], ['09:05', 100, 38])).toEqual([['09:05', 29]])
+    expect(vus(['08:00', 100, 12], ['09:00', 100, 5], ['09:05', 100, 40])).toEqual([['09:05', 28]])
+    expect(vus(['08:00', 100, 9], ['09:00', 100, 38], ['09:05', 100, 45], ['09:10', 100, 38])).toEqual([['09:00', 29]])
+  })
+
+  it("ne prend pas pour une erreur un réservoir vidé par une longue route, puis rempli", () => {
+    expect(vus(['08:00', 100, 30], ['10:30', 350, 15], ['10:35', 350, 45])).toEqual([['10:35', 30]])
   })
 
   it('sépare deux pleins, et garde un plein après une vraie baisse', () => {
@@ -48,8 +63,8 @@ describe('detecterPleins', () => {
 
   it("compte sans l'autonomie ni le compteur", () => {
     const [avant, apres] = niveaux(['08:00', 100, 9], ['09:00', 120, 39])
-    expect(litresAjoutes({ vuLe: apres.depuis, avant, apres: { ...apres, autonomieKm: null } })).toBe(30)
-    expect(litresAjoutes({ vuLe: apres.depuis, avant: { ...avant, kilometrage: null }, apres })).toBe(30)
+    expect(litresAjoutes({ vuLe: apres.depuis, resteeMs: 0, avant, apres: { ...apres, autonomieKm: null } })).toBe(30)
+    expect(litresAjoutes({ vuLe: apres.depuis, resteeMs: 0, avant: { ...avant, kilometrage: null }, apres })).toBe(30)
   })
 })
 
@@ -116,6 +131,32 @@ describe('arretDuPlein', () => {
   })
 })
 
+describe('trouverStation', () => {
+  const stations: Stations = { 1: [...STATION, 'Station', 'Lyon'], 2: [...MAISON, 'À côté de la maison', 'Lyon'] }
+  const prix: Prix = { 1: [1789, '2026-12-21T06:00'], 2: [1789, '2026-12-21T06:00'] }
+  const chercher = (n: Niveau[], releves: Releve[]) => {
+    const { station, proches } = trouverStation(detecterPleins(n)[0], releves, stations, prix)
+    return [station?.id, proches.map((s) => s.id)]
+  }
+  const retour = [releve('09:00', '09:25', 120, STATION, '08:57'), releve('09:30', '12:00', 130, MAISON, '09:28')]
+
+  it('garde la station quand la jauge bouge encore le soir', () => {
+    const n = niveaux(['06:00', 100, 10], ['09:00', 120, 9], ['09:30', 130, 38], ['20:00', 130, 39])
+    expect(chercher(n, retour)).toEqual(['1', ['1']])
+  })
+
+  it("hésite si le premier relevé d'un autre arrêt court montre déjà le plein", () => {
+    // Garée près de la station 2 à 8 h, puis vue à la station 1 avec le réservoir déjà rempli
+    const n = niveaux(['08:00', 100, 10], ['09:00', 120, 38], ['09:30', 140, 37])
+    expect(chercher(n, [releve('08:00', '08:55', 100, MAISON), releve('09:00', '09:25', 120, STATION, '08:55')])).toEqual([undefined, ['1', '2']])
+  })
+
+  it('ne propose que des lieux possibles si le dernier arrêt était trop long', () => {
+    const n = niveaux(['01:00', 100, 10], ['09:00', 120, 38], ['09:30', 140, 37])
+    expect(chercher(n, [releve('01:00', '08:55', 100, MAISON), releve('09:00', '09:25', 120, STATION, '08:55')])[0]).toBeUndefined()
+  })
+})
+
 describe('stations', () => {
   const aCote = (m: number): Coordonnees => [STATION[0], STATION[1] + m / 111_195]
   const stations = (...distances: number[]): Stations =>
@@ -144,6 +185,10 @@ describe('prixAffiche', () => {
     expect(aParis(a('09:30'))).toBe('2026-12-21T10:30')
     expect(prixAffiche('1', a('09:30'), jour, avant)).toBe(1.8)
     expect(prixAffiche('1', a('08:30'), jour, avant)).toBe(1.7)
+  })
+
+  it('ne donne pas un prix périmé', () => {
+    expect(prixAffiche('1', a('09:30'), { 1: [null, '2026-08-01T10:00'] }, null)).toBeNull()
   })
 
   it('se contente de ce qui est connu', () => {
