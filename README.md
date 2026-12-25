@@ -114,9 +114,14 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 | Lire les messages | `docker compose logs` | dans le terminal |
 
 - Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
-  (`RETRO_INTERVALLE`, en secondes : 300 au minimum). Il n'envoie aucune commande aux véhicules.
+  (`RETRO_INTERVALLE`, en secondes : 300 au minimum. Au-delà de 1500, les stations des pleins ne sont plus reconnues).
+  Il n'envoie aucune commande aux véhicules.
 - Il télécharge aussi l'image de la voiture, si My Renault en donne une, et la garde dans sa base. Sinon, le site montre
   une silhouette. Cette image appartient à Renault : ne pas la publier.
+- Si une voiture transmet son carburant, Rétro télécharge les
+  [prix officiels des carburants](https://www.prix-carburants.gouv.fr/rubrique/opendata/) de toute la France : 7 Mo la
+  première fois, avec les 29 derniers jours, puis environ 90 Mo par an gardés dans le dossier `prix`, à côté de la base. Le site
+  s'en sert pour estimer le prix de chaque plein. Choisir d'abord le carburant de la voiture, dans le bloc « Carburant ».
 - **Rien n'est relevé quand l'ordinateur est éteint ou en veille.** Les trajets faits pendant ce temps
   sont regroupés en un seul, avec des heures approximatives.
 - Si Rétro signale que les relevés sont arrêtés, choisir « Me reconnecter à My Renault » : ils reprennent dans la

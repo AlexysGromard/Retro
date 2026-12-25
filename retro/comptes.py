@@ -408,6 +408,27 @@ class Comptes:
         journal.info("Compte %d supprimé", session.utilisateur)
         return session.utilisateur
 
+    # Carburant (EF-24 et EF-25)
+
+    def choisir_carburant(self, jeton_session: str | None, vehicule: int, carburant: str) -> None:
+        with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
+            cnx.execute("UPDATE vehicules SET carburant = ? WHERE id = ? AND utilisateur_id = ?", (carburant, vehicule, session.utilisateur))
+
+    def corriger_plein(self, jeton_session: str | None, vehicule: int, vu_le: str, correction: bytes | None) -> None:
+        """Remplace la correction d'un plein, ou la retire. Le serveur ne sait pas la lire."""
+        with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
+            # Rattachée à un vrai relevé : leur nombre est donc limité, et elle disparaît avec lui
+            if not cnx.execute(
+                "SELECT 1 FROM releves JOIN vehicules ON vehicules.id = vehicule_id "
+                "WHERE vehicule_id = ? AND utilisateur_id = ? AND horodatage = ? AND releves.carburant > 0",
+                (vehicule, session.utilisateur, vu_le),
+            ).fetchone():
+                raise Refus("Ce plein n'existe plus.", 404)
+            if correction is None:
+                cnx.execute("DELETE FROM pleins WHERE vehicule_id = ? AND vu_le = ?", (vehicule, vu_le))
+            else:
+                cnx.execute("INSERT OR REPLACE INTO pleins VALUES (?, ?, ?)", (vehicule, vu_le, correction))
+
     # Durée de conservation (ENF-34)
 
     def choisir_duree(self, jeton_session: str | None, mois: int, *, attendu: str, affichee: int) -> None:
@@ -688,7 +709,12 @@ def effacer_au_dela(cnx: sqlite3.Connection, utilisateur: int) -> int:
         "OR substr(horodatage, 11) != :midi OR substr(verifie_le, 11) != :midi)",
         valeurs | {"midi": "T12:00:00+00:00"},
     ).rowcount
-    return supprimes + en_clair + alleges
+    corrections = cnx.execute(
+        "DELETE FROM pleins WHERE vehicule_id IN (SELECT id FROM vehicules WHERE utilisateur_id = ?) AND NOT EXISTS ("
+        "SELECT 1 FROM releves WHERE releves.vehicule_id = pleins.vehicule_id AND horodatage = vu_le AND carburant IS NOT NULL)",
+        (utilisateur,),
+    ).rowcount
+    return supprimes + en_clair + alleges + corrections
 
 
 def demander_fermeture(cnx: sqlite3.Connection, utilisateur: int) -> None:

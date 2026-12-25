@@ -64,7 +64,7 @@ export function Vehicule({ renault, positions }: { renault: StatutRenault | null
                 <GraphiqueKilometrage historique={fiche.historique} />
               </>
             )}
-            <Carburant etat={etat} />
+            <Carburant key={vehicule.id} vehiculeId={vehicule.id} etat={etat} maintenant={maintenant} />
           </div>
         )}
       </div>

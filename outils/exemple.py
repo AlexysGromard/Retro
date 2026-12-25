@@ -31,21 +31,25 @@ def remplir(base: Base, utilisateur: int | None, maintenant: datetime) -> None:
 
     # Une citadine suivie depuis un an, qui roule matin et soir
     clio = base.vehicule(utilisateur, "EXEMPLE0000000001", "Clio", None, None, date(days=366))
-    garee = Etat(4000, *LYON[0], date(days=366), 400, 30)
+    essence = 30.0
+    garee = Etat(4000, *LYON[0], date(days=366), 540, 30)
     noter(clio, garee, date(days=366))
 
     def rouler(km: int, lieu: tuple[float, float], arrivee: float, absence: float = 20) -> None:
         """Trajet terminé il y a `arrivee` minutes, après `absence` minutes sans nouveau relevé."""
-        nonlocal garee
+        nonlocal garee, essence
         noter(clio, garee, date(minutes=arrivee + absence))  # encore garée avant le départ
-        garee = Etat(garee.kilometrage + km, *lieu, date(minutes=arrivee), 400, 30)
+        essence -= km * 0.055
+        if essence < 8:  # plein fait en route
+            essence += 30
+        garee = Etat(garee.kilometrage + km, *lieu, date(minutes=arrivee), round(essence * 18), round(essence))
         noter(clio, garee, date(minutes=arrivee - 3))
 
     alea = random.Random(11)
     for jour in range(365, 1, -1):
         for heures in (0, 10):
             if 9 <= jour <= 12:  # collecteur arrêté : la voiture roule sans être relevée
-                garee = Etat(garee.kilometrage + 7, *LYON[0], date(days=jour), 400, 30)
+                garee = Etat(garee.kilometrage + 7, *LYON[0], date(days=jour), garee.autonomie, garee.carburant)
             elif alea.random() < 0.6:
                 ailleurs = [lieu for lieu in LYON if lieu != (garee.latitude, garee.longitude)]
                 rouler(alea.randint(3, 25), alea.choice(ailleurs), (jour * 24 - heures) * 60)

@@ -212,7 +212,7 @@ const complet = (m: Mouvement) => m.compteurLe !== null && m.lieuLe !== null
 /** Les deux ont changé ou, pour un aller-retour, le compteur seul alors que la position a bien été relue. */
 const estTrajet = (m: Mouvement) => complet(m) || (m.compteurLe !== null && m.confirme)
 
-const dureeMs = (km: number, kmh: number) => (km / kmh) * 3_600_000
+export const dureeMs = (km: number, kmh: number) => (km / kmh) * 3_600_000
 
 /** Date GPS de l'arrivée ou, à défaut, premier relevé qui l'a montrée. */
 const arriveeDe = (m: Mouvement) => m.arriveeGps ?? Math.min(m.compteurLe ?? Infinity, m.lieuLe ?? Infinity)
@@ -246,7 +246,7 @@ function creerTrajet(depart: Arret, m: Mouvement, provisoire: boolean): Trajet {
 }
 
 /** Distance à vol d'oiseau (formule de haversine). */
-function metres([lon1, lat1]: Coordonnees, [lon2, lat2]: Coordonnees): number {
+export function metres([lon1, lat1]: Coordonnees, [lon2, lat2]: Coordonnees): number {
   const rad = Math.PI / 180
   const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
     + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2

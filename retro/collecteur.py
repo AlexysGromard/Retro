@@ -29,6 +29,7 @@ from renault_api.renault_client import RenaultClient
 from retro import image
 from retro.base import Base, Etat
 from retro.coffre import Coffre, CoffreError
+from retro.prix import dossier_des_prix, suivre_les_prix
 from retro.reglages import Reglages
 from retro.renault import A_VALIDER, SESSION_FERMEE, code_gigya, fermer_les_sessions, resumer
 
@@ -427,6 +428,7 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
     base = Base(reglages.base)
     collecte = Collecte(base, reglages.coffre, reglages.intervalle)
     pret, signale = False, None
+    prix = asyncio.create_task(suivre_les_prix(base, dossier_des_prix(reglages.base)))
     try:
         while not arret.is_set():
             # Attendre quelle que soit la panne : le site, lancé avec la collecte, s'arrêterait avec elle (ENF-11)
@@ -451,7 +453,8 @@ async def tourner(reglages: Reglages, arret: asyncio.Event) -> None:
                     journal.warning("Clé ou base inutilisable (%s : %s). Nouvel essai toutes les %d s.", type(exc).__name__, exc, DELAI_BASE)
             await patienter(arret, DELAI_BASE)
     finally:
-        await collecte.arreter()
+        prix.cancel()
+        await asyncio.gather(prix, collecte.arreter(), return_exceptions=True)
         base.fermer()
         journal.info("Collecteur arrêté")
 

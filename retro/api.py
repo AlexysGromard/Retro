@@ -7,14 +7,16 @@ Il faut une session pour lire les relevés (retro/acces.py). L'API n'écoute que
 """
 
 import asyncio
+import gzip
 import logging
 import socket
 import sqlite3
 import sys
+import zlib
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager, closing, nullcontext
 from dataclasses import astuple
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -30,11 +32,12 @@ from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Lifespan
 
-from retro.acces import Connectee, proteger
+from retro.acces import Connectee, CorrectionChiffree, proteger
 from retro.base import ID_MAXIMUM
 from retro.comptes import Comptes
 from retro.connexion import Connexions
 from retro.positions import encoder
+from retro.prix import Carburant, dossier_des_prix, fichier_du_jour
 from retro.reglages import Mentions, Reglages
 
 journal = logging.getLogger("retro.api")
@@ -90,6 +93,36 @@ class PalierKilometrage(Modele):
     jusqua: datetime
 
 
+class Niveau(Modele):
+    """Période pendant laquelle la jauge et le compteur n'ont pas changé."""
+
+    depuis: datetime
+    jusqua: datetime
+    kilometrage: float | None
+    litres: float
+    autonomie_km: float | None
+
+
+class Correction(Modele):
+    vu_le: datetime
+    chiffree: str  # en base64, lisible par le seul navigateur de l'utilisateur
+
+
+class Reservoir(Modele):
+    carburant: Carburant | None  # choisi par l'utilisateur
+    niveaux: list[Niveau]
+    corrections: list[Correction]
+
+
+class CarburantChoisi(BaseModel):
+    carburant: Carburant
+
+
+class PleinCorrige(Modele):
+    vu_le: AwareDatetime
+    chiffree: CorrectionChiffree | None
+
+
 class Releve(Modele):
     """Ce que le véhicule a transmis pendant une période ; None pour ce qui n'a pas pu être lu."""
 
@@ -137,6 +170,20 @@ def lire_position(ligne: sqlite3.Row) -> Position | None:
     return Position(chiffree=encoder(ligne["position"]), transmise_le=lire_date(ligne["position_le"]))
 
 
+def prix_ranges(chemin: Path | None) -> Response:
+    """Fichier déjà compressé (retro/prix.py), que le navigateur ouvre lui-même."""
+    entetes = {"Content-Encoding": "gzip"}
+    if chemin and chemin.parent.name.endswith("-provisoire"):
+        entetes["X-Provisoire"] = "1"  # le site le relira
+    try:
+        contenu = chemin.read_bytes() if chemin else b""
+        if gzip.decompress(contenu):  # vide ou abîmé : comme absent, sinon il bloquerait l'affichage de tous les pleins
+            return Response(contenu, media_type="application/json", headers=entetes)
+    except (OSError, EOFError, zlib.error):
+        pass
+    raise HTTPException(404, "Prix inconnus")
+
+
 def en_utc(date: datetime) -> str:
     """Même écriture que le collecteur, pour comparer les dates dans la base."""
     try:
@@ -155,6 +202,7 @@ def creer_api(
 ) -> FastAPI:
     comptes = Comptes(base, origine)
     connexions = Connexions(comptes)
+    prix = dossier_des_prix(base)
 
     @asynccontextmanager
     async def vivre(api: FastAPI) -> AsyncIterator[None]:
@@ -288,6 +336,47 @@ def creer_api(
             )
             for ligne in lignes
         ]
+
+    @api.get("/api/vehicules/{vehicule_id}/reservoir")
+    def reservoir(vehicule_id: SonVehicule, cnx: Lecture) -> Reservoir:
+        """Niveaux de carburant du plus ancien au plus récent : le navigateur y reconnaît les pleins (site/src/donnees/pleins.ts)."""
+        niveaux: list[Niveau] = []
+        for quand, verifie_le, *etat in cnx.execute(
+            "SELECT horodatage, verifie_le, kilometrage, carburant, autonomie FROM releves "
+            "WHERE vehicule_id = ? AND carburant > 0 ORDER BY horodatage, id",  # zéro : valeur manquante
+            (vehicule_id,),
+        ):
+            dernier = niveaux[-1] if niveaux else None
+            if dernier and [dernier.kilometrage, dernier.litres, dernier.autonomie_km] == etat:
+                dernier.jusqua = datetime.fromisoformat(verifie_le)
+            else:
+                km, litres, autonomie = etat
+                niveaux.append(Niveau(depuis=quand, jusqua=verifie_le, kilometrage=km, litres=litres, autonomie_km=autonomie))
+        (carburant,) = cnx.execute("SELECT carburant FROM vehicules WHERE id = ?", (vehicule_id,)).fetchone()
+        corrections = cnx.execute("SELECT vu_le, correction FROM pleins WHERE vehicule_id = ? ORDER BY vu_le", (vehicule_id,))
+        return Reservoir(
+            carburant=carburant,
+            niveaux=niveaux,
+            corrections=[Correction(vu_le=vu_le, chiffree=encoder(correction)) for vu_le, correction in corrections],
+        )
+
+    @api.put("/api/vehicules/{vehicule_id}/carburant", status_code=204)
+    def choisir_carburant(requete: Request, vehicule_id: SonVehicule, choix: CarburantChoisi) -> None:
+        comptes.choisir_carburant(requete.state.jeton, vehicule_id, choix.carburant)
+
+    @api.put("/api/vehicules/{vehicule_id}/pleins", status_code=204)
+    def corriger_plein(requete: Request, vehicule_id: SonVehicule, plein: PleinCorrige) -> None:
+        comptes.corriger_plein(requete.state.jeton, vehicule_id, en_utc(plein.vu_le), plein.chiffree)
+
+    # Toujours la France entière : demander une station en particulier dirait où était la voiture
+
+    @api.get("/api/prix/stations")
+    def stations() -> Response:
+        return prix_ranges(prix / "stations.json.gz")
+
+    @api.get("/api/prix/{jour}/{carburant}")
+    def prix_du_jour(jour: date, carburant: Carburant) -> Response:
+        return prix_ranges(fichier_du_jour(prix, jour, carburant))
 
     if carte.is_dir():
         api.mount("/carte", StaticFiles(directory=carte))

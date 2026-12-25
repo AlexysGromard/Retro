@@ -129,6 +129,32 @@ export async function oublierCle(): Promise<void> {
   await ranger('readwrite', (range) => range.delete('positions')).catch(() => undefined)
 }
 
+const TAILLE_CORRECTION = 256
+const contexteDuPlein = (vehiculeId: number, vuLe: Date) => texte.encode(`retro plein v1 ${vehiculeId} ${vuLe.toISOString()}`)
+
+/** Correction d'un plein, que seul ce compte relira. Toujours la même taille : elle ne donne aucun indice sur la station. */
+export async function fermerCorrection(correction: unknown, vehiculeId: number, vuLe: Date, { paire }: Gardee): Promise<string> {
+  const clair = texte.encode(JSON.stringify(correction))
+  if (clair.length > TAILLE_CORRECTION) throw new Error('Correction trop longue')
+  const complet = new Uint8Array(TAILLE_CORRECTION).fill(0x20) // des espaces, que JSON ignore
+  complet.set(clair)
+  const { encapsulatedSecret, ciphertext } = await SUITE.Seal(paire.publicKey, complet, { info: contexteDuPlein(vehiculeId, vuLe) })
+  return enBase64(new Uint8Array([...encapsulatedSecret, ...ciphertext]))
+}
+
+/** null si elle ne s'ouvre pas avec cette clé, ou si elle a été écrite pour un autre plein */
+export async function ouvrirCorrection(chiffree: string, vehiculeId: number, vuLe: Date, { paire }: Gardee): Promise<unknown> {
+  try {
+    const octets = enOctets(chiffree)
+    const clair = await SUITE.Open(paire, octets.subarray(0, TAILLE_PUBLIQUE), octets.subarray(TAILLE_PUBLIQUE), {
+      info: contexteDuPlein(vehiculeId, vuLe),
+    })
+    return JSON.parse(new TextDecoder().decode(clair))
+  } catch {
+    return null
+  }
+}
+
 /** Positions déjà lues : la page les relit chaque minute */
 const dechiffrees = new Map<string, Coordonnees>()
 

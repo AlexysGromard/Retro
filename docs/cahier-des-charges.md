@@ -108,6 +108,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-21 | Le site affiche un graphique de l'évolution du kilométrage dans le temps. | M |
 | EF-22 | Le site affiche les distances parcourues par jour, semaine (du lundi au dimanche) et mois, à l'heure locale. Une période sans relevé est signalée, jamais comptée comme zéro ; ses kilomètres s'ajoutent à la période du relevé suivant, qui le dit. La somme des distances est égale à l'écart du compteur. | S |
 | EF-23 | Le site affiche une projection du kilométrage annuel. | C |
+| EF-24 | Le site reconnaît un plein quand la jauge monte d'au moins 4 litres, et en estime la date, la station, les litres, le prix au litre et le total, avec le budget du mois et la consommation aux 100 km. La station est cherchée à 200 m au plus du dernier arrêt, parmi celles qui vendent le carburant choisi par l'utilisateur. Dans le doute, elle est dite inconnue. Rien ne s'affiche si le véhicule ne transmet pas son carburant. | S |
+| EF-25 | L'utilisateur peut corriger la station, les litres et le montant d'un plein, puis revenir aux estimations. | S |
 
 ### 5.4 Image de la voiture et commandes
 
@@ -201,6 +203,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. | Constaté sur un aller-retour en Clio VI : une seule position par trajet, datée de l'arrivée, disponible chez Renault moins de 6 minutes après. À confirmer avec d'autres trajets et d'autres modèles : une voiture qui enverrait sa position en route pourrait voir ses trajets coupés dans les bouchons. |
 | H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. | Un relevé toutes les 5 min a bien séparé cet aller et ce retour. Un arrêt plus court que l'intervalle peut encore passer inaperçu. |
 | H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. | Confirmée pour la lecture : chaque donnée indisponible renvoie une erreur distincte (voir 7.3). Appel de phares confirmé ; klaxon à confirmer. |
+| H-5 | Le véhicule envoie son niveau de carburant en même temps que sa position, à l'arrivée : un plein se voit donc au trajet suivant. | Comparer un plein réel (heure, litres, montant) avec les relevés. | À vérifier. Les deux cas, à la station ou au trajet suivant, sont prévus. |
 | H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. | Techniquement validée avec `renault-api` pour un véhicule ; juridiquement non tranchée. |
 
 ### 7.3 Résultats des tests
@@ -268,11 +271,14 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `connexions_renault` : `id`, `utilisateur_id`, `statut` (active, à reconnecter, à valider auprès de Renault), `cle` (nom de la clé qui ouvre l'accès), `acces` (jeton et empreinte de l'identifiant My Renault, chiffrés ensemble ; effacé quand Renault ferme la session), `connectee_le`, `listee_le` (dernière recherche des véhicules).
 - `fermetures` : `id`, `compte` (identifiant, sans lien avec `utilisateurs` : le compte est peut-être déjà supprimé), `cle`, `acces` (jeton chiffré), `demandee_le`. Accès retirés du site, que le collecteur doit encore faire annuler par Renault ; effacés dès sa réponse, au premier échec passé 24 heures, ou si le même compte My Renault est reconnecté entre-temps.
 - `cle_publique` : `valeur`, avec laquelle le site chiffre les jetons.
-- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `capacites`.
+- `vehicules` : `id`, `utilisateur_id`, `identifiant_renault`, `modele`, `motorisation`, `suivi` (choisi par l'utilisateur, vide avant son premier choix), `transmet` (fournit des données ou non), `presente` (encore dans le compte My Renault), `carburant` (choisi par l'utilisateur, car Renault ne donne que l'énergie), `capacites`.
 - `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `position` (latitude et longitude, chiffrées ensemble), `autonomie`, `carburant`, `batterie`, `verrouillage`.
+- `pleins` : `vehicule_id`, `vu_le` (relevé qui a montré la hausse), `correction` (station, litres et montant saisis par l'utilisateur, chiffrés par son navigateur). Un plein lui-même n'est pas enregistré : comme les trajets, il est recalculé.
 - `images` : `vehicule_id`, `adresse` (chez Renault), `contenu` (PNG).
 - `positions_en_clair` : positions relevées avant le chiffrement, en attente de la clé de leur propriétaire ; chiffrées puis effacées dès qu'il la crée.
 - `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+
+Les [prix officiels des carburants](https://www.prix-carburants.gouv.fr/rubrique/opendata/) (Licence ouverte) sont dans des fichiers à côté de la base, sans lien avec les utilisateurs. Le collecteur les télécharge pour toute la France ; le navigateur y cherche la station, pour que le serveur n'apprenne pas où la voiture s'est arrêtée.
 
 Un véhicule appartient à un compte Rétro, et non à une connexion My Renault : son historique reste après une déconnexion ou une reconnexion. Si deux comptes suivent la même voiture, chacun a ses propres relevés. Quand une voiture change de propriétaire, le nouveau part donc d'un historique vide, et l'ancien garde le sien, qui s'arrête quand la voiture quitte son compte My Renault.
 

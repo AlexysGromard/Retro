@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS vehicules (
     suivi INTEGER,                        -- 1 si son propriétaire l'a choisie, vide s'il n'a encore rien choisi
     transmet INTEGER,                     -- 0 si elle ne fournit aucune donnée (EF-42), vide si on ne sait pas encore
     presente INTEGER NOT NULL DEFAULT 1,  -- 0 si elle n'est plus dans le compte My Renault
+    carburant TEXT,                       -- ce que son propriétaire met dedans : Renault ne donne que l'énergie (retro/prix.py)
     UNIQUE (utilisateur_id, vin)
 );
 CREATE TABLE IF NOT EXISTS connexions_renault (
@@ -107,6 +108,13 @@ CREATE TABLE IF NOT EXISTS images (
     vehicule_id INTEGER PRIMARY KEY REFERENCES vehicules (id) ON DELETE CASCADE,
     adresse TEXT NOT NULL,      -- chez Renault : si elle change, l'image aussi
     contenu BLOB NOT NULL       -- PNG
+);
+-- Ce que l'utilisateur a corrigé d'un plein. Le navigateur chiffre avant d'envoyer : la station dirait où était la voiture.
+CREATE TABLE IF NOT EXISTS pleins (
+    vehicule_id INTEGER NOT NULL REFERENCES vehicules (id) ON DELETE CASCADE,
+    vu_le TEXT NOT NULL,        -- horodatage du relevé qui a montré la hausse
+    correction BLOB NOT NULL,
+    PRIMARY KEY (vehicule_id, vu_le)
 );
 CREATE INDEX IF NOT EXISTS releves_par_vehicule ON releves (vehicule_id, horodatage);
 """
@@ -155,6 +163,7 @@ INSERT INTO positions_en_clair SELECT id, latitude, longitude FROM releves WHERE
 ALTER TABLE releves DROP COLUMN latitude;
 ALTER TABLE releves DROP COLUMN longitude;
 """,
+    ("vehicules", "carburant"): "ALTER TABLE vehicules ADD COLUMN carburant TEXT",
     ("utilisateurs", "mois_positions"): "ALTER TABLE utilisateurs ADD COLUMN mois_positions INTEGER NOT NULL DEFAULT 12",
 }
 

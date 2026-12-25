@@ -34,9 +34,14 @@ export function Donnees() {
         <dl className={styles.definitions}>
           <dt>Positions, dates des trajets, carburant et autonomie</dt>
           <dd>Pendant la durée choisie, puis effacés automatiquement. Une voiture garée garde sa dernière position tant que Renault la transmet.</dd>
+          <dt>Pleins de carburant</dt>
+          <dd>
+            Pendant la même durée. Votre navigateur les estime et cherche lui-même la station : Rétro ne sait pas laquelle. Ce que
+            vous corrigez est chiffré comme vos positions.
+          </dd>
           <dt>Kilométrage</dt>
           <dd>Jusqu'à la suppression de votre compte. Après la durée choisie, il n'en reste qu'un par jour, sans heure, pour le graphique.</dd>
-          <dt>Voitures : numéro de série, modèle, énergie et image</dt>
+          <dt>Voitures : numéro de série, modèle, énergie, carburant choisi et image</dt>
           <dd>Jusqu'à la suppression de votre compte.</dd>
           <dt>Accès à My Renault</dt>
           <dd>

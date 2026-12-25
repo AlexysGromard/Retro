@@ -10,6 +10,13 @@ export const distance = (km: number) => (km < 0.1 ? 'moins de 100 m' : `${distan
 /** « 0 » ou « 12,3 » : au contraire de `distance`, ne pas avoir roulé est une réponse */
 export const kilometres = (km: number) => distances.format(km)
 
+const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
+export const prix = (n: number) => euros.format(n)
+
+const auLitre = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 3, maximumFractionDigits: 3 })
+/** Les stations affichent des millièmes d'euro */
+export const prixAuLitre = (n: number) => `${auLitre.format(n)}/L`
+
 export const heure = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 /** « vers 08:05 », arrondi à 5 minutes en dessous pour ne pas dépasser l'heure d'arrivée */
