@@ -87,7 +87,8 @@ def lire(cnx: sqlite3.Connection, vehicule: int) -> Commandes:
     ).fetchone()
     return Commandes(
         possibles=[c for c in get_args(Commande) if pilotable and c not in refusees and get_model_endpoint(modele, ADRESSES[c])],
-        attente=min(max(dates) + INTERVALLE - maintenant(), INTERVALLE) if dates else 0,
+        # Un ancien propriétaire ne doit pas savoir quand le nouveau utilise la voiture
+        attente=min(max(dates) + INTERVALLE - maintenant(), INTERVALLE) if dates and pilotable else 0,
         derniere=derniere and Derniere(derniere[0], derniere[1], _constater(derniere[2], derniere[3])),
     )
 
@@ -107,10 +108,10 @@ def demander(cnx: sqlite3.Connection, vehicule: int, commande: Commande) -> int:
 # Côté collecteur
 
 
-def demandees(cnx: sqlite3.Connection, connexion: int) -> list[tuple[int, str, Commande]]:
-    """Commandes à envoyer avec cet accès My Renault : numéro, VIN et commande."""
+def demandees(cnx: sqlite3.Connection, connexion: int) -> list[tuple[int, str, Commande, int]]:
+    """Commandes à envoyer avec cet accès My Renault : numéro, VIN, commande et date de la demande."""
     return cnx.execute(
-        "SELECT commandes.id, vin, commande FROM commandes JOIN vehicules ON vehicules.id = vehicule_id "
+        "SELECT commandes.id, vin, commande, demandee_le FROM commandes JOIN vehicules ON vehicules.id = vehicule_id "
         "JOIN connexions_renault USING (utilisateur_id) "
         "WHERE connexions_renault.id = ? AND suivi AND resultat = 'demandee' AND demandee_le >= ? ORDER BY commandes.id",
         (connexion, maintenant() - DUREE_DEMANDE),

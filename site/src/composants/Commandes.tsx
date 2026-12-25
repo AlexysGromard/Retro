@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { expliquer } from '../donnees/acces'
 import { commander, lireCommandes, secondesRestantes, type Resultat } from '../donnees/commandes'
 import type { Commande } from '../donnees/types'
@@ -26,7 +26,7 @@ const MESSAGES: Record<Resultat, string> = {
   refusee: 'Renault a refusé la commande. La voiture ne l\'a pas reçue.',
   indisponible: 'Renault ne permet pas cette commande sur cette voiture.',
   sans_reponse: 'Pas de réponse. La voiture a peut-être reçu la commande : ne recommencez que si rien ne se passe.',
-  non_envoyee: 'La commande n\'est pas partie. Vous pouvez réessayer.',
+  non_envoyee: 'La commande n\'est pas partie : Rétro n\'a pas pu joindre Renault. Vous pouvez réessayer.',
 }
 
 /** Un double clic sur une commande ne doit pas la confirmer */
@@ -125,7 +125,8 @@ export function Commandes({ vehiculeId, onEnvoyee }: { vehiculeId: number; onEnv
 /** Secondes restantes, mises à jour jusqu'à zéro. */
 function useAttente(libreLe: number) {
   const [maintenant, setMaintenant] = useState(() => Date.now())
-  useEffect(() => {
+  // Avant l'affichage : une heure ancienne ferait apparaître un instant une attente trop longue
+  useLayoutEffect(() => {
     const actualiser = () => {
       setMaintenant(Date.now())
       if (Date.now() >= libreLe) clearInterval(minuteur)

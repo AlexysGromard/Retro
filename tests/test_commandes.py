@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import aiohttp
+import faux_renault
 import pytest
 from faux_renault import MOT_DE_PASSE, personne, voiture
 from renault_api.exceptions import EndpointNotAvailableError, NotAuthenticatedException
@@ -139,6 +140,16 @@ def test_limite_partagee_entre_deux_comptes(reglages, site, renault, connecte):
         assert etat(autre)["derniere"] is None  # sans dire ce que l'autre a envoyé
 
 
+@pytest.mark.parametrize("requete", ["UPDATE vehicules SET presente = 0 WHERE id = ?", "UPDATE vehicules SET suivi = 0 WHERE id = ?"])
+def test_ancien_proprietaire_ne_voit_pas_les_commandes_du_nouveau(reglages, site, renault, connecte, requete):
+    """Il garde son historique, mais ne doit pas savoir quand l'autre est près de la voiture."""
+    with connecte(reglages.base) as vendeur:
+        associer(vendeur, renault, reglages, "bob@exemple.fr")
+        executer(reglages, requete, vendeur.voiture)
+        avant = etat(vendeur)
+        assert commander(site).status_code == 202 and etat(vendeur) == avant
+
+
 def test_demande_perimee_jamais_envoyee(reglages, site, renault, avancer):
     """Rétro était arrêté : la voiture ne doit pas klaxonner à son redémarrage."""
     commander(site, "klaxon")
@@ -226,23 +237,117 @@ def test_voiture_decochee_juste_apres_la_demande(reglages, site, renault):
 
 
 @pytest.mark.parametrize(("erreur", "attendu"), [
-    (kamereon.ForbiddenException("x", "x"), "indisponible"),
-    (kamereon.NotSupportedException("x", "x"), "indisponible"),
     (EndpointNotAvailableError("x", "x"), "indisponible"),
-    (kamereon.QuotaLimitException("x", "x"), "refusee"),
-    (kamereon.PrivacyModeOnException("x", "x"), "refusee"),
     (NotAuthenticatedException("x"), "non_envoyee"),
     (aiohttp.ClientConnectorError(None, OSError()), "non_envoyee"),
-    # Peut arriver entre Renault et la voiture, après l'envoi
-    (kamereon.InvalidUpstreamException("x", "x"), "sans_reponse"),
-    (kamereon.FailedForwardException("x", "x"), "sans_reponse"),
-    (kamereon.KamereonResponseException("x", "x"), "sans_reponse"),
     (aiohttp.ServerDisconnectedError(), "sans_reponse"),
     (TimeoutError(), "sans_reponse"),
     (ValueError("x"), "sans_reponse"),
 ])
 def test_ce_que_dit_une_erreur(erreur, attendu):
     assert collecteur.resultat_apres(erreur) == attendu
+
+
+@pytest.mark.parametrize(("code", "attendu"), [
+    ("err.func.wired.forbidden", "indisponible"),
+    ("err.func.wired.notFound", "indisponible"),
+    ("err.func.403", "indisponible"),
+    ("err.tech.501", "indisponible"),
+    # Codes que renault-api ne connaît pas
+    ("err.func.wired.not-found", "indisponible"),
+    ("err.func.wired.methodNotAllowed", "indisponible"),
+    ("err.func.wired.invalid-body-format", "refusee"),
+    ("err.func.wired.overloaded", "refusee"),
+    ("err.func.wired.unauthorized", "refusee"),
+    ("err.func.privacy.on", "refusee"),
+    ("err.func.wired.low.battery.level", "refusee"),
+    ("err.func.400", "refusee"),
+    # Peut arriver entre Renault et la voiture, après l'envoi
+    ("err.tech.500", "sans_reponse"),
+    ("err.tech.wired.kamereon-proxy", "sans_reponse"),
+    ("autre", "sans_reponse"),
+])
+def test_ce_que_dit_un_code_de_renault(reglages, site, renault, code, attendu):
+    renault.refus["horn-lights"] = code
+    collecter(reglages, prete(reglages), lambda: commander(site).status_code == 202, lambda: resultat(site) == attendu)
+
+
+def statut(site):
+    return site.get("/api/renault").json()["statut"]
+
+
+def appele(renault, nom):
+    return lambda: renault.appels[nom] > 0
+
+
+@pytest.mark.parametrize("en_pause", [False, True])
+def test_acces_ferme_decouvert_par_une_commande(reglages, site, renault, monkeypatch, en_pause):
+    """renault-api oublie alors le jeton : le relevé suivant ne verrait plus que l'accès a été fermé."""
+    monkeypatch.setattr(faux_renault, "JWT", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOiAxfQ.c2lnbmF0dXJl")  # déjà expiré, donc redemandé
+    if en_pause:
+        renault.refus["vehicles"] = "err.func.wired.overloaded"  # les relevés attendent alors plusieurs minutes
+    collecter(
+        reglages, appele(renault, "vehicles") if en_pause else prete(reglages), lambda: time.sleep(0.1),
+        lambda: renault.refus.update({"accounts.getJWT": 403005}), lambda: commander(site).status_code == 202,
+        lambda: statut(site) == "a_reconnecter",
+    )
+    assert renault.commandes == [] and etat(site)["derniere"]["resultat"] == "non_envoyee"
+
+
+def test_acces_trop_long_a_renouveler(reglages, site, renault, monkeypatch):
+    """Renault valide l'accès pour quinze minutes. Si le renouveler prend trop de temps, la personne n'attend plus."""
+    monkeypatch.setattr(faux_renault, "JWT", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOiAxfQ.c2lnbmF0dXJl")
+    monkeypatch.setattr(commandes, "DUREE_DEMANDE", 1)
+    collecter(
+        reglages, prete(reglages), lambda: time.sleep(0.2), lambda: setattr(renault, "lent", 1.5),
+        lambda: commander(site).status_code == 202, lambda: resultat(site) == "non_envoyee", lambda: time.sleep(2),
+    )
+    assert renault.commandes == []
+
+
+def test_commande_avant_la_premiere_liste(reglages, site, renault):
+    """Au redémarrage, une panne chez Renault met la recherche des voitures en pause, jusqu'à une heure."""
+    renault.refus["vehicles"] = "err.func.wired.overloaded"
+    collecter(
+        reglages, appele(renault, "vehicles"), lambda: time.sleep(0.1), renault.refus.clear,
+        lambda: commander(site).status_code == 202, lambda: resultat(site) == "envoyee",
+    )
+    assert renault.commandes == [(VIN, "lights")]
+
+
+def test_commande_sans_attendre_le_tour_des_releves(reglages, site, renault, monkeypatch):
+    """Au lancement, les comptes sont relevés l'un après l'autre, à 30 secondes d'intervalle."""
+    vrai = collecteur.suivre
+    monkeypatch.setattr(collecteur, "suivre", lambda *arguments: vrai(*arguments[:-1], 60))
+    collecter(reglages, lambda: commander(site).status_code == 202, lambda: resultat(site) == "envoyee")
+    assert not renault.appels["cockpit"]
+
+
+def test_voiture_introuvable_cherchee_une_seule_fois(reglages, site, renault):
+    renault.refus["vehicles"] = "err.func.wired.overloaded"
+    collecter(
+        reglages, appele(renault, "vehicles"), lambda: time.sleep(0.1), renault.appels.clear,
+        lambda: commander(site).status_code == 202, lambda: resultat(site) == "non_envoyee", lambda: time.sleep(0.2),
+    )
+    assert renault.appels["vehicles"] == 1 and renault.commandes == []
+
+
+def test_deux_voitures_en_meme_temps(reglages, site, renault):
+    """Renault répond lentement pour la première : la seconde n'attend pas, sinon sa demande expirerait."""
+    autre = "VF1ATEST000005678"
+    renault.comptes["alice@exemple.fr"] = personne(voiture(VIN), voiture(autre))
+    base = Base(reglages.base)
+    compte = base.utilisateurs()[site.get("/api/compte").json()["identifiant"]]
+    seconde = base.vehicule(compte, autre, "Zoé", None, None, "2026-12-01T08:00:00+00:00")
+    base.fermer()
+    collecter(
+        reglages, prete(reglages), lambda: setattr(renault, "lent", 1), lambda: commander(site).status_code == 202,
+        lambda: executer(reglages, "SELECT resultat FROM commandes") == [("en_cours",)],
+        lambda: site.post(f"/api/vehicules/{seconde}/commandes", json={"commande": "phares"}).status_code == 202,
+        lambda: executer(reglages, "SELECT resultat FROM commandes") == [("en_cours",)] * 2,
+        lambda: executer(reglages, "SELECT resultat FROM commandes") == [("envoyee",)] * 2,
+    )
+    assert sorted(renault.commandes) == [(VIN, "lights"), (autre, "lights")]
 
 
 def test_base_occupee_au_moment_de_l_envoi(reglages, site, renault, monkeypatch):

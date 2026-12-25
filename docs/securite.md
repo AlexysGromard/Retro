@@ -15,7 +15,7 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 | ENF-03 : jetons hors du navigateur, des journaux et du dépôt | `test_secrets_absents_du_journal`, `test_erreur_avec_l_adresse_complete_jamais_journalisee` ; recherche dans tout l'historique Git et dans chaque couche de l'image Docker : rien trouvé |
 | ENF-04 : accès limité à l'usage | Relecture : Rétro lit les données et n'envoie que deux commandes. Le faux Renault des tests refuse toute autre écriture. Renault ne permet pas de demander un accès réduit : **le jeton enregistré permettrait d'envoyer aussi les autres commandes.** |
 | ENF-05 : aucun relais vers Renault | La liste complète des adresses est dans `tests/test_securite.py` ; aucune ne transmet une demande libre. Seuls « phares » et « klaxon » sont acceptés : `test_commande_inconnue_refusee` |
-| ENF-06 : commandes limitées en fréquence | `tests/test_commandes.py` : une par minute et par voiture, vérifiée par le serveur, même avec huit demandes simultanées ou deux comptes ; jamais renvoyée après une erreur ou un arrêt, abandonnée après 15 secondes |
+| ENF-06 : commandes limitées en fréquence | `tests/test_commandes.py` : une par minute et par voiture, vérifiée par le serveur, même avec huit demandes simultanées ou deux comptes ; jamais renvoyée après une erreur ou un arrêt, abandonnée si elle n'est pas partie en 15 secondes. Une exception dans les limites connues. |
 | ENF-07 : HTTPS, base non exposée | `test_echanges_avec_renault_en_https` et `test_en_tetes_sur_toutes_les_reponses` ; seul le port du site est ouvert, et sur cet ordinateur seulement (`compose.yaml`). Le HTTPS du site se vérifie sur le serveur (#26). |
 | ENF-08 : passkeys et codes | `tests/test_acces.py`, `tests/test_recuperation.py`, `test_un_robot_n_empeche_pas_les_autres_de_se_connecter` |
 | ENF-09 : positions illisibles | `tests/test_positions.py` |
@@ -54,6 +54,11 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 - Dans un autre onglet resté ouvert, les trajets restent affichés jusqu'à une minute après la déconnexion.
 - La passkey n'est pas redemandée avant une commande : devant sa voiture, ce serait trop long. Une confirmation suffit, car ni
   les phares ni le klaxon n'ouvrent la voiture ou ne disent où elle est. En ajouter une autre demanderait de revoir ce choix.
+- La limite d'une commande par minute se fie aux commandes enregistrées. Si deux personnes ont accès à la même voiture et que l'une
+  supprime son compte juste après une commande, l'autre peut en envoyer une sans attendre la fin de la minute. Il faut une passkey
+  et un accès à la voiture, qui permet déjà la même chose dans l'application My Renault.
+- Deux personnes qui ont accès à la même voiture dans Rétro voient chacune que l'autre vient d'envoyer une commande : c'est la
+  même attente pour les deux. Un ancien propriétaire, lui, ne le voit pas.
 - Un même compte My Renault relié à plusieurs comptes Rétro multiplie les appels à Renault.
 
 ## Ce qui n'a pas été vérifié

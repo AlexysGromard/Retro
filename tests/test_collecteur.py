@@ -419,12 +419,12 @@ def test_compte_a_valider_chez_renault_signale_puis_repris(reglages, renault, mo
 def test_attente_qui_double_apres_chaque_refus(tmp_path, monkeypatch):
     pauses = []
 
-    async def dormir(duree):
+    async def attendre(self, duree):
         pauses.append(duree)
         if len(pauses) == 8:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(asyncio, "sleep", dormir)
+    monkeypatch.setattr(Collecteur, "attendre", attendre)
     client = FauxClient([], erreur=RenaultException("panne"))
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(Collecteur(client, ouvrir(tmp_path), 1).tourner())

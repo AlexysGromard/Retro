@@ -1,5 +1,5 @@
 // Appel de phares et klaxon (retro/commandes.py). Une commande agit sur une vraie voiture : elle n'est jamais envoyée deux fois.
-import { ApiInjoignable, envoyer } from './acces'
+import { envoyer, Refus } from './acces'
 import { lire } from './api'
 import type { Commande } from './types'
 
@@ -18,7 +18,7 @@ interface CommandesApi {
 
 export interface EtatCommandes {
   possibles: Commande[]
-  /** À l'heure de cet appareil, pour un compte à rebours juste même si son horloge ne l'est pas */
+  /** 0 si l'on peut déjà en envoyer une. À l'heure de cet appareil, pour un compte à rebours juste même si son horloge ne l'est pas */
   libreLe: number
 }
 
@@ -30,7 +30,7 @@ const lireApi = (vehiculeId: number, signal: AbortSignal) => lire<CommandesApi>(
 
 export async function lireCommandes(vehiculeId: number, signal: AbortSignal): Promise<EtatCommandes> {
   const { possibles, attente } = await lireApi(vehiculeId, signal)
-  return { possibles, libreLe: Date.now() + attente * 1000 }
+  return { possibles, libreLe: attente && Date.now() + attente * 1000 }
 }
 
 /** Secondes à attendre avant la prochaine commande, 0 si l'on peut en envoyer une. */
@@ -42,12 +42,13 @@ export async function commander(vehiculeId: number, commande: Commande): Promise
   try {
     numero = (await (await envoyer('POST', `/vehicules/${vehiculeId}/commandes`, { commande })).json()).numero
   } catch (e) {
-    // La demande est peut-être arrivée, et seule la réponse s'est perdue
-    if (e instanceof ApiInjoignable) return 'sans_reponse'
-    throw e
+    if (e instanceof Refus) throw e
+    return 'sans_reponse' // la demande est peut-être arrivée, et seule la réponse s'est perdue
   }
   const fin = Date.now() + PATIENCE_MS
-  while (Date.now() < fin) {
+  // Un téléphone en veille arrête la page : à son réveil, le délai est passé, mais le résultat est là
+  for (let derniers = 5; Date.now() < fin || derniers > 0; ) {
+    if (Date.now() >= fin) derniers--
     await new Promise((suite) => setTimeout(suite, SUIVI_MS))
     const derniere = await lireApi(vehiculeId, AbortSignal.timeout(10_000)).then((etat) => etat.derniere, () => undefined)
     if (derniere === undefined) continue // Rétro ne répond pas : relire est sans risque, contrairement à renvoyer
