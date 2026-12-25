@@ -25,13 +25,26 @@ export function ilYa(d: Date, maintenant: Date): string {
   return `il y a ${Math.floor(heures / 24)} j`
 }
 
+export const date = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', options)
+
+/** L'année n'est écrite que si ce n'est pas l'année en cours */
+const anneeSi = (d: Date, maintenant: Date) => (d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' } as const)
+
+/** « jeudi 24 décembre », « du 21 au 27 décembre » ou « décembre 2026 » */
+export function nomPeriode(pas: 'jour' | 'semaine' | 'mois', debut: Date, fin: Date, maintenant: Date): string {
+  if (pas === 'mois') return date(debut, { month: 'long', year: 'numeric' })
+  const long = { day: 'numeric', month: 'long', ...anneeSi(fin, maintenant) } as const
+  if (pas === 'jour') return date(debut, { weekday: 'long', ...long })
+  return `du ${debut.getMonth() === fin.getMonth() ? debut.getDate() : date(debut, { day: 'numeric', month: 'long' })} au ${date(fin, long)}`
+}
+
 /** « Aujourd'hui », « Hier » ou « lun. 7 déc. » */
 export function jourRelatif(d: Date, maintenant: Date): string {
   const minuit = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const ecart = Math.round((minuit(maintenant) - minuit(d)) / 86_400_000)
   if (ecart === 0) return "Aujourd'hui"
   if (ecart === 1) return 'Hier'
-  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', ...anneeSi(d, maintenant) })
 }
 
 /** « 20:25 », « hier à 20:25 » ou « lun. 7 déc. à 20:25 » */

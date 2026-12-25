@@ -18,7 +18,7 @@ const CONFIRMEE_MS = 30 * 60_000
 export const joursEntre = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / JOUR_MS)
 
 /** Minuit, heure locale, du jour de `d` décalé de `ecart` jours. */
-const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + ecart)
+export const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + ecart)
 
 /**
  * Un compteur ne recule pas : retire ce qui n'est vu qu'un moment et contredit la valeur d'avant ou d'après.
@@ -103,7 +103,7 @@ export type Pas = 'jour' | 'semaine' | 'mois'
 const BARRES: Record<Pas, number> = { jour: 14, semaine: 12, mois: 12 }
 
 /** Premier jour de la période de `d`, décalée de `ecart` périodes. Les semaines commencent le lundi. */
-function debutDe(d: Date, pas: Pas, ecart = 0): Date {
+export function debutDe(d: Date, pas: Pas, ecart = 0): Date {
   if (pas === 'jour') return minuit(d, ecart)
   if (pas === 'semaine') return minuit(d, ecart * 7 - (d.getDay() + 6) % 7)
   return new Date(d.getFullYear(), d.getMonth() + ecart, 1)
@@ -124,6 +124,17 @@ export interface Barre {
   enCours: boolean
 }
 
+/** Points de la période, précédés du dernier d'avant, d'où part son premier trajet. */
+function tranche(points: PointKilometrage[], debut: Date, fin: Date): PointKilometrage[] {
+  return points.slice(Math.max(points.findLastIndex((p) => p.jour < debut), 0), points.findLastIndex((p) => p.jour <= fin) + 1)
+}
+
+/** Kilomètres faits du premier au dernier jour, compris, d'après le compteur seul. */
+export function auCompteur(points: PointKilometrage[], debut: Date, fin: Date): number {
+  const choisis = tranche(points, debut, fin)
+  return choisis.length ? parcourusEntre(choisis) : 0
+}
+
 /**
  * Distances par jour, semaine ou mois (EF-22), de la plus ancienne à celle en cours, à partir des points de parJour().
  * Leur somme est toujours l'écart du compteur entre la veille de la première barre et le dernier relevé.
@@ -137,8 +148,7 @@ export function distances(points: PointKilometrage[], pas: Pas, maintenant: Date
     const debut = debutDe(derniereBarre, pas, i), suivante = debutDe(derniereBarre, pas, i + 1)
     if (suivante <= premierJour) continue
     const fin = minuit(suivante, -1), enCours = i === 0
-    const depart = Math.max(points.findLastIndex((p) => p.jour < debut), 0)
-    const choisis = points.slice(depart, points.findLastIndex((p) => p.jour < suivante) + 1)
+    const choisis = tranche(points, debut, fin)
     const avant = choisis[0], dernier = choisis[choisis.length - 1]
     const releve = dernier.jour >= debut
     barres.push({

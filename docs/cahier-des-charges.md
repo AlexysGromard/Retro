@@ -96,8 +96,8 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-11 | Un trajet comporte : point de départ, point d'arrivée, heure de départ et d'arrivée estimées, distance (écart de kilométrage). | M |
 | EF-12 | La carte affiche les trajets sous forme de lignes entre départ et arrivée. | M |
 | EF-13 | La carte affiche un itinéraire routier probable calculé avec un moteur de routage (OSRM). | C |
-| EF-14 | L'utilisateur peut filtrer les trajets par période (aujourd'hui, semaine, mois, plage personnalisée). | S |
-| EF-15 | Un clic sur un trajet affiche son détail (heures, distance, adresses si géocodage disponible). | S |
+| EF-14 | L'utilisateur peut filtrer les trajets par période (jour, semaine, mois, plage personnalisée) et passer à la précédente ou à la suivante. La carte, la liste et la distance totale changent ensemble. Un trajet compte le jour de son arrivée. La période est gardée dans l'adresse de la page, sans être envoyée au serveur. | S |
+| EF-15 | Un clic sur un trajet affiche son détail (heures, durée, distance, adresses si géocodage disponible). | S |
 | EF-16 | La carte affiche la position actuelle du véhicule. | M |
 
 ### 5.3 Kilométrage
