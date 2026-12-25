@@ -1,5 +1,6 @@
+import { sansErreurs as compteurSansErreurs } from './kilometrage'
 import { dureeMs, metres } from './trajets'
-import type { Coordonnees, Releve } from './types'
+import type { Coordonnees, PalierKilometrage, Releve } from './types'
 
 // Seuils à confirmer avec de vrais pleins.
 
@@ -29,6 +30,8 @@ export interface Niveau { depuis: Date; jusqua: Date; kilometrage: number | null
 export interface Plein {
   /** Relevé qui a montré la hausse. Il désigne ce plein, et ne change plus ensuite. */
   vuLe: Date
+  /** Relevé qui a montré la fin de la hausse : la jauge monte parfois en plusieurs fois */
+  finLe: Date
   avant: Niveau
   /** Niveau atteint, avec le compteur du premier relevé qui a montré la hausse */
   apres: Niveau
@@ -41,10 +44,32 @@ const kmEntre = (a: Niveau, b: Niveau) => (a.kilometrage && b.kilometrage ? Math
 /** La jauge a plus baissé que ce que la voiture a pu brûler */
 const baisseImpossible = (a: Niveau, b: Niveau) => a.litres - b.litres >= HAUSSE_L + kmEntre(a, b) * CONSOMMATION_MAX
 
+/** Des relevés ont manqué entre ces deux dates : la voiture a pu rouler, s'arrêter ou faire un plein sans qu'on le voie */
+const coupure = (vuEncoreLe: Date, vuLe: Date) => vuLe.getTime() - vuEncoreLe.getTime() > PASSAGE_MS
+
+/** Remplace un compteur faux par le dernier qui était juste : la jauge, elle, reste utile. */
+function compteurCorrige(niveaux: Niveau[]): Niveau[] {
+  const paliers: PalierKilometrage[] = []
+  const palierDe = niveaux.map(({ kilometrage, depuis, jusqua }) => {
+    if (!kilometrage) return undefined
+    if (paliers.at(-1)?.kilometrage === kilometrage) paliers[paliers.length - 1].jusqua = jusqua
+    else paliers.push({ kilometrage, depuis, jusqua })
+    return paliers.at(-1)
+  })
+  const justes = new Set(compteurSansErreurs(paliers))
+  let dernier: number | null = null
+  return niveaux.map((n, i) => {
+    const palier = palierDe[i]
+    if (!palier) return n
+    if (justes.has(palier)) dernier = palier.kilometrage
+    return { ...n, kilometrage: dernier }
+  })
+}
+
 /** Regroupe les niveaux identiques, et retire les valeurs de passage : trop hautes ou trop basses, puis corrigées aussitôt. */
 function sansErreurs(niveaux: Niveau[]): Niveau[] {
   const gardes: Niveau[] = []
-  for (const n of niveaux) {
+  for (const n of compteurCorrige(niveaux)) {
     // Du plus récent au plus ancien, un niveau après lequel tout n'aurait été qu'une erreur
     for (let i = gardes.length - 2; i >= 0 && n.depuis.getTime() - gardes[i + 1].depuis.getTime() < PASSAGE_MS; i--) {
       const dernier = gardes[gardes.length - 1]
@@ -75,11 +100,12 @@ export function detecterPleins(tous: Niveau[]): Plein[] {
     if (gareeAuPlein) dernier.resteeMs = n.jusqua.getTime() - dernier.vuLe.getTime()
     if (gareeAuPlein && n.litres > dernier.apres.litres && n.depuis.getTime() - dernier.vuLe.getTime() < PASSAGE_MS) {
       // La jauge monte en plusieurs fois
+      dernier.finLe = n.depuis
       dernier.apres = { ...dernier.apres, litres: n.litres, autonomieKm: n.autonomieKm }
       bas = n
     } else if (n.litres - bas.litres >= HAUSSE_L) {
       const avant = { ...bas, jusqua: precedent.jusqua }
-      pleins.push({ vuLe: n.depuis, avant, apres: n, resteeMs: n.jusqua.getTime() - n.depuis.getTime() })
+      pleins.push({ vuLe: n.depuis, finLe: n.depuis, avant, apres: n, resteeMs: n.jusqua.getTime() - n.depuis.getTime() })
       bas = n
     } else if (n.litres <= bas.litres || n.kilometrage !== bas.kilometrage) {
       // Sans avoir roulé, une petite hausse peut être le début d'une grande
@@ -91,11 +117,11 @@ export function detecterPleins(tous: Niveau[]): Plein[] {
 
 /**
  * Litres ajoutés, arrondis. La voiture n'envoie son niveau qu'en arrivant : on compte aussi ce qu'elle a brûlé depuis le
- * dernier relevé, d'après sa propre autonomie.
+ * dernier relevé, d'après sa propre autonomie. Sauf après une coupure : d'autres pleins ont pu passer inaperçus.
  */
-export function litresAjoutes({ avant, apres }: Plein): number {
+export function litresAjoutes({ vuLe, avant, apres }: Plein): number {
   const parKm = apres.autonomieKm ? Math.min(apres.litres / apres.autonomieKm, CONSOMMATION_MAX) : 0
-  return Math.round(apres.litres - avant.litres + kmEntre(avant, apres) * parKm)
+  return Math.round(apres.litres - avant.litres + (coupure(avant.jusqua, vuLe) ? 0 : kmEntre(avant, apres) * parKm))
 }
 
 /** Litres aux 100 km d'après la jauge, sans compter les moments où l'on a fait le plein ; null si la distance est trop courte. */
@@ -104,11 +130,9 @@ export function consommation(tous: Niveau[], pleins: Plein[]): number | null {
   let km = 0, litres = 0
   niveaux.slice(1).forEach((n, i) => {
     const avant = niveaux[i]
-    const plein = pleins.some((p) => avant.depuis >= p.avant.depuis && n.depuis <= p.vuLe)
+    const plein = pleins.some((p) => avant.depuis >= p.avant.depuis && n.depuis <= p.finLe)
     const erreur = n.litres - avant.litres >= HAUSSE_L || baisseImpossible(avant, n)
-    // Des relevés ont manqué : un plein a pu passer inaperçu
-    const coupure = n.depuis.getTime() - avant.jusqua.getTime() > PASSAGE_MS
-    if (plein || erreur || coupure) return
+    if (plein || erreur || coupure(avant.jusqua, n.depuis)) return
     km += kmEntre(avant, n)
     litres += avant.litres - n.litres
   })
@@ -122,13 +146,13 @@ export interface Arret { position: Coordonnees; arriveeLe: Date }
  * Le compteur dit quels relevés vont ensemble : le même qu'au dernier niveau bas.
  */
 export function arretDuPlein({ vuLe, avant, apres }: Plein, releves: Releve[]): Arret | null {
-  // Des relevés ont manqué : la voiture a pu s'arrêter ailleurs
-  if (!avant.kilometrage || vuLe.getTime() - avant.jusqua.getTime() > PASSAGE_MS) return null
+  if (!avant.kilometrage || coupure(avant.jusqua, vuLe)) return null
   const premier = releves.findIndex((r) => r.kilometrage === avant.kilometrage)
   if (premier < 0) return null
   const vusLe = releves[premier].depuis.getTime()
   for (const r of releves.slice(premier)) {
-    if (r.depuis > vuLe) break
+    // Déjà repartie : ce relevé montre l'arrêt suivant
+    if (r.depuis > vuLe || (r.kilometrage !== null && r.kilometrage !== avant.kilometrage)) break
     if (!r.position) continue
     const arrivee = Math.min(r.position.transmiseLe?.getTime() ?? Infinity, r.depuis.getTime())
     // Position d'avant ce trajet, que Renault n'a pas encore remplacée

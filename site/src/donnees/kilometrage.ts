@@ -24,13 +24,15 @@ export const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMon
  * Un compteur ne recule pas : retire ce qui n'est vu qu'un moment et contredit la valeur d'avant ou d'après.
  * Zéro est une valeur manquante chez Renault.
  */
-function sansErreurs(paliers: PalierKilometrage[]): PalierKilometrage[] {
+export function sansErreurs(paliers: PalierKilometrage[]): PalierKilometrage[] {
   const gardes: PalierKilometrage[] = []
   const lus = paliers.filter((p) => p.kilometrage > 0)
   lus.forEach((p, i) => {
     const passager = p.jusqua.getTime() - p.depuis.getTime() < CONFIRMEE_MS
-    const avant = gardes.at(-1)?.kilometrage ?? 0, apres = lus[i + 1]?.kilometrage ?? Infinity
-    if (!passager || (p.kilometrage >= avant && p.kilometrage <= apres)) gardes.push(p)
+    const avant = gardes.at(-1)?.kilometrage ?? 0
+    // Une valeur d'après plus basse que celle d'avant est elle-même fausse : elle ne contredit rien
+    const apres = () => lus.find((q, j) => j > i && q.kilometrage >= avant)?.kilometrage ?? Infinity
+    if (!passager || (p.kilometrage >= avant && p.kilometrage <= apres())) gardes.push(p)
   })
   return gardes
 }

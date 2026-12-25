@@ -145,7 +145,7 @@ def enregistrer(dossier: Path, jour: date, archive: bytes, *, provisoire: bool =
 def lire(chemin: Path) -> dict | None:
     try:
         return json.loads(gzip.decompress(chemin.read_bytes()))
-    except (OSError, ValueError, EOFError):
+    except (OSError, ValueError, EOFError, zlib.error):  # abîmé : comme absent, il sera remplacé
         return None
 
 

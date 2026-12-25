@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { chiffrer } from './chiffrer.test-outil'
 import { cleGardee, creerCle, fermerCorrection, garderCle, oublierCle, ouvrirCorrection, enOctets, type Cle } from './cle'
-import { chargerReservoir, completer, corriger } from './reservoir'
+import { attendSesPrix, chargerReservoir, completer, corriger } from './reservoir'
 
 const signal = new AbortController().signal
 const VU_LE = '2026-12-21T09:30:00Z'
 let cle: Cle
 let demandes: string[]
 let carburant: string
+let provisoires: string[]
 let envois: { vuLe: string; chiffree: string | null }[]
 
 beforeEach(async () => {
@@ -15,6 +16,7 @@ beforeEach(async () => {
   await garderCle(cle)
   demandes = []
   carburant = 'E10'
+  provisoires = []
   envois = []
   const niveau = (depuis: string, jusqua: string, kilometrage: number, litres: number) =>
     ({ depuis: `2026-12-21T${depuis}:00Z`, jusqua: `2026-12-21T${jusqua}:00Z`, kilometrage, litres, autonomieKm: litres * 20 })
@@ -28,6 +30,7 @@ beforeEach(async () => {
     '/api/prix/stations': () => ({ 7: [4.8501, 45.7501, '1 rue X', 'Lyon'], 8: [4.86, 45.76, '2 rue Y', 'Lyon'] }),
     '/api/prix/2026-12-21/E10': () => ({ 7: [1800, '2026-12-21T12:00'], 8: [1900, '2026-12-21T08:00'] }), // changé après l'arrêt, à 9 h 57
     '/api/prix/2026-12-21/SP98': () => ({ 8: [1900, '2026-12-21T08:00'] }),
+    '/api/prix/2026-12-21/SP95': () => ({ 7: [1500, '2026-12-21T08:00'] }),
     '/api/prix/2026-12-20/SP98': () => ({ 7: [1700, '2026-12-20T08:00'] }),
     '/api/prix/2026-12-20/E10': () => ({ 7: [1700, '2026-12-20T08:00'] }),
   }
@@ -38,7 +41,8 @@ beforeEach(async () => {
       return new Response(null, { status: 204 })
     }
     const reponse = reponses[adresse.split('?')[0]]
-    return reponse ? Response.json(reponse()) : new Response('{}', { status: 404 })
+    const headers: HeadersInit = provisoires.includes(adresse) ? { 'X-Provisoire': '1' } : {}
+    return reponse ? Response.json(reponse(), { headers }) : new Response('{}', { status: 404 })
   }))
 })
 
@@ -63,6 +67,25 @@ it("estime la station et le prix à l'heure de l'arrêt, sans dire au serveur o�
 it("trouve une station qui n'a plus ce carburant à la fin de la journée", async () => {
   carburant = 'SP98'
   expect((await lire()).plein).toMatchObject({ station: { id: '7' }, prixLitre: 1.7 })
+})
+
+it('relit les prix provisoires, et garde les autres', async () => {
+  carburant = 'SP95'
+  const jour = '/api/prix/2026-12-21/SP95'
+  provisoires = [jour]
+  await lire()
+  provisoires = []
+  await lire()
+  await lire()
+  expect(demandes.filter((d) => d === jour)).toHaveLength(2)
+})
+
+it('attend les prix qui manquent, tant que la source les a', async () => {
+  carburant = 'GPLc'
+  const { reservoir, plein } = await lire()
+  const attend = (jour: string, p = plein, r = reservoir) => attendSesPrix(p, r, new Date(jour))
+  expect([attend('2026-12-22'), attend('2027-02-22')]).toEqual([true, false])
+  expect([attend('2026-12-22', { ...plein, prixConnus: true }), attend('2026-12-22', plein, { ...reservoir, carburant: null })]).toEqual([false, false])
 })
 
 it('relit une correction, que le serveur reçoit fermée', async () => {

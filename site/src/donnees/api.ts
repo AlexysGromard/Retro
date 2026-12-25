@@ -22,11 +22,14 @@ const JOURS_PAR_LOT = 31
 /** Relevés lus avant et après une période, pour ne pas couper le trajet qui la touche */
 const JOURS_DE_MARGE = 1
 
-export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
+export async function lire<T>(chemin: string, signal: AbortSignal, surEntetes?: (entetes: Headers) => void): Promise<T> {
   let reponse: Response
   try {
     reponse = await fetch(`/api${chemin}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(DELAI_MS)]) })
-    if (reponse.ok) return await reponse.json() as T
+    if (reponse.ok) {
+      surEntetes?.(reponse.headers)
+      return await reponse.json() as T
+    }
   } catch {
     throw new ErreurApi()
   }

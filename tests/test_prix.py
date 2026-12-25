@@ -104,6 +104,16 @@ def test_station_fermee_encore_connue(tmp_path):
     assert {n: s[3] for n, s in ouvrir(dossier / "stations.json.gz").items()} == {"69000001": "LYON", "69000002": "LYON"}
 
 
+def test_liste_des_stations_abimee_remplacee(tmp_path):
+    dossier = tmp_path / "prix"
+    prix.enregistrer(dossier, JOUR, archive(STATION))
+    stations = dossier / "stations.json.gz"
+    abimee = stations.read_bytes()
+    stations.write_bytes(abimee[:10] + b"\xff" * 20 + abimee[30:])
+    prix.enregistrer(dossier, JOUR + timedelta(days=1), archive(STATION))
+    assert list(ouvrir(stations)) == ["69000001"]
+
+
 def test_anciens_prix_retires(tmp_path):
     dossier = tmp_path / "prix"
     for nom in ("2024-01-01", "2024-01-01-provisoire", "en-cours-abc", "2025-12-23"):
@@ -218,6 +228,9 @@ def test_prix_donnes_pour_la_france_entiere(tmp_path, connecte):
     prix.enregistrer(tmp_path / "prix", JOUR, archive(STATION))
     assert api.get("/api/prix/stations").json() == {"69000001": [4.8467, 45.7485, "1 rue de l'Exemple", "LYON"]}
     assert api.get("/api/prix/2026-12-23/E10").json() == {"69000001": [1789, "2026-12-23T08:30"]}
+    assert "X-Provisoire" not in api.get("/api/prix/2026-12-23/E10").headers
+    prix.enregistrer(tmp_path / "prix", JOUR + timedelta(days=2), archive(STATION), provisoire=True)
+    assert "X-Provisoire" in api.get("/api/prix/2026-12-25/E10").headers  # le site ne doit pas le garder
     (tmp_path / "prix" / "2026-12-23" / "SP98.json.gz").write_bytes(b"")  # coupure de courant pendant l'écriture
     assert api.get("/api/prix/2026-12-23/SP98").status_code == 404
     assert [api.get(f"/api/prix/{chemin}").status_code for chemin in ("2026-12-23/Kerosene", "..%2f..%2fb/E10", "2026-12-24/E10")] == [422, 404, 404]

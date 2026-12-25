@@ -172,10 +172,13 @@ def lire_position(ligne: sqlite3.Row) -> Position | None:
 
 def prix_ranges(chemin: Path | None) -> Response:
     """Fichier déjà compressé (retro/prix.py), que le navigateur ouvre lui-même."""
+    entetes = {"Content-Encoding": "gzip"}
+    if chemin and chemin.parent.name.endswith("-provisoire"):
+        entetes["X-Provisoire"] = "1"  # le site le relira
     try:
         contenu = chemin.read_bytes() if chemin else b""
         if gzip.decompress(contenu):  # vide ou abîmé : comme absent, sinon il bloquerait l'affichage de tous les pleins
-            return Response(contenu, media_type="application/json", headers={"Content-Encoding": "gzip"})
+            return Response(contenu, media_type="application/json", headers=entetes)
     except (OSError, EOFError, zlib.error):
         pass
     raise HTTPException(404, "Prix inconnus")

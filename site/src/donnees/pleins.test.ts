@@ -63,8 +63,19 @@ describe('detecterPleins', () => {
 
   it("compte sans l'autonomie ni le compteur", () => {
     const [avant, apres] = niveaux(['08:00', 100, 9], ['09:00', 120, 39])
-    expect(litresAjoutes({ vuLe: apres.depuis, resteeMs: 0, avant, apres: { ...apres, autonomieKm: null } })).toBe(30)
-    expect(litresAjoutes({ vuLe: apres.depuis, resteeMs: 0, avant: { ...avant, kilometrage: null }, apres })).toBe(30)
+    const plein = { vuLe: apres.depuis, finLe: apres.depuis, resteeMs: 0 }
+    expect(litresAjoutes({ ...plein, avant, apres: { ...apres, autonomieKm: null } })).toBe(30)
+    expect(litresAjoutes({ ...plein, avant: { ...avant, kilometrage: null }, apres })).toBe(30)
+  })
+
+  it("ne compte pas la route faite pendant que Rétro ne relevait rien : d'autres pleins ont pu y être faits", () => {
+    const coupe = niveaux(['08:00', 100, 10], ['20:00', 1900, 40])
+    coupe[0].jusqua = a('08:10')
+    expect(detecterPleins(coupe).map(litresAjoutes)).toEqual([30])
+  })
+
+  it('ignore un compteur faux pendant un moment', () => {
+    expect(vus(['08:00', 100, 10], ['09:00', 9000, 40], ['09:05', 100, 40])).toEqual([['09:00', 30]])
   })
 })
 
@@ -80,6 +91,14 @@ describe('consommation', () => {
 
   it('ignore une valeur de passage, dans les deux sens', () => {
     expect(moyenne(niveaux(['08:00', 100, 30], ['10:00', 300, 20], ['10:05', 300, 45], ['10:10', 300, 20], ['12:00', 400, 15]))).toBeCloseTo(5)
+  })
+
+  it('ignore toute la hausse quand la jauge monte en plusieurs fois', () => {
+    expect(moyenne(niveaux(['06:00', 100, 30], ['08:00', 300, 20], ['09:00', 300, 40], ['09:05', 300, 43], ['11:00', 400, 38]))).toBeCloseTo(5)
+  })
+
+  it.each([3000, 30])('ignore un compteur faux pendant un moment : %i km', (faux) => {
+    expect(moyenne(niveaux(['08:00', 100, 30], ['10:00', 300, 20], ['10:05', faux, 20], ['10:10', 300, 20], ['12:00', 400, 15]))).toBeCloseTo(5)
   })
 
   it('se tait sur une courte distance', () => {
@@ -115,6 +134,13 @@ describe('arretDuPlein', () => {
   it('trouve aussi la station quand la jauge monte en plusieurs fois', () => {
     const lent = niveaux(['06:00', 100, 10], ['09:00', 120, 9], ['09:05', 120, 11], ['09:45', 120, 38])
     expect(chercher(lent, [releve('09:00', '09:45', 120, STATION)])?.position).toEqual(STATION)
+  })
+
+  it("ne prend pas l'arrivée suivante si la position de la station n'est jamais venue", () => {
+    const tard = niveaux(['06:00', 100, 10], ['09:00', 120, 9], ['09:35', 130, 38])
+    const ensuite = releve('09:30', '09:35', 130, MAISON, '09:28')
+    expect(chercher(tard, [releve('09:00', '09:25', 120, null), ensuite])).toBeNull()
+    expect(chercher(tard, [releve('06:00', '08:55', 100, MAISON, '06:00'), releve('09:00', '09:25', 120, MAISON, '06:00'), ensuite])).toBeNull()
   })
 
   it('ne dit rien si la voiture est restée garée longtemps', () => {

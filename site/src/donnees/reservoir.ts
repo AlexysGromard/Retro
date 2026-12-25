@@ -40,18 +40,18 @@ export async function chargerReservoir(vehiculeId: number, signal: AbortSignal):
 
 const SUITE_MS = 30 * 60_000
 
-/** Fichiers déjà lus : ils sont publics, et ceux des jours terminés ne changent plus */
+/** Fichiers déjà lus : ils sont publics, et ne changent plus, sauf ceux que l'API dit provisoires */
 const lus = new Map<string, Promise<unknown>>()
 
 /** null si Rétro n'a pas (encore) ce fichier */
-async function lireUneFois<T>(chemin: string, garder: boolean): Promise<T | null> {
+async function lireUneFois<T>(chemin: string): Promise<T | null> {
   // Sans le signal de l'appelant : un autre plein attend peut-être la même réponse
-  const demande = lus.get(chemin) as Promise<T> | undefined ?? lire<T>(chemin, new AbortController().signal)
+  const demande = lus.get(chemin) as Promise<T> | undefined ?? lire<T>(chemin, new AbortController().signal, (entetes) => {
+    if (entetes.has('X-Provisoire')) lus.delete(chemin)
+  })
   lus.set(chemin, demande)
   try {
-    const contenu = await demande
-    if (!garder) lus.delete(chemin)
-    return contenu
+    return await demande
   } catch (erreur) {
     lus.delete(chemin)
     if (erreur instanceof ErreurApi && erreur.statut === 404) return null
@@ -59,7 +59,7 @@ async function lireUneFois<T>(chemin: string, garder: boolean): Promise<T | null
   }
 }
 
-const lirePrix = (jour: string, carburant: Carburant) => lireUneFois<Prix>(`/prix/${jour}/${carburant}`, jour < aParis(new Date()).slice(0, 10))
+const lirePrix = (jour: string, carburant: Carburant) => lireUneFois<Prix>(`/prix/${jour}/${carburant}`)
 
 export interface PleinComplet extends Depense {
   plein: Plein
@@ -84,7 +84,7 @@ export async function completer(vehiculeId: number, plein: Plein, { carburant, c
 
   const jour = aParis(le).slice(0, 10)
   const [stations, duJour, deLaVeille] = await Promise.all([
-    lireUneFois<Stations>('/prix/stations', true), lirePrix(jour, carburant), lirePrix(veille(jour), carburant),
+    lireUneFois<Stations>('/prix/stations'), lirePrix(jour, carburant), lirePrix(veille(jour), carburant),
   ])
   if (!stations) return sans
   // Une station qui n'a plus ce carburant le soir manque au fichier du jour : celui de la veille la connaît encore
@@ -97,6 +97,13 @@ export async function completer(vehiculeId: number, plein: Plein, { carburant, c
   const affiche = station && prixAffiche(station.id, le, duJour, deLaVeille)
   return { ...sans, station, prixConnus: Boolean(duJour ?? deLaVeille), proches: lieu.proches, ...depense(litres, affiche, correction) }
 }
+
+/** La source garde les prix 30 jours : au-delà, ceux qui manquent ne viendront plus */
+const PRIX_DISPONIBLES_MS = 30 * 86_400_000
+
+/** Rétro n'a pas encore téléchargé les prix de ce jour-là : il faudra relire ce plein. */
+export const attendSesPrix = ({ le, prixConnus }: PleinComplet, { carburant }: Reservoir, maintenant: Date) =>
+  carburant !== null && !prixConnus && maintenant.getTime() - le.getTime() < PRIX_DISPONIBLES_MS
 
 export async function choisirCarburant(vehiculeId: number, carburant: Carburant): Promise<void> {
   await envoyer('PUT', `/vehicules/${vehiculeId}/carburant`, { carburant })
