@@ -58,7 +58,8 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
   supprime son compte juste après une commande, l'autre peut en envoyer une sans attendre la fin de la minute. Il faut une passkey
   et un accès à la voiture, qui permet déjà la même chose dans l'application My Renault.
 - Deux personnes qui ont accès à la même voiture dans Rétro voient chacune que l'autre vient d'envoyer une commande : c'est la
-  même attente pour les deux. Un ancien propriétaire, lui, ne le voit pas.
+  même attente pour les deux. Un ancien propriétaire ne le voit plus dès que Rétro a relu la liste de ses voitures, une fois par
+  jour.
 - Un même compte My Renault relié à plusieurs comptes Rétro multiplie les appels à Renault.
 
 ## Ce qui n'a pas été vérifié

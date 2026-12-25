@@ -96,7 +96,7 @@ def resultat_apres(exc: Exception) -> commandes.Resultat:
     if code.startswith(CODES_REFUS):
         return "refusee"
     # La connexion à Renault n'a pas pu s'ouvrir, ou il a fermé l'accès : rien n'est parti
-    if isinstance(exc, (aiohttp.ClientConnectorError, GigyaException, NotAuthenticatedException)):
+    if isinstance(exc, (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError, GigyaException, NotAuthenticatedException)):
         return "non_envoyee"
     return "sans_reponse"
 
@@ -112,6 +112,8 @@ class Collecteur:
         self.prochains: dict[str, float] = {}  # par VIN. Gardé si la voiture est décochée puis recochée.
         self.sans_donnees: set[str] = set()
         self.essayees: set[str] = set()  # depuis la dernière liste terminée
+        self.trouvees: dict = {}  # par VIN, pour une commande demandée avant la première liste
+        self.prochaine_recherche = 0.0
         self.ferme = asyncio.Event()  # Renault a fermé l'accès, vu par un relevé ou par une commande
         self.illustrees: set[str] = set()  # image déjà cherchée depuis cette liste
 
@@ -156,6 +158,7 @@ class Collecteur:
             if not self.base.existe(self.connexion):
                 return True
             self.essayees.add(vin)  # après un quota dépassé, on continue avec les suivantes
+        self.trouvees = {}
         self.vehicules, self.sans_donnees, self.essayees, self.illustrees = vehicules, set(), set(), set()
         self.base.noter_liste(self.connexion, maintenant())
         journal.info("Compte %d : %d véhicule(s) chez Renault", self.utilisateur, len(vehicules))
@@ -282,44 +285,58 @@ class Collecteur:
 
     async def chercher(self, vin: str):
         """La voiture à commander, même si une panne a repoussé la lecture de la liste."""
-        if vin in self.vehicules:
-            return self.vehicules[vin]
-        panne: Exception = LookupError("voiture absente de My Renault")
-        for compte in await self.client.get_api_accounts():
-            try:
-                for vehicule in await compte.get_api_vehicles():
-                    if vehicule.vin == vin:
-                        return vehicule
-            except POUR_TOUT_LE_COMPTE:
-                raise
-            except Exception as exc:
-                panne = exc
-        raise panne
+        if vehicule := self.vehicules.get(vin) or self.trouvees.get(vin):
+            return vehicule
+        horloge = asyncio.get_running_loop().time
+        if horloge() < self.prochaine_recherche:
+            raise LookupError("recherche en pause")
+        try:
+            panne: Exception = LookupError("voiture absente de My Renault")
+            for compte in await self.client.get_api_accounts():
+                try:
+                    self.trouvees |= {v.vin: v for v in await compte.get_api_vehicles()}
+                except POUR_TOUT_LE_COMPTE:
+                    raise
+                except Exception as exc:
+                    panne = exc
+                if vin in self.trouvees:
+                    return self.trouvees[vin]
+            raise panne
+        except Exception:
+            # Une commande qui n'est pas partie peut être redemandée aussitôt : ne pas appeler Renault à chaque clic
+            self.prochaine_recherche = horloge() + PREMIERE_PAUSE
+            raise
 
     async def commander(self, vin: str, numero: int, commande: commandes.Commande, demandee_le: int) -> None:
         """Envoie une commande une seule fois, sans jamais réessayer : la voiture a pu la recevoir malgré une erreur."""
         resultat: commandes.Resultat = "non_envoyee"
         try:
-            # Tout ce qui peut être lent avant l'envoi : trop tard, la personne n'attend plus
-            async with asyncio.timeout(demandee_le + commandes.DUREE_DEMANDE - time.time()):
+            # Tout ce qui peut être lent avant l'envoi. Ensuite, il reste à ouvrir la connexion : la voiture ne doit rien
+            # recevoir plus de DUREE_DEMANDE après la demande.
+            limite = demandee_le + commandes.DUREE_DEMANDE - commandes.DELAI_CONNEXION
+            async with asyncio.timeout(limite - time.time()):
                 vehicule = await self.chercher(vin)
                 await vehicule.get_details()
                 await self.client.session._get_jwt()  # valable 15 minutes, puis redemandé à Renault
-            try:
+            # Le délai ci-dessus ne coupe rien si tout était déjà prêt
+            if time.time() > limite:
+                raise TimeoutError
+            if self.base.a_relever(self.connexion, vin):  # la voiture a pu être décochée entre-temps
+                resultat = "sans_reponse"  # si Rétro s'arrête pendant l'envoi
                 async with asyncio.timeout(commandes.DELAI_RENAULT):
                     await (vehicule.start_lights() if commande == "phares" else vehicule.start_horn())
                 resultat = "envoyee"
-            except Exception as exc:
-                resultat = resultat_apres(exc)
-                raise
         except Exception as exc:
+            if resultat == "sans_reponse":
+                resultat = resultat_apres(exc)
             journal.warning("Compte %d : commande non confirmée (%s)", self.utilisateur, resumer(exc))
             if code_gigya(exc) in SESSION_FERMEE:
                 self.ferme.set()
-        try:
-            commandes.noter(self.base.cnx, numero, resultat)
-        except sqlite3.Error as exc:
-            journal.warning("Base indisponible (%s)", exc)
+        finally:
+            try:
+                commandes.noter(self.base.cnx, numero, resultat)
+            except sqlite3.Error as exc:
+                journal.warning("Base indisponible (%s)", exc)
 
     async def ecouter(self) -> None:
         """Envoie les commandes demandées sur le site, à côté des relevés, qui peuvent être en pause."""
@@ -386,8 +403,9 @@ class Collecteur:
 
 
 async def suivre(base: Base, utilisateur: int, connexion: int, acces: dict, intervalle: int, decalage: float) -> None:
+    delais = aiohttp.ClientTimeout(total=30, connect=commandes.DELAI_CONNEXION)
     # Une session par compte : aucun cookie de Renault n'est partagé entre deux personnes
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
+    async with aiohttp.ClientSession(timeout=delais) as web:
         client = RenaultClient(websession=web, locale=acces["locale"])
         client.session.set_login_token(acces["login_token"])
         collecteur = Collecteur(client, base, utilisateur, connexion, intervalle)

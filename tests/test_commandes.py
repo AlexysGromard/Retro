@@ -188,6 +188,10 @@ def test_arret_pendant_l_envoi(reglages, site, renault, avancer):
         reglages, prete(reglages), lambda: setattr(renault, "lent", 1), lambda: commander(site).status_code == 202,
         lambda: executer(reglages, "SELECT resultat FROM commandes") == [("en_cours",)],
     )
+    # Arrêt propre : noté aussitôt
+    assert resultat(site) == "sans_reponse"
+    # Panne de courant : rien n'a pu être noté
+    executer(reglages, "UPDATE commandes SET resultat = 'en_cours'")
     assert resultat(site) == "en_attente"
     renault.lent = 0
     time.sleep(1.1)
@@ -240,6 +244,8 @@ def test_voiture_decochee_juste_apres_la_demande(reglages, site, renault):
     (EndpointNotAvailableError("x", "x"), "indisponible"),
     (NotAuthenticatedException("x"), "non_envoyee"),
     (aiohttp.ClientConnectorError(None, OSError()), "non_envoyee"),
+    (aiohttp.ConnectionTimeoutError(), "non_envoyee"),
+    (aiohttp.SocketTimeoutError(), "sans_reponse"),
     (aiohttp.ServerDisconnectedError(), "sans_reponse"),
     (TimeoutError(), "sans_reponse"),
     (ValueError("x"), "sans_reponse"),
@@ -298,6 +304,7 @@ def test_acces_trop_long_a_renouveler(reglages, site, renault, monkeypatch):
     """Renault valide l'accès pour quinze minutes. Si le renouveler prend trop de temps, la personne n'attend plus."""
     monkeypatch.setattr(faux_renault, "JWT", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOiAxfQ.c2lnbmF0dXJl")
     monkeypatch.setattr(commandes, "DUREE_DEMANDE", 1)
+    monkeypatch.setattr(commandes, "DELAI_CONNEXION", 0)
     collecter(
         reglages, prete(reglages), lambda: time.sleep(0.2), lambda: setattr(renault, "lent", 1.5),
         lambda: commander(site).status_code == 202, lambda: resultat(site) == "non_envoyee", lambda: time.sleep(2),
@@ -330,6 +337,67 @@ def test_voiture_introuvable_cherchee_une_seule_fois(reglages, site, renault):
         lambda: commander(site).status_code == 202, lambda: resultat(site) == "non_envoyee", lambda: time.sleep(0.2),
     )
     assert renault.appels["vehicles"] == 1 and renault.commandes == []
+
+
+def test_pas_de_recherche_a_chaque_clic(reglages, site, renault):
+    """Renault demande d'attendre : une commande qui n'est pas partie peut être redemandée, sans l'appeler à chaque fois."""
+    renault.refus["vehicles"] = "err.func.wired.overloaded"
+
+    def redemander():
+        assert commander(site).status_code == 202
+        while resultat(site) == "en_attente":
+            time.sleep(0.02)
+
+    collecter(reglages, appele(renault, "vehicles"), lambda: time.sleep(0.1), renault.appels.clear, redemander, redemander, redemander)
+    assert renault.appels["vehicles"] == 1 and renault.commandes == []
+
+
+def test_voiture_trouvee_une_fois_pour_toutes(reglages, site, renault):
+    renault.refus["vehicles"] = "err.func.wired.overloaded"
+    collecter(
+        reglages, appele(renault, "vehicles"), lambda: time.sleep(0.1), renault.refus.clear, renault.appels.clear,
+        lambda: commander(site).status_code == 202, lambda: resultat(site) == "envoyee",
+        lambda: executer(reglages, "UPDATE commandes SET demandee_le = demandee_le - 60") and None,
+        lambda: commander(site).status_code == 202, lambda: resultat(site) == "envoyee",
+    )
+    assert renault.appels["vehicles"] == 1 and len(renault.commandes) == 2
+
+
+def ralentir_la_preparation(monkeypatch, pendant):
+    vraie = collecteur.Collecteur.chercher
+
+    async def chercher(self, vin):
+        vehicule = await vraie(self, vin)
+        await asyncio.to_thread(pendant)
+        return vehicule
+
+    monkeypatch.setattr(collecteur.Collecteur, "chercher", chercher)
+
+
+def test_voiture_decochee_pendant_la_preparation(reglages, site, renault, monkeypatch):
+    ralentir_la_preparation(monkeypatch, lambda: executer(reglages, "UPDATE vehicules SET suivi = 0"))
+    collecter(reglages, prete(reglages), lambda: commander(site).status_code == 202, lambda: resultat(site) == "non_envoyee")
+    assert renault.commandes == []
+
+
+def test_arret_pendant_la_preparation(reglages, site, renault, monkeypatch):
+    ralentir_la_preparation(monkeypatch, lambda: time.sleep(0.5))
+    collecter(
+        reglages, prete(reglages), lambda: commander(site).status_code == 202,
+        lambda: executer(reglages, "SELECT resultat FROM commandes") == [("en_cours",)],
+    )
+    assert executer(reglages, "SELECT resultat FROM commandes") == [("non_envoyee",)] and renault.commandes == []
+
+
+def test_base_occupee_trop_longtemps(reglages, site, renault, monkeypatch, avancer):
+    """La demande a été prise à temps, mais l'écrire a pris du retard. Tout est déjà prêt : seule l'heure l'arrête."""
+    prendre = commandes.prendre
+    monkeypatch.setattr(commandes, "prendre", lambda *arguments: (prendre(*arguments), avancer(commandes.DUREE_DEMANDE))[0])
+    collecter(
+        reglages, prete(reglages), lambda: time.sleep(0.2), lambda: commander(site).status_code == 202,
+        lambda: executer(reglages, "SELECT resultat FROM commandes") == [("non_envoyee",)],
+    )
+    assert renault.commandes == []
 
 
 def test_deux_voitures_en_meme_temps(reglages, site, renault):

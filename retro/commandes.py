@@ -24,8 +24,10 @@ Resultat = Literal["en_attente", "envoyee", "refusee", "indisponible", "sans_rep
 ADRESSES: dict[Commande, str] = {"phares": "actions/lights-start", "klaxon": "actions/horn-start"}
 
 INTERVALLE = 60
-# Le collecteur regarde chaque seconde. Au-delà, la personne n'attend plus.
+# Le collecteur regarde chaque seconde. Au-delà, la personne n'attend plus : rien ne doit partir.
 DUREE_DEMANDE = 15
+# Pour ouvrir la connexion à Renault, compris dans la durée ci-dessus
+DELAI_CONNEXION = 5
 DELAI_RENAULT = 30
 # Renault a dit que la voiture n'accepte pas cette commande : ne plus la proposer pendant une semaine
 DUREE_REFUS = 7 * 24 * 3600
