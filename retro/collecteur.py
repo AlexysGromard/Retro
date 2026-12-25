@@ -302,7 +302,7 @@ class Collecteur:
                 if vin in self.trouvees:
                     return self.trouvees[vin]
             raise panne
-        except Exception:
+        except (Exception, asyncio.CancelledError):  # coupée aussi quand Renault est trop lent
             # Une commande qui n'est pas partie peut être redemandée aussitôt : ne pas appeler Renault à chaque clic
             self.prochaine_recherche = horloge() + PREMIERE_PAUSE
             raise

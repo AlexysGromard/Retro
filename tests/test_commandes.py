@@ -352,6 +352,25 @@ def test_pas_de_recherche_a_chaque_clic(reglages, site, renault):
     assert renault.appels["vehicles"] == 1 and renault.commandes == []
 
 
+def test_pas_de_recherche_a_chaque_clic_si_renault_est_lent(reglages, site, renault, monkeypatch):
+    """La recherche est coupée quand la personne n'attend plus, ce qui n'est pas une erreur comme les autres."""
+    renault.refus["vehicles"] = "err.func.wired.overloaded"
+    monkeypatch.setattr(commandes, "DUREE_DEMANDE", 2)
+    monkeypatch.setattr(commandes, "DELAI_CONNEXION", 0)
+
+    def redemander():
+        assert commander(site).status_code == 202
+        while executer(reglages, "SELECT resultat FROM commandes ORDER BY id DESC LIMIT 1")[0][0] in ("demandee", "en_cours"):
+            time.sleep(0.02)
+        assert resultat(site) == "non_envoyee"
+
+    collecter(
+        reglages, appele(renault, "vehicles"), lambda: time.sleep(0.1), renault.appels.clear, renault.refus.clear,
+        lambda: setattr(renault, "lent", 4), redemander, redemander,
+    )
+    assert renault.commandes == [] and sum(n for nom, n in renault.appels.items() if nom != "accounts.getJWT") <= 1
+
+
 def test_voiture_trouvee_une_fois_pour_toutes(reglages, site, renault):
     renault.refus["vehicles"] = "err.func.wired.overloaded"
     collecter(
