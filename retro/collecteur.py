@@ -2,11 +2,12 @@
 
     uv run python -m retro.collecteur
 
-Lecture seule : il n'envoie jamais de commande aux véhicules. Les journaux ne
-contiennent ni position ni VIN complet.
+Il n'envoie aux véhicules que l'appel de phares et le klaxon, et seulement quand leur propriétaire vient de le demander
+sur le site (retro/commandes.py). Les journaux ne contiennent ni position ni VIN complet.
 """
 
 import asyncio
+import contextlib
 import logging
 import signal
 import sqlite3
@@ -20,13 +21,14 @@ from renault_api.gigya.exceptions import GigyaException
 from renault_api.kamereon.exceptions import (
     AccessDeniedException,
     ForbiddenException,
+    KamereonResponseException,
     NotSupportedException,
     QuotaLimitException,
     ResourceNotFoundException,
 )
 from renault_api.renault_client import RenaultClient
 
-from retro import image
+from retro import commandes, image
 from retro.base import Base, Etat
 from retro.coffre import Coffre, CoffreError
 from retro.prix import dossier_des_prix, suivre_les_prix
@@ -40,6 +42,8 @@ journal = logging.getLogger("retro.collecteur")
 DELAI_LISTE = 24 * 3600
 # La base est relue souvent pour réagir vite à une connexion ou à un choix. Renault n'est pas sollicité pour autant.
 DELAI_BASE = 5
+# Une personne attend devant sa voiture
+DELAI_COMMANDES = 1
 # Entre les comptes, au lancement : leurs relevés restent ensuite décalés (ENF-10)
 DECALAGE = 30
 # Après une panne ou un refus, l'attente double à chaque fois
@@ -64,6 +68,10 @@ INDISPONIBLE = (
     NotSupportedException,
     ResourceNotFoundException,
 )
+# Même refus sous des noms que renault-api ne connaît pas, vus sur d'autres modèles
+CODES_INDISPONIBLE = ("err.func.wired.not-found", "err.func.wired.methodNotAllowed")
+# Renault refuse la demande elle-même. Ses pannes (« err.tech. ») laissent un doute : elles peuvent arriver après l'envoi.
+CODES_REFUS = "err.func."
 # Véhicule sans services connectés ; renault-api n'a pas d'exception dédiée
 CODE_NON_CONNECTE = "lkcd-authorization.failure"
 
@@ -80,6 +88,19 @@ def indisponible(exc: Exception) -> bool:
     return isinstance(exc, INDISPONIBLE) or CODE_NON_CONNECTE in resumer(exc)
 
 
+def resultat_apres(exc: Exception) -> commandes.Resultat:
+    """Ce que l'on sait d'une commande quand l'envoi a échoué. Dans le doute, la voiture l'a peut-être reçue."""
+    code = exc.error_code or "" if isinstance(exc, KamereonResponseException) else ""
+    if indisponible(exc) or code in CODES_INDISPONIBLE:
+        return "indisponible"
+    if code.startswith(CODES_REFUS):
+        return "refusee"
+    # La connexion à Renault n'a pas pu s'ouvrir, ou il a fermé l'accès : rien n'est parti
+    if isinstance(exc, (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError, GigyaException, NotAuthenticatedException)):
+        return "non_envoyee"
+    return "sans_reponse"
+
+
 class Collecteur:
     """Relève les voitures choisies par un compte Rétro, avec un accès My Renault."""
 
@@ -91,6 +112,9 @@ class Collecteur:
         self.prochains: dict[str, float] = {}  # par VIN. Gardé si la voiture est décochée puis recochée.
         self.sans_donnees: set[str] = set()
         self.essayees: set[str] = set()  # depuis la dernière liste terminée
+        self.trouvees: dict = {}  # par VIN, pour une commande demandée avant la première liste
+        self.prochaine_recherche = 0.0
+        self.ferme = asyncio.Event()  # Renault a fermé l'accès, vu par un relevé ou par une commande
         self.illustrees: set[str] = set()  # image déjà cherchée depuis cette liste
 
     async def lister(self) -> bool:
@@ -134,6 +158,7 @@ class Collecteur:
             if not self.base.existe(self.connexion):
                 return True
             self.essayees.add(vin)  # après un quota dépassé, on continue avec les suivantes
+        self.trouvees = {}
         self.vehicules, self.sans_donnees, self.essayees, self.illustrees = vehicules, set(), set(), set()
         self.base.noter_liste(self.connexion, maintenant())
         journal.info("Compte %d : %d véhicule(s) chez Renault", self.utilisateur, len(vehicules))
@@ -258,13 +283,85 @@ class Collecteur:
                 journal.warning("Relevé impossible (%s), nouvel essai au prochain cycle", resumer(exc))
         return appele
 
+    async def chercher(self, vin: str):
+        """La voiture à commander, même si une panne a repoussé la lecture de la liste."""
+        if vehicule := self.vehicules.get(vin) or self.trouvees.get(vin):
+            return vehicule
+        horloge = asyncio.get_running_loop().time
+        if horloge() < self.prochaine_recherche:
+            raise LookupError("recherche en pause")
+        try:
+            panne: Exception = LookupError("voiture absente de My Renault")
+            for compte in await self.client.get_api_accounts():
+                try:
+                    self.trouvees |= {v.vin: v for v in await compte.get_api_vehicles()}
+                except POUR_TOUT_LE_COMPTE:
+                    raise
+                except Exception as exc:
+                    panne = exc
+                if vin in self.trouvees:
+                    return self.trouvees[vin]
+            raise panne
+        except (Exception, asyncio.CancelledError):  # coupée aussi quand Renault est trop lent
+            # Une commande qui n'est pas partie peut être redemandée aussitôt : ne pas appeler Renault à chaque clic
+            self.prochaine_recherche = horloge() + PREMIERE_PAUSE
+            raise
+
+    async def commander(self, vin: str, numero: int, commande: commandes.Commande, demandee_le: int) -> None:
+        """Envoie une commande une seule fois, sans jamais réessayer : la voiture a pu la recevoir malgré une erreur."""
+        resultat: commandes.Resultat = "non_envoyee"
+        try:
+            # Tout ce qui peut être lent avant l'envoi. Ensuite, il reste à ouvrir la connexion : la voiture ne doit rien
+            # recevoir plus de DUREE_DEMANDE après la demande.
+            limite = demandee_le + commandes.DUREE_DEMANDE - commandes.DELAI_CONNEXION
+            async with asyncio.timeout(limite - time.time()):
+                vehicule = await self.chercher(vin)
+                await vehicule.get_details()
+                await self.client.session._get_jwt()  # valable 15 minutes, puis redemandé à Renault
+            # Le délai ci-dessus ne coupe rien si tout était déjà prêt
+            if time.time() > limite:
+                raise TimeoutError
+            if self.base.a_relever(self.connexion, vin):  # la voiture a pu être décochée entre-temps
+                resultat = "sans_reponse"  # si Rétro s'arrête pendant l'envoi
+                async with asyncio.timeout(commandes.DELAI_RENAULT):
+                    await (vehicule.start_lights() if commande == "phares" else vehicule.start_horn())
+                resultat = "envoyee"
+        except Exception as exc:
+            if resultat == "sans_reponse":
+                resultat = resultat_apres(exc)
+            journal.warning("Compte %d : commande non confirmée (%s)", self.utilisateur, resumer(exc))
+            if code_gigya(exc) in SESSION_FERMEE:
+                self.ferme.set()
+        finally:
+            try:
+                commandes.noter(self.base.cnx, numero, resultat)
+            except sqlite3.Error as exc:
+                journal.warning("Base indisponible (%s)", exc)
+
+    async def ecouter(self) -> None:
+        """Envoie les commandes demandées sur le site, à côté des relevés, qui peuvent être en pause."""
+        signale = False
+        # Une tâche par commande : une réponse lente pour une voiture ne laisse pas expirer la demande d'une autre
+        async with asyncio.TaskGroup() as envois:
+            while True:
+                try:
+                    for numero, vin, commande, demandee_le in commandes.demandees(self.base.cnx, self.connexion):
+                        if commandes.prendre(self.base.cnx, numero):
+                            envois.create_task(self.commander(vin, numero, commande, demandee_le))
+                    signale = False
+                except sqlite3.Error as exc:
+                    if not signale:
+                        journal.warning("Compte %d : commandes indisponibles (%s)", self.utilisateur, exc)
+                    signale = True
+                await asyncio.sleep(DELAI_COMMANDES)
+
     async def tourner(self) -> None:
         """Relève jusqu'à ce que Renault ferme la session. Aucune panne n'arrête la collecte de ce compte (EF-04)."""
-        horloge, echecs, statut, joint, ferme = asyncio.get_running_loop().time, 0, None, False, False
+        horloge, echecs, statut, joint = asyncio.get_running_loop().time, 0, None, False
         while True:
             pause = DELAI_BASE
             try:
-                if ferme:
+                if self.ferme.is_set():
                     self.base.noter_connexion(self.connexion, "a_reconnecter", fermee=True)
                     journal.error("Compte %d : Renault a fermé l'accès, reconnectez-vous sur le site.", self.utilisateur)
                     return
@@ -274,7 +371,9 @@ class Collecteur:
                     statut = self.signaler("active")
             except Exception as exc:
                 code, joint = code_gigya(exc), False
-                if ferme := ferme or code in SESSION_FERMEE:
+                if code in SESSION_FERMEE:
+                    self.ferme.set()
+                if self.ferme.is_set():
                     pause = 0 if code else DELAI_BASE  # sans code : la base n'a pas pu être modifiée
                 else:
                     # Un quota dépassé ne se libère pas en une minute
@@ -284,7 +383,15 @@ class Collecteur:
                     journal.warning("Compte %d : relevé impossible (%s), nouvel essai dans %d s", self.utilisateur, resumer(exc), pause)
                     if code in A_VALIDER and statut != "a_valider":
                         statut = self.signaler("a_valider")
+            await self.attendre(pause)
+
+    async def attendre(self, pause: float) -> None:
+        """Une commande peut découvrir pendant une longue pause que Renault a fermé l'accès : inutile alors d'aller au bout."""
+        if self.ferme.is_set():
             await asyncio.sleep(pause)
+        else:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.ferme.wait(), pause)
 
     def signaler(self, statut: str) -> str | None:
         try:
@@ -296,12 +403,19 @@ class Collecteur:
 
 
 async def suivre(base: Base, utilisateur: int, connexion: int, acces: dict, intervalle: int, decalage: float) -> None:
-    await asyncio.sleep(decalage)
+    delais = aiohttp.ClientTimeout(total=30, connect=commandes.DELAI_CONNEXION)
     # Une session par compte : aucun cookie de Renault n'est partagé entre deux personnes
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
+    async with aiohttp.ClientSession(timeout=delais) as web:
         client = RenaultClient(websession=web, locale=acces["locale"])
         client.session.set_login_token(acces["login_token"])
-        await Collecteur(client, base, utilisateur, connexion, intervalle).tourner()
+        collecteur = Collecteur(client, base, utilisateur, connexion, intervalle)
+        ecoute = asyncio.create_task(collecteur.ecouter())
+        try:
+            await asyncio.sleep(decalage)
+            await collecteur.tourner()
+        finally:
+            ecoute.cancel()
+            await asyncio.gather(ecoute, return_exceptions=True)
 
 
 def signaler_un_arret(tache: asyncio.Task[None]) -> None:

@@ -29,6 +29,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 |---|---|---|
 | Positions chiffrées, dates des relevés, carburant, autonomie | Carte, trajets, état de la voiture | 12 mois par défaut ; 1, 3, 6, 12 ou 24 au choix |
 | Pleins corrigés par l'utilisateur : station, litres et montant, chiffrés par son navigateur | Budget du carburant | Comme les relevés |
+| Commandes envoyées à la voiture : phares ou klaxon, date et résultat | Limiter à une par minute, dire si elle est partie, ne plus proposer celle que la voiture refuse | Comme les relevés |
 | Kilométrage | Graphique | Tous les relevés pendant la même durée, puis un par jour jusqu'à la suppression du compte |
 | Numéro de série, modèle, énergie, carburant choisi, image | Reconnaître et montrer la voiture | Jusqu'à la suppression du compte |
 | Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
@@ -39,7 +40,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 Ne sont jamais enregistrés : le mot de passe My Renault, le nom, l'adresse e-mail et le conducteur.
 
 Les messages de Rétro donnent le numéro du compte Rétro, parfois son identifiant, le modèle, les quatre derniers caractères
-du numéro de série et l'heure des relevés. Ils ne disent ni où est la voiture, ni si elle a bougé. Avec Docker, ils sont limités à 15 Mo par service.
+du numéro de série, l'heure des relevés et celle des commandes qui échouent. Ils ne disent ni où est la voiture, ni si elle a bougé. Avec Docker, ils sont limités à 15 Mo par service.
 
 ## Pourquoi 12 mois
 
@@ -55,11 +56,11 @@ du numéro de série et l'heure des relevés. Ils ne disent ni où est la voitur
 ## Qui les voit
 
 - **L'utilisateur**, et lui seul pour les positions enregistrées (ENF-09) et les pleins qu'il a corrigés.
-- **La personne qui administre Rétro** peut lire le reste : numéro de série, dates, kilométrage, carburant, image, noms des
-  passkeys. Le serveur voit aussi chaque position au moment où il la reçoit, avant de la chiffrer. Avec la base et le dossier
+- **La personne qui administre Rétro** peut lire le reste : numéro de série, dates, kilométrage, carburant, commandes, image, noms
+  des passkeys. Le serveur voit aussi chaque position au moment où il la reçoit, avant de la chiffrer. Avec la base et le dossier
   des clés, cette personne pourrait utiliser l'accès My Renault et demander la position actuelle. La page le dit.
 - **L'hébergeur** stocke le tout. Le choisir dans l'Union européenne (ticket #26).
-- **Renault** est la source des données, et reçoit les demandes de Rétro.
+- **Renault** est la source des données, et reçoit les demandes de Rétro, dont l'appel de phares et le klaxon.
 - **Le service public des prix des carburants** reçoit une demande pour toute la France, sans rien sur les utilisateurs.
 
 Aucun tiers n'est contacté par le navigateur (ENF-36). Les seuls cookies servent à la connexion : pas de bandeau à afficher.

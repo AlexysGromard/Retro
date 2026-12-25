@@ -1,3 +1,4 @@
+.commandes { margin-top: 20px; }
 .boutons { display: flex; flex-wrap: wrap; gap: 8px; }
 .bouton {
   min-height: 48px;
@@ -43,6 +44,8 @@
   .oui, .non { flex: 1 1 0; }
 }
 
-/* La ligne garde sa hauteur quand elle est vide, pour que la page ne saute pas */
-.statut, .erreur { min-height: 24px; margin-top: 8px; font-weight: 600; }
-.erreur { color: var(--erreur); }
+/* Le texte est posé sur le ciel coloré : le rouge des erreurs y serait illisible */
+.statut, .erreur { max-width: 46ch; font-weight: 600; }
+.statut:not(:empty), .erreur { margin-top: 12px; }
+.erreur { width: fit-content; padding: 10px 16px; border-radius: 16px; background: var(--panneau-fort); color: var(--erreur); }
+.attente { margin-top: 8px; color: #e6e3ee; font-variant-numeric: tabular-nums; }

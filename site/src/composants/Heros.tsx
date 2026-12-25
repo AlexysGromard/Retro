@@ -1,10 +1,15 @@
+import { useEffect, useState } from 'react'
 import { releveAncien } from '../donnees/fraicheur'
-import type { EtatVehicule, Vehicule } from '../donnees/types'
+import type { Commande, EtatVehicule, Vehicule } from '../donnees/types'
 import { ilYa, nombre } from '../format'
+import { Commandes } from './Commandes'
 import styles from './Heros.module.css'
 import { Voiture } from './Voiture'
 
-/** Haut de l'écran : choix du véhicule, kilométrage et image de la voiture. */
+/** Durée de l'animation d'une commande envoyée */
+const EFFET_MS = 3000
+
+/** Haut de l'écran : choix du véhicule, kilométrage, commandes et image de la voiture. */
 export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant }: {
   vehicules: Vehicule[]
   vehicule: Vehicule
@@ -15,6 +20,13 @@ export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant
   erreur: boolean
   maintenant: Date
 }) {
+  const [effet, setEffet] = useState<{ vehicule: number; commande: Commande } | null>(null)
+  useEffect(() => {
+    if (!effet) return
+    const minuteur = setTimeout(() => setEffet(null), EFFET_MS)
+    return () => clearTimeout(minuteur)
+  }, [effet])
+
   return (
     <section className={styles.heros} aria-label="Voiture">
       <div aria-hidden="true" className={styles.ciel} />
@@ -31,8 +43,12 @@ export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant
           <h1 className={styles.nom}>{vehicule.modele}</h1>
           {etat?.kilometrage != null && <p className={styles.kilometrage}>{nombre(etat.kilometrage)} <span>km</span></p>}
           <Fraicheur vehicule={vehicule} etat={etat} erreur={erreur} maintenant={maintenant} />
+          {vehicule.connecte && (
+            <Commandes key={vehicule.id} vehiculeId={vehicule.id} onEnvoyee={(commande) => setEffet({ vehicule: vehicule.id, commande })} />
+          )}
         </div>
-        <Voiture key={vehicule.id} vehicule={vehicule} className={styles.voiture} />
+        <Voiture key={vehicule.id} vehicule={vehicule} className={styles.voiture}
+          effet={effet?.vehicule === vehicule.id ? effet.commande : null} />
       </div>
     </section>
   )

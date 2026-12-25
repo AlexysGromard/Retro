@@ -120,7 +120,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-32 | Un bouton déclenche le klaxon ; l'interface affiche un retour visuel (et sonore optionnel). | S |
 | EF-33 | Chaque commande demande une confirmation avant envoi. | M (si EF-31/32) |
 | EF-34 | L'état de verrouillage et des portes est affiché à côté de la voiture, si les données sont disponibles pour le véhicule (ce n'est pas le cas de la Clio VI, voir 7.3). | C |
-| EF-35 | L'interface indique clairement le résultat d'une commande (envoyée, échouée). | S |
+| EF-35 | L'interface indique clairement le résultat d'une commande (envoyée, refusée ou sans réponse). Sans réponse, elle n'est jamais renvoyée : la voiture l'a peut-être reçue. | S |
 
 > L'API ne renvoie pas l'état réel des phares : l'animation est déclenchée par la commande envoyée, pas par l'état du véhicule.
 
@@ -154,7 +154,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git, et la clé des jetons n'est ni dans la base ni dans ses sauvegardes. On peut la changer sans reconnecter les comptes. |
 | ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
 | ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
-| ENF-06 | Les commandes sont limitées en fréquence pour chaque véhicule (par exemple une commande par minute). |
+| ENF-06 | Les commandes sont limitées en fréquence pour chaque véhicule (une commande par minute, vérifiée par le serveur). |
 | ENF-07 | Le site et les échanges avec le cloud Renault passent en HTTPS, que le navigateur retient pendant un an ; la base de données n'est pas exposée sur Internet. |
 
 ### 6.2 Fiabilité et performance
@@ -259,7 +259,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 - Chaque utilisateur autorise Rétro à accéder à son propre compte My Renault ; aucun équipement domotique n'est requis.
 - **Lecture** : le connecteur récupère la liste des véhicules, leurs capacités et leur état courant (kilométrage, position, verrouillage).
-- **Commandes** : le connecteur envoie le klaxon et l'appel de phares aux véhicules compatibles.
+- **Commandes** : le connecteur envoie le klaxon et l'appel de phares aux véhicules compatibles. Le site n'a pas la clé des accès : il écrit la demande dans la base, et le connecteur, qui la regarde chaque seconde, l'envoie une seule fois.
 - Le connecteur est isolé du reste du backend, afin de pouvoir changer de mode d'accès sans réécrire l'application.
 
 ### Modèle de données (première version)
@@ -276,7 +276,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 - `pleins` : `vehicule_id`, `vu_le` (relevé qui a montré la hausse), `correction` (station, litres et montant saisis par l'utilisateur, chiffrés par son navigateur). Un plein lui-même n'est pas enregistré : comme les trajets, il est recalculé.
 - `images` : `vehicule_id`, `adresse` (chez Renault), `contenu` (PNG).
 - `positions_en_clair` : positions relevées avant le chiffrement, en attente de la clé de leur propriétaire ; chiffrées puis effacées dès qu'il la crée.
-- `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+- `commandes` : `id`, `vehicule_id`, `commande` (klaxon / phares), `demandee_le`, `resultat` (demandée, en cours, envoyée, refusée, indisponible sur cette voiture, sans réponse, non envoyée). Effacées avec les relevés.
 
 Les [prix officiels des carburants](https://www.prix-carburants.gouv.fr/rubrique/opendata/) (Licence ouverte) sont dans des fichiers à côté de la base, sans lien avec les utilisateurs. Le collecteur les télécharge pour toute la France ; le navigateur y cherche la station, pour que le serveur n'apprenne pas où la voiture s'est arrêtée.
 

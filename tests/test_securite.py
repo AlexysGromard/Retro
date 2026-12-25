@@ -53,6 +53,7 @@ def alice(chemin, connecte, renault):
         assert alice.put(f"/api/vehicules/{alice.voiture}/pleins", json={"vuLe": QUAND, "chiffree": alice.correction}).status_code == 204
         assert alice.put(f"/api/vehicules/{alice.voiture}/carburant", json={"carburant": "SP98"}).status_code == 204
         base.enregistrer_image(alice.voiture, "adresse", b"image de la voiture d'Alice")
+        assert alice.post(f"/api/vehicules/{alice.voiture}/commandes", json={"commande": "klaxon"}).status_code == 202
         base.fermer()
         yield alice
 
@@ -62,7 +63,7 @@ def contenu(chemin, identifiant):
     with closing(sqlite3.connect(chemin)) as cnx:
         (compte,) = cnx.execute("SELECT id FROM utilisateurs WHERE identifiant = ?", (identifiant,)).fetchone()
         tables = {"utilisateurs": "id = :c", "releves": "vehicule_id IN (SELECT id FROM vehicules WHERE utilisateur_id = :c)"}
-        tables |= {"images": tables["releves"], "pleins": tables["releves"], "fermetures": "compte = :i"}
+        tables |= {"images": tables["releves"], "pleins": tables["releves"], "commandes": tables["releves"], "fermetures": "compte = :i"}
         tables |= dict.fromkeys(["passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault"], "utilisateur_id = :c")
         toutes = {nom for nom, in cnx.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
         assert toutes - set(tables) == {"cle_publique", "positions_en_clair"}, "table à ajouter à ce contrôle"
@@ -109,6 +110,8 @@ def attaques(alice, passkey, cle):
         ("GET", "/api/vehicules/{vehicule_id}/reservoir"): (voiture + "/reservoir", None, {404}),
         ("PUT", "/api/vehicules/{vehicule_id}/carburant"): (voiture + "/carburant", {"carburant": "E10"}, {404}),
         ("PUT", "/api/vehicules/{vehicule_id}/pleins"): (voiture + "/pleins", {"vuLe": QUAND, "chiffree": None}, {404}),
+        ("GET", "/api/vehicules/{vehicule_id}/commandes"): (voiture + "/commandes", None, {404}),
+        ("POST", "/api/vehicules/{vehicule_id}/commandes"): (voiture + "/commandes", {"commande": "phares"}, {404}),
         ("GET", "/api/prix/stations"): (None, None, {404}),
         ("GET", "/api/prix/{jour}/{carburant}"): ("/api/prix/2026-12-20/E10", None, {404}),
         ("DELETE", "/api/session"): (None, None, {204}),  # en dernier : ferme la session

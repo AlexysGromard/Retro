@@ -26,6 +26,8 @@ class FauxRenault:
         self.appels = Counter()
         self.refus = {}  # nom d'un appel → code d'erreur ; pour une seule personne : (nom, identifiant)
         self.envois = []  # adresses à qui un code a été envoyé
+        self.commandes = []  # voiture et commande reçue
+        self.muet = False  # reçoit les commandes, puis coupe sans répondre
         self.lent = 0
         self.erreurs = []
         self.boucle = asyncio.new_event_loop()
@@ -67,7 +69,8 @@ class FauxRenault:
             if code := self.refus.get(nom) or self.refus.get((nom, qui)):
                 return self._json({"errorCode": code, "errorDetails": "secret-dans-l-erreur"})
             return getattr(self, nom.replace(".", "_"))(requete, donnees, qui)
-        assert requete.method == "GET", "Rétro ne doit que lire"
+        if requete.method != "GET":
+            return await self._commander(requete, chemin)
         qui = qui or chemin.split("/")[4]  # le numéro de personne ou de compte est ici l'identifiant
         if code := self.refus.get(nom) or self.refus.get((nom, qui)):
             return self._json({"errors": [{"errorCode": code, "errorMessage": "refusé"}]}, 500)
@@ -84,6 +87,18 @@ class FauxRenault:
         if donnees is None:
             return self._json({"errors": [{"errorCode": "err.func.wired.notFound", "errorMessage": "absent"}]}, 404)
         return self._json({"data": {"id": vin, "attributes": donnees}})
+
+    async def _commander(self, requete, chemin):
+        """Seules écritures permises à Rétro : le klaxon et l'appel de phares."""
+        demande = (await requete.json())["data"]
+        assert requete.method == "POST" and chemin.endswith("/actions/horn-lights"), f"Rétro ne doit pas appeler {chemin}"
+        assert demande["type"] == "HornLights" and demande["attributes"]["action"] == "start"
+        if code := self.refus.get("horn-lights"):
+            return self._json({"errors": [{"errorCode": code, "errorMessage": "refusé"}]}, 500)
+        self.commandes.append((chemin.split("/cars/")[1].split("/")[0], demande["attributes"]["target"]))
+        if self.muet:
+            requete.transport.close()
+        return self._json({"data": demande | {"id": "commande"}})
 
     def _json(self, contenu, statut=200):
         return web.Response(text=json.dumps(contenu), status=statut, content_type="application/json")

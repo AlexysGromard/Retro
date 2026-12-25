@@ -4,6 +4,7 @@
 
 Il faut une session pour lire les relevés (retro/acces.py). L'API n'écoute que sur
 127.0.0.1, ouvre les relevés en lecture seule et ne renvoie ni VIN ni accès My Renault.
+Elle ne parle pas aux voitures : le collecteur envoie les commandes demandées (retro/commandes.py).
 """
 
 import asyncio
@@ -15,7 +16,7 @@ import sys
 import zlib
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager, closing, nullcontext
-from dataclasses import astuple
+from dataclasses import asdict, astuple
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -34,6 +35,8 @@ from starlette.types import Lifespan
 
 from retro.acces import Connectee, CorrectionChiffree, proteger
 from retro.base import ID_MAXIMUM
+from retro.commandes import Commande, Resultat
+from retro.commandes import lire as lire_commandes
 from retro.comptes import Comptes
 from retro.connexion import Connexions
 from retro.positions import encoder
@@ -121,6 +124,26 @@ class CarburantChoisi(BaseModel):
 class PleinCorrige(Modele):
     vu_le: AwareDatetime
     chiffree: CorrectionChiffree | None
+
+
+class DerniereCommande(Modele):
+    numero: int
+    commande: Commande
+    resultat: Resultat
+
+
+class Commandes(Modele):
+    possibles: list[Commande]  # celles que la voiture accepte (EF-42)
+    attente: int  # secondes avant de pouvoir en envoyer une autre (ENF-06)
+    derniere: DerniereCommande | None
+
+
+class CommandeChoisie(BaseModel):
+    commande: Commande
+
+
+class CommandeDemandee(BaseModel):
+    numero: int
 
 
 class Releve(Modele):
@@ -367,6 +390,15 @@ def creer_api(
     @api.put("/api/vehicules/{vehicule_id}/pleins", status_code=204)
     def corriger_plein(requete: Request, vehicule_id: SonVehicule, plein: PleinCorrige) -> None:
         comptes.corriger_plein(requete.state.jeton, vehicule_id, en_utc(plein.vu_le), plein.chiffree)
+
+    @api.get("/api/vehicules/{vehicule_id}/commandes")
+    def commandes(vehicule_id: SonVehicule, cnx: Lecture) -> Commandes:
+        return Commandes(**asdict(lire_commandes(cnx, vehicule_id)))
+
+    @api.post("/api/vehicules/{vehicule_id}/commandes", status_code=202)
+    def commander(requete: Request, vehicule_id: SonVehicule, choix: CommandeChoisie) -> CommandeDemandee:
+        """Appel de phares ou klaxon, et rien d'autre (ENF-05). Le résultat se lit ensuite à l'adresse ci-dessus."""
+        return CommandeDemandee(numero=comptes.commander(requete.state.jeton, vehicule_id, choix.commande))
 
     # Toujours la France entière : demander une station en particulier dirait où était la voiture
 

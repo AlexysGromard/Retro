@@ -84,7 +84,7 @@ export type Action = keyof typeof ADRESSES
 export type Demande = Action | 'modification'
 
 /** Échec dont le message explique à l'utilisateur ce qui se passe. Il vient le plus souvent de l'API. */
-class Refus extends Error {}
+export class Refus extends Error {}
 class ApiInjoignable extends Error {}
 
 const DELAI_MS = 10_000

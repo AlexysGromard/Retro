@@ -107,7 +107,7 @@ function Connexion({ etat, occupe, agir, onFini }: Etape & { onFini: () => void 
         <ul className={styles.explications}>
           <li>Il est transmis à Renault pour ouvrir la connexion. <strong>Rétro ne l'enregistre jamais.</strong></li>
           <li>Si Renault demande un code envoyé par e-mail, Rétro garde le mot de passe en mémoire le temps que vous le tapiez, dix minutes au plus.</li>
-          <li>Renault donne en échange un accès à votre compte. Rétro le garde chiffré, et s'en sert pour lire le kilométrage, la position, le carburant et l'autonomie. Il n'envoie aucune commande à la voiture.</li>
+          <li>Renault donne en échange un accès à votre compte. Rétro le garde chiffré, et s'en sert pour lire le kilométrage, la position, le carburant et l'autonomie. Il n'envoie à la voiture que l'appel de phares et le klaxon, quand vous les demandez et les confirmez.</li>
         </ul>
         <p className={styles.doux}>Rétro est un projet indépendant, qui n'est pas fait par Renault.</p>
       </Panneau>

@@ -35,6 +35,7 @@ from webauthn.helpers.structs import (
 from webauthn.registration.verify_registration_response import VerifiedRegistration
 
 from retro.base import Base, creer, preparer_connexion
+from retro.commandes import Commande, demander
 from retro.defis import DEMANDES_MAXIMUM, DEMANDES_PAR_RESEAU, DUREE_DEFI, TROP_DE_DEMANDES, Defi, Defis, Essais, Refus, Usage
 from retro.positions import Protection, ajouter_enveloppe, chiffrer, decrire, encoder
 from retro.reglages import Reglages
@@ -429,6 +430,15 @@ class Comptes:
             else:
                 cnx.execute("INSERT OR REPLACE INTO pleins VALUES (?, ?, ?)", (vehicule, vu_le, correction))
 
+    # Commandes (EF-31 et EF-32)
+
+    def commander(self, jeton_session: str | None, vehicule: int, commande: Commande) -> int:
+        """Demande au collecteur d'envoyer cette commande à la voiture. Renvoie le numéro de la demande."""
+        with self.modifier_compte(jeton_session, confirmee=False) as (cnx, session):
+            if not cnx.execute("SELECT 1 FROM vehicules WHERE id = ? AND utilisateur_id = ?", (vehicule, session.utilisateur)).fetchone():
+                raise Refus("Véhicule inconnu", 404)
+            return demander(cnx, vehicule, commande)
+
     # Durée de conservation (ENF-34)
 
     def choisir_duree(self, jeton_session: str | None, mois: int, *, attendu: str, affichee: int) -> None:
@@ -714,7 +724,13 @@ def effacer_au_dela(cnx: sqlite3.Connection, utilisateur: int) -> int:
         "SELECT 1 FROM releves WHERE releves.vehicule_id = pleins.vehicule_id AND horodatage = vu_le AND carburant IS NOT NULL)",
         (utilisateur,),
     ).rowcount
-    return supprimes + en_clair + alleges + corrections
+    # Elles disent quand la personne était près de sa voiture
+    commandes = cnx.execute(
+        "DELETE FROM commandes WHERE demandee_le < unixepoch(:limite) "
+        "AND vehicule_id IN (SELECT id FROM vehicules WHERE utilisateur_id = :utilisateur)",
+        valeurs,
+    ).rowcount
+    return supprimes + en_clair + alleges + corrections + commandes
 
 
 def demander_fermeture(cnx: sqlite3.Connection, utilisateur: int) -> None:
