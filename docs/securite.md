@@ -1,7 +1,7 @@
 # Sécurité
 
-Contrôle fait en décembre 2026, avant d'accueillir des testeurs (ticket #25). À refaire avant une ouverture au public (#32)
-et avant d'envoyer des commandes à une voiture (#27).
+Contrôle fait en décembre 2026, avant d'accueillir des testeurs (ticket #25). À refaire avant une ouverture au public (#32).
+L'appel de phares et le klaxon (#27) ont été contrôlés à leur ajout.
 
 **Résultat : aucun problème grave n'est resté ouvert dans le code.** Personne n'a réussi à lire ou à modifier le compte d'un
 autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.md](incident.md).
@@ -13,9 +13,9 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 | ENF-01 : chacun ses données | `tests/test_securite.py` appelle **toutes** les adresses de l'API : avec le compte d'un autre, sans compte et depuis un autre site. Une adresse ajoutée sans y être décrite fait échouer les tests. |
 | ENF-02 : jamais le mot de passe, jetons chiffrés | `tests/test_connexion.py`, `tests/test_coffre.py` |
 | ENF-03 : jetons hors du navigateur, des journaux et du dépôt | `test_secrets_absents_du_journal`, `test_erreur_avec_l_adresse_complete_jamais_journalisee` ; recherche dans tout l'historique Git et dans chaque couche de l'image Docker : rien trouvé |
-| ENF-04 : accès limité à l'usage | Relecture : Rétro ne fait que lire. Renault ne permet pas de demander un accès réduit : **le jeton enregistré permettrait aussi d'envoyer des commandes.** |
-| ENF-05 : aucun relais vers Renault | La liste complète des adresses est dans `tests/test_securite.py` ; aucune ne transmet une demande libre |
-| ENF-06 : commandes limitées en fréquence | Sans objet : aucune commande n'existe encore. À prouver avec #27. |
+| ENF-04 : accès limité à l'usage | Relecture : Rétro lit les données et n'envoie que deux commandes. Le faux Renault des tests refuse toute autre écriture. Renault ne permet pas de demander un accès réduit : **le jeton enregistré permettrait d'envoyer aussi les autres commandes.** |
+| ENF-05 : aucun relais vers Renault | La liste complète des adresses est dans `tests/test_securite.py` ; aucune ne transmet une demande libre. Seuls « phares » et « klaxon » sont acceptés : `test_commande_inconnue_refusee` |
+| ENF-06 : commandes limitées en fréquence | `tests/test_commandes.py` : une par minute et par voiture, vérifiée par le serveur, même avec huit demandes simultanées ou deux comptes ; jamais renvoyée après une erreur ou un arrêt, abandonnée après 15 secondes |
 | ENF-07 : HTTPS, base non exposée | `test_echanges_avec_renault_en_https` et `test_en_tetes_sur_toutes_les_reponses` ; seul le port du site est ouvert, et sur cet ordinateur seulement (`compose.yaml`). Le HTTPS du site se vérifie sur le serveur (#26). |
 | ENF-08 : passkeys et codes | `tests/test_acces.py`, `tests/test_recuperation.py`, `test_un_robot_n_empeche_pas_les_autres_de_se_connecter` |
 | ENF-09 : positions illisibles | `tests/test_positions.py` |
@@ -41,7 +41,7 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 | Une copie de la base | Lire numéros de série, modèles, images, dates, kilométrages, carburant et noms des passkeys | Lire les positions et les pleins corrigés, utiliser les accès My Renault, se connecter |
 | La base et le dossier des clés | En plus, utiliser les accès My Renault : position actuelle et commandes | Lire l'historique des positions |
 | Le droit de modifier la base ou le site | Remplacer les clés publiques, et lire les positions et les accès **suivants** ; voler la clé de ceux qui ouvrent un site modifié | Lire l'historique de ceux qui ne reviennent pas sur le site |
-| Un cookie de connexion | Voir ce que voit l'utilisateur, positions exclues, 30 jours au plus ; changer le carburant choisi, remplacer ou effacer ses pleins corrigés | Changer les passkeys, les codes, les voitures suivies ou supprimer le compte |
+| Un cookie de connexion | Voir ce que voit l'utilisateur, positions exclues, 30 jours au plus ; changer le carburant choisi, remplacer ou effacer ses pleins corrigés ; déclencher les phares ou le klaxon, une fois par minute | Changer les passkeys, les codes, les voitures suivies ou supprimer le compte |
 | Un code de récupération | Ouvrir le compte et ses positions | Rester discret : le code est barré et les autres appareils sont déconnectés |
 
 ## Limites connues
@@ -52,6 +52,8 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 - Rétro ne coupe pas les connexions trop lentes : le serveur web placé devant doit le faire (#26).
 - Après une récupération, les anciennes passkeys restent valables tant qu'on ne les supprime pas dans « Mon compte ».
 - Dans un autre onglet resté ouvert, les trajets restent affichés jusqu'à une minute après la déconnexion.
+- La passkey n'est pas redemandée avant une commande : devant sa voiture, ce serait trop long. Une confirmation suffit, car ni
+  les phares ni le klaxon n'ouvrent la voiture ou ne disent où elle est. En ajouter une autre demanderait de revoir ce choix.
 - Un même compte My Renault relié à plusieurs comptes Rétro multiplie les appels à Renault.
 
 ## Ce qui n'a pas été vérifié

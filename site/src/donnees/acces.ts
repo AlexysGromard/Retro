@@ -85,7 +85,7 @@ export type Demande = Action | 'modification'
 
 /** Échec dont le message explique à l'utilisateur ce qui se passe. Il vient le plus souvent de l'API. */
 class Refus extends Error {}
-class ApiInjoignable extends Error {}
+export class ApiInjoignable extends Error {}
 
 const DELAI_MS = 10_000
 /** Le serveur chiffre les positions d'une ancienne version quand il reçoit la clé */

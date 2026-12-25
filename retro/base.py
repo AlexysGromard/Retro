@@ -116,7 +116,16 @@ CREATE TABLE IF NOT EXISTS pleins (
     correction BLOB NOT NULL,
     PRIMARY KEY (vehicule_id, vu_le)
 );
+-- Appels de phares et klaxons demandés sur le site, envoyés par le collecteur (retro/commandes.py)
+CREATE TABLE IF NOT EXISTS commandes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicule_id INTEGER NOT NULL REFERENCES vehicules (id) ON DELETE CASCADE,
+    commande TEXT NOT NULL,                      -- 'phares' ou 'klaxon'
+    demandee_le INTEGER NOT NULL,                -- en secondes
+    resultat TEXT NOT NULL DEFAULT 'demandee'    -- puis 'en_cours' juste avant l'envoi, puis ce qu'il a donné
+);
 CREATE INDEX IF NOT EXISTS releves_par_vehicule ON releves (vehicule_id, horodatage);
+CREATE INDEX IF NOT EXISTS commandes_par_vehicule ON commandes (vehicule_id, demandee_le);
 """
 
 # Reprise d'une base plus ancienne : si la colonne manque dans la table, ces requêtes sont exécutées

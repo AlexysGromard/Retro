@@ -353,6 +353,7 @@ def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     releve = rouler(reglages, 1, VIN)
     with closing(sqlite3.connect(reglages.base)) as cnx, cnx:  # reste d'une version précédente
         cnx.execute("INSERT INTO positions_en_clair VALUES (?, 47.2, -1.5)", (releve,))
+        cnx.execute("INSERT INTO commandes (vehicule_id, commande, demandee_le) SELECT vehicule_id, 'klaxon', 1 FROM releves WHERE id = ?", (releve,))
         cnx.execute("INSERT INTO pleins SELECT vehicule_id, horodatage, 'plein corrigé' FROM releves WHERE id = ?", (releve,))
     identifiant = site.get("/api/compte").json()["identifiant"]
     bob = connecter_bob(site, renault)
@@ -368,14 +369,14 @@ def test_plus_aucune_ligne_ni_trace_dans_les_fichiers(site, renault, reglages):
     tables = {t for t, in lire(reglages, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
         "utilisateurs", "passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault", "releves",
-        "cle_publique", "fermetures", "positions_en_clair", "images", "pleins",  # une nouvelle table doit être vidée elle aussi
+        "cle_publique", "fermetures", "positions_en_clair", "images", "pleins", "commandes",  # une nouvelle table doit être vidée elle aussi
     }
     assert lire(reglages, "SELECT id FROM utilisateurs") == [(2,)]
     for table in ("passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault"):
         assert {u for u, in lire(reglages, f"SELECT utilisateur_id FROM {table}")} <= {2}
     assert lire(reglages, "SELECT vin FROM releves JOIN vehicules ON vehicules.id = vehicule_id") == [(AUTRE_VIN,)]
     assert lire(reglages, "SELECT COUNT(*) FROM releves") == [(1,)]
-    assert lire(reglages, "SELECT * FROM positions_en_clair") == lire(reglages, "SELECT * FROM pleins") == []
+    assert lire(reglages, "SELECT * FROM positions_en_clair") == lire(reglages, "SELECT * FROM pleins") == lire(reglages, "SELECT * FROM commandes") == []
     assert lire(reglages, "SELECT contenu FROM images") == [(f"image de {AUTRE_VIN}".encode(),)]
     assert lire(reglages, "SELECT * FROM fermetures") == [] == lire(reglages, "PRAGMA foreign_key_check")
     assert not any(r in contenu() for r in reperes)

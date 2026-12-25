@@ -49,12 +49,13 @@ def test_voiture_d_un_autre_comme_si_elle_n_existait_pas(base, alice, bob):
     suivre(base, bob, 900, "VF1BTEST000004321")
     for chemin, methode in adresses_par_voiture(alice):
         suite = "?depuis=2026-01-01T00:00:00Z"
-        corps = {"carburant": "E10", "vuLe": DEBUT, "chiffree": None} if methode == "PUT" else None
+        corps = {"carburant": "E10", "vuLe": DEBUT, "chiffree": None, "commande": "phares"} if methode != "GET" else None
         a_elle, a_un_autre, inexistante = (
             navigateur.request(methode, chemin.replace("{vehicule_id}", str(numero)) + suite, json=corps)
             for navigateur, numero in ((alice, voiture), (bob, voiture), (bob, 99))
         )
-        assert a_elle.status_code in (200, 204), chemin
+        # Alice n'est pas connectée à My Renault : sa commande est refusée, mais sa voiture est reconnue
+        assert a_elle.status_code in (200, 204) if methode != "POST" else a_elle.status_code == 409, chemin
         assert a_un_autre.status_code == 404, chemin
         assert (a_un_autre.content, dict(a_un_autre.headers)) == (inexistante.content, dict(inexistante.headers)), chemin
 

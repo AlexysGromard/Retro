@@ -26,6 +26,38 @@
 }
 .voiture .affichee { opacity: 1; }
 
+/* Trois appels en 2,7 s : au-delà de trois par seconde, un clignotement peut déclencher une crise d'épilepsie */
+@keyframes appel {
+  0%, 9%, 32%, 41%, 64%, 73%, 96%, 100% { opacity: 0; }
+  12%, 28%, 44%, 60%, 76%, 92% { opacity: 1; }
+}
+@keyframes eclat {
+  0%, 9%, 32%, 41%, 64%, 73%, 96%, 100% { filter: none; }
+  12%, 28%, 44%, 60%, 76%, 92% { filter: brightness(1.35); }
+}
+@keyframes onde {
+  from { opacity: 0.9; transform: scale(0.3); }
+  to { opacity: 0; transform: scale(1.3); }
+}
+.phares, .klaxon { position: absolute; inset: 0; }
+.phares { background: radial-gradient(closest-side, #fff6e5d9, #ffeccb00); animation: appel 2.7s linear both; }
+.voiture .eclairee { animation: eclat 2.7s linear both; }
+.phares i { display: none; }
+.klaxon i {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 60%;
+  aspect-ratio: 1;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  animation: onde 1.4s ease-out both;
+}
+.klaxon i:nth-child(2) { animation-delay: 0.25s; }
+.klaxon i:nth-child(3) { animation-delay: 0.5s; }
+
 @media (prefers-reduced-motion: reduce) {
+  .phares, .klaxon { display: none; }
+  .voiture .eclairee { animation: none; }
   .voiture img { transition: none; }
 }

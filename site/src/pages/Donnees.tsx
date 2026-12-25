@@ -39,6 +39,8 @@ export function Donnees() {
             Pendant la même durée. Votre navigateur les estime et cherche lui-même la station : Rétro ne sait pas laquelle. Ce que
             vous corrigez est chiffré comme vos positions.
           </dd>
+          <dt>Appels de phares et klaxon</dt>
+          <dd>La date et le résultat de chaque commande, pendant la même durée.</dd>
           <dt>Kilométrage</dt>
           <dd>Jusqu'à la suppression de votre compte. Après la durée choisie, il n'en reste qu'un par jour, sans heure, pour le graphique.</dd>
           <dt>Voitures : numéro de série, modèle, énergie, carburant choisi et image</dt>
@@ -75,8 +77,8 @@ export function Donnees() {
         <p>
           Vous seul pouvez relire vos positions enregistrées. Rétro voit quand même chaque position au moment où il la reçoit
           de Renault, juste avant de la chiffrer. La personne qui l'administre peut lire tout le reste de cette page : numéro de
-          série, dates, kilométrage, carburant, noms des passkeys. Elle a aussi les moyens d'utiliser votre accès à My Renault, donc
-          de demander à Renault où est la voiture à cet instant : ne connectez votre compte que si vous lui faites confiance. Les données sont stockées chez l'hébergeur indiqué plus bas. Les autres comptes ne voient rien.
+          série, dates, kilométrage, carburant, commandes, noms des passkeys. Elle a aussi les moyens d'utiliser votre accès à My Renault, donc
+          de demander à Renault où est la voiture à cet instant ou de lui envoyer des commandes : ne connectez votre compte que si vous lui faites confiance. Les données sont stockées chez l'hébergeur indiqué plus bas. Les autres comptes ne voient rien.
         </p>
       </Panneau>
 
