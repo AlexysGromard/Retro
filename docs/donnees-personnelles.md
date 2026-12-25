@@ -28,8 +28,9 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Donnée | Pourquoi | Durée |
 |---|---|---|
 | Positions chiffrées, dates des relevés, carburant, autonomie | Carte, trajets, état de la voiture | 12 mois par défaut ; 1, 3, 6, 12 ou 24 au choix |
+| Pleins corrigés par l'utilisateur : station, litres et montant, chiffrés par son navigateur | Budget du carburant | Comme les relevés |
 | Kilométrage | Graphique | Tous les relevés pendant la même durée, puis un par jour jusqu'à la suppression du compte |
-| Numéro de série, modèle, énergie, image | Reconnaître et montrer la voiture | Jusqu'à la suppression du compte |
+| Numéro de série, modèle, énergie, carburant choisi, image | Reconnaître et montrer la voiture | Jusqu'à la suppression du compte |
 | Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
 | Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
 | Sessions | Rester connecté | 7 jours sans visite, 30 jours au maximum |
@@ -53,12 +54,13 @@ du numéro de série et l'heure des relevés. Ils ne disent ni où est la voitur
 
 ## Qui les voit
 
-- **L'utilisateur**, et lui seul pour les positions enregistrées (ENF-09).
+- **L'utilisateur**, et lui seul pour les positions enregistrées (ENF-09) et les pleins qu'il a corrigés.
 - **La personne qui administre Rétro** peut lire le reste : numéro de série, dates, kilométrage, carburant, image, noms des
   passkeys. Le serveur voit aussi chaque position au moment où il la reçoit, avant de la chiffrer. Avec la base et le dossier
   des clés, cette personne pourrait utiliser l'accès My Renault et demander la position actuelle. La page le dit.
 - **L'hébergeur** stocke le tout. Le choisir dans l'Union européenne (ticket #26).
 - **Renault** est la source des données, et reçoit les demandes de Rétro.
+- **Le service public des prix des carburants** reçoit une demande pour toute la France, sans rien sur les utilisateurs.
 
 Aucun tiers n'est contacté par le navigateur (ENF-36). Les seuls cookies servent à la connexion : pas de bandeau à afficher.
 
@@ -90,7 +92,8 @@ des données hautement personnelles. Selon sa recommandation, une collecte à gr
 données suffit alors à la rendre nécessaire. Pendant les essais :
 
 - **Grande échelle : non.** Quelques personnes, qui se connaissent.
-- **Croisement avec d'autres données : non.** Tout vient d'un seul compte My Renault.
+- **Croisement avec d'autres données : limité.** Tout vient d'un seul compte My Renault, sauf les prix publics des stations. Le
+  navigateur les rapproche de la position des arrêts pour estimer les pleins : le serveur n'apprend ni la station ni le prix.
 - **Usage innovant : non.** Les constructeurs montrent déjà la position d'une voiture à son propriétaire.
 - **Personnes vulnérables, surveillance, décision automatique : non.** Un conducteur non prévenu serait toutefois surveillé,
   d'où les rappels.

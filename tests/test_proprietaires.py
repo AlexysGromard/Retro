@@ -32,7 +32,7 @@ def suivre(base, navigateur, kilometrage, vin=VIN):
     """Voiture suivie par ce compte, avec un relevé."""
     compte = base.utilisateurs()[navigateur.get("/api/compte").json()["identifiant"]]
     voiture = base.vehicule(compte, vin, "Clio", None, None, DEBUT)
-    base.enregistrer(voiture, Etat(kilometrage, 47.2, -1.5), DEBUT)
+    base.enregistrer(voiture, Etat(kilometrage, 47.2, -1.5, carburant=30), DEBUT)
     base.enregistrer_image(voiture, "adresse", b"image")
     return voiture
 
@@ -49,11 +49,12 @@ def test_voiture_d_un_autre_comme_si_elle_n_existait_pas(base, alice, bob):
     suivre(base, bob, 900, "VF1BTEST000004321")
     for chemin, methode in adresses_par_voiture(alice):
         suite = "?depuis=2026-01-01T00:00:00Z"
+        corps = {"carburant": "E10", "vuLe": DEBUT, "chiffree": None} if methode == "PUT" else None
         a_elle, a_un_autre, inexistante = (
-            navigateur.request(methode, chemin.replace("{vehicule_id}", str(numero)) + suite)
+            navigateur.request(methode, chemin.replace("{vehicule_id}", str(numero)) + suite, json=corps)
             for navigateur, numero in ((alice, voiture), (bob, voiture), (bob, 99))
         )
-        assert a_elle.status_code == 200, chemin
+        assert a_elle.status_code in (200, 204), chemin
         assert a_un_autre.status_code == 404, chemin
         assert (a_un_autre.content, dict(a_un_autre.headers)) == (inexistante.content, dict(inexistante.headers)), chemin
 
@@ -108,8 +109,8 @@ def test_releves_deja_collectes_repris(tmp_path, comptes, proprietaire):
         Base(chemin).fermer()
     base = Base(chemin)
     assert base.cnx.execute("SELECT * FROM vehicules ORDER BY id").fetchall() == [
-        (3, proprietaire, VIN, "Clio", "CL61VP", "GASLN", "2026-12-01", 1, 1, 1),
-        (5, proprietaire, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01", 1, 0, 1),  # sans relevé
+        (3, proprietaire, VIN, "Clio", "CL61VP", "GASLN", "2026-12-01", 1, 1, 1, None),
+        (5, proprietaire, "VF1BTEST000004321", "Twingo", None, None, "2026-12-01", 1, 0, 1, None),  # sans relevé
     ]
     assert base.cnx.execute("SELECT id, vehicule_id, kilometrage FROM releves").fetchall() == [(7, 3, 100)]
     assert base.cnx.execute("PRAGMA foreign_key_check").fetchall() == []

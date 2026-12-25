@@ -16,6 +16,7 @@ from retro.base import Base, Etat
 from retro.coffre import Coffre
 from retro.comptes import PASSKEYS_MAXIMUM, Comptes
 from retro.defis import DEFIS_MAXIMUM, DEMANDES_MAXIMUM, DEMANDES_PAR_RESEAU, DUREE_DEFI, DUREE_ESSAIS, ESSAIS_MAXIMUM, Essais, Refus
+from retro.positions import TAILLE_CORRECTION
 
 VIN, QUAND = "VF1ATEST000001234", "2026-12-20T08:07:06+00:00"
 PREUVES = [b64(bytes([i]) * 32) for i in range(10)]
@@ -48,6 +49,9 @@ def alice(chemin, connecte, renault):
         base = Base(chemin)
         alice.voiture = base.vehicule(base.utilisateurs()[alice.identifiant], VIN, "Clio d'Alice", None, None, QUAND)
         base.enregistrer(alice.voiture, Etat(5689.25, 47.2, -1.5, QUAND, 412.5, 31.5), QUAND)
+        alice.correction = b64(b"c" * TAILLE_CORRECTION)
+        assert alice.put(f"/api/vehicules/{alice.voiture}/pleins", json={"vuLe": QUAND, "chiffree": alice.correction}).status_code == 204
+        assert alice.put(f"/api/vehicules/{alice.voiture}/carburant", json={"carburant": "SP98"}).status_code == 204
         base.enregistrer_image(alice.voiture, "adresse", b"image de la voiture d'Alice")
         base.fermer()
         yield alice
@@ -58,7 +62,7 @@ def contenu(chemin, identifiant):
     with closing(sqlite3.connect(chemin)) as cnx:
         (compte,) = cnx.execute("SELECT id FROM utilisateurs WHERE identifiant = ?", (identifiant,)).fetchone()
         tables = {"utilisateurs": "id = :c", "releves": "vehicule_id IN (SELECT id FROM vehicules WHERE utilisateur_id = :c)"}
-        tables |= {"images": tables["releves"], "fermetures": "compte = :i"}
+        tables |= {"images": tables["releves"], "pleins": tables["releves"], "fermetures": "compte = :i"}
         tables |= dict.fromkeys(["passkeys", "codes_recuperation", "sessions", "vehicules", "connexions_renault"], "utilisateur_id = :c")
         toutes = {nom for nom, in cnx.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
         assert toutes - set(tables) == {"cle_publique", "positions_en_clair"}, "table à ajouter à ce contrôle"
@@ -102,6 +106,11 @@ def attaques(alice, passkey, cle):
         ("GET", "/api/vehicules/{vehicule_id}/etat"): (voiture + "/etat", None, {404}),
         ("GET", "/api/vehicules/{vehicule_id}/kilometrage"): (voiture + "/kilometrage", None, {404}),
         ("GET", "/api/vehicules/{vehicule_id}/releves"): (voiture + "/releves?depuis=2026-01-01T00:00:00Z", None, {404}),
+        ("GET", "/api/vehicules/{vehicule_id}/reservoir"): (voiture + "/reservoir", None, {404}),
+        ("PUT", "/api/vehicules/{vehicule_id}/carburant"): (voiture + "/carburant", {"carburant": "E10"}, {404}),
+        ("PUT", "/api/vehicules/{vehicule_id}/pleins"): (voiture + "/pleins", {"vuLe": QUAND, "chiffree": None}, {404}),
+        ("GET", "/api/prix/stations"): (None, None, {404}),
+        ("GET", "/api/prix/{jour}/{carburant}"): ("/api/prix/2026-12-20/E10", None, {404}),
         ("DELETE", "/api/session"): (None, None, {204}),  # en dernier : ferme la session
     }
 
@@ -112,7 +121,7 @@ def test_rien_a_lire_ni_a_changer_chez_un_autre(chemin, alice):
     passkey, _, identifiant_cle, publique, *_ = avant["passkeys"][0]
     position = avant["releves"][0][5]
     secrets = [alice.identifiant, b64(identifiant_cle), b64(publique), b64(position), b64(alice.proprietaire.publique), VIN,
-               "Alice", "a***@exemple.fr", "5689.25", "412.5", "31.5", QUAND[:16], *PREUVES]
+               "Alice", "a***@exemple.fr", "5689.25", "412.5", "31.5", QUAND[:16], alice.correction, "SP98", *PREUVES]
     demandes = attaques(alice, passkey, b64(identifiant_cle))
     assert set(demandes) == adresses(alice), "adresse à décrire dans attaques()"
     # Bob utilise le même site : ce qui est gardé en mémoire, comme la connexion en attente, est aussi à sa portée
@@ -132,7 +141,9 @@ def test_rien_a_lire_ni_a_changer_chez_un_autre(chemin, alice):
 
 def test_rien_sans_session_ni_depuis_un_autre_site(chemin, alice):
     avant, toutes = contenu(chemin, alice.identifiant), adresses(alice)
-    concrete = lambda adresse: adresse.format(vehicule_id=alice.voiture, passkey=avant["passkeys"][0][0]) if "{" in adresse else adresse  # noqa: E731
+    concrete = lambda adresse: adresse.format(
+        vehicule_id=alice.voiture, passkey=avant["passkeys"][0][0], jour="2026-12-20", carburant="E10"
+    ) if "{" in adresse else adresse  # noqa: E731
     envois = {(m, a) for m, a in toutes if m != "GET"}
     for methode, adresse in envois:
         reponse = alice.request(methode, concrete(adresse), json={}, headers={"Origin": "https://pirate.exemple"})

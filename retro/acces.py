@@ -20,7 +20,7 @@ from retro.base import ID_MAXIMUM
 from retro.comptes import DUREE_SESSION, NOMBRE_DE_CODES, Comptes, Session
 from retro.connexion import Connexions
 from retro.defis import DUREE_DEFI, Refus
-from retro.positions import TAILLE_ENVELOPPE, Protection, lire_cle
+from retro.positions import TAILLE_CORRECTION, TAILLE_ENVELOPPE, Protection, lire_cle
 
 journal = logging.getLogger("retro.acces")
 
@@ -76,12 +76,19 @@ def enveloppe(texte: str) -> bytes:
     return contenu
 
 
+def correction(texte: str) -> bytes:
+    if len(contenu := octets(texte)) != TAILLE_CORRECTION:
+        raise ValueError("correction de taille inattendue")
+    return contenu
+
+
 # En base64 pour les adresses, comme tout ce qui concerne les passkeys
 EnBase64 = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=1500)]
 # Ce que le navigateur tire d'un code de récupération : 32 octets
 Preuve = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$"), AfterValidator(octets)]
 ClePublique = Annotated[EnBase64, AfterValidator(cle_publique)]
 Enveloppe = Annotated[EnBase64, AfterValidator(enveloppe)]
+CorrectionChiffree = Annotated[EnBase64, AfterValidator(correction)]
 
 
 class ClePositions(BaseModel):

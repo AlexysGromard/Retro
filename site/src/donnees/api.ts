@@ -5,7 +5,14 @@ import { reconstituer, type Parcours } from './trajets'
 import type { EtatVehicule, PointKilometrage, Releve, Trajet, Vehicule } from './types'
 
 /** L'API ne répond pas, ou pas correctement. */
-export class ErreurApi extends Error {}
+export class ErreurApi extends Error {
+  /** Absent si aucune réponse n'est arrivée */
+  readonly statut?: number
+  constructor(statut?: number) {
+    super()
+    this.statut = statut
+  }
+}
 
 const DELAI_MS = 10_000
 /** Derniers trajets, relus chaque minute. Les plus anciens ne changent plus : ils sont lus une fois, à la demande. */
@@ -23,7 +30,7 @@ export async function lire<T>(chemin: string, signal: AbortSignal): Promise<T> {
   } catch {
     throw new ErreurApi()
   }
-  throw new ErreurApi()
+  throw new ErreurApi(reponse.status)
 }
 
 interface VehiculeApi { id: number; modele: string | null; connecte: boolean; image: boolean }
@@ -59,7 +66,7 @@ export async function chargerVehicules(_cle: string, signal: AbortSignal): Promi
 export const adresseImage = (vehiculeId: number) => `/api/vehicules/${vehiculeId}/image`
 
 /** Relevés du plus ancien au plus récent, avec le dernier état connu avant `depuis` et le premier après `jusqua`. */
-async function lireReleves(vehiculeId: number, depuis: Date, jusqua: Date | null, signal: AbortSignal): Promise<Releve[]> {
+export async function lireReleves(vehiculeId: number, depuis: Date, jusqua: Date | null, signal: AbortSignal): Promise<Releve[]> {
   const fin = jusqua ? `&jusqua=${jusqua.toISOString()}` : ''
   const [releves, lirePosition] = await Promise.all([
     lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}${fin}`, signal), lecteurDePositions(vehiculeId),

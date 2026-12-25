@@ -16,6 +16,9 @@ from cryptography.hazmat.primitives.asymmetric.ec import SECP256R1, EllipticCurv
 SUITE = hpke.Suite(hpke.KEM.P256, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 # Clé publique non compressée, puis enveloppe : 12 octets au hasard, les deux clés (32 + 65) et le sceau AES-GCM (16)
 TAILLE_CLE, TAILLE_ENVELOPPE = 65, 125
+# Correction d'un plein, écrite par le navigateur (site/src/donnees/cle.ts) : clé éphémère, 256 octets et sceau. Toujours la
+# même taille, pour ne donner aucun indice sur la station.
+TAILLE_CORRECTION = 65 + 256 + 16
 # Une même passkey donne parfois un autre secret, selon l'appareil ou la façon de s'en servir (sur place ou par QR code)
 ENVELOPPES_MAXIMUM = 4
 
