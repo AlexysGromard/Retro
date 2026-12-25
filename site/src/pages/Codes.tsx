@@ -3,21 +3,13 @@ import { Panneau } from '../composants/Panneau'
 import { garderCodes, type CodesCrees } from '../donnees/acces'
 import { presenter } from '../donnees/codes'
 import { creerPdf } from '../donnees/pdf'
+import { telecharger } from '../donnees/telecharger'
 import styles from './Compte.module.css'
 
 /** Montre les codes de récupération, une seule fois : ils ne sont gardés nulle part (EF-48). */
 export function Codes({ creation: { identifiant, codes, ouvrentPositions, garderAnciens }, onFini }: { creation: CodesCrees; onFini: () => void }) {
   // Après un échec, on continue : la page du compte dit que ces codes ne marchent peut-être plus
   const terminer = () => garderCodes(codes).catch(() => undefined).then(onFini)
-
-  function telecharger() {
-    const adresse = URL.createObjectURL(new Blob([feuille(identifiant, codes, ouvrentPositions, garderAnciens)], { type: 'application/pdf' }))
-    const lien = document.createElement('a')
-    lien.href = adresse
-    lien.download = `codes-${identifiant}.pdf`
-    lien.click()
-    setTimeout(() => URL.revokeObjectURL(adresse), 60_000)
-  }
 
   return (
     <main className={styles.page}>
@@ -37,7 +29,7 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions, garder
           personne qui a un code peut ouvrir votre compte{ouvrentPositions && ' et voir où vous êtes allé'}.
         </p>
         <div className={styles.boutons}>
-          <Bouton onClick={telecharger}>Télécharger le PDF</Bouton>
+          <Bouton onClick={() => telecharger(feuille(identifiant, codes, ouvrentPositions, garderAnciens), `codes-${identifiant}.pdf`)}>Télécharger le PDF</Bouton>
           <Bouton discret onClick={() => void terminer()}>Mes codes sont en lieu sûr</Bouton>
         </div>
       </Panneau>
@@ -47,7 +39,7 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions, garder
 
 function feuille(identifiant: string, codes: string[], ouvrentPositions: boolean, garderAnciens: boolean) {
   const date = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-  return creerPdf(`Codes de récupération de ${identifiant}`, [
+  const pdf = creerPdf(`Codes de récupération de ${identifiant}`, [
     { texte: 'Rétro : codes de récupération', police: 'grasse', taille: 20 },
     { texte: `Compte : ${identifiant}`, ecart: 32 },
     { texte: `Site : ${location.origin}` },
@@ -62,4 +54,5 @@ function feuille(identifiant: string, codes: string[], ouvrentPositions: boolean
       ? 'Sans passkey ni code, le compte et l\'historique des positions sont perdus.'
       : 'Ces codes rouvrent le compte, mais pas l\'historique des positions.' },
   ])
+  return new Blob([pdf], { type: 'application/pdf' })
 }

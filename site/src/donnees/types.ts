@@ -45,6 +45,14 @@ export interface Releve {
   position: { coordonnees: Coordonnees; transmiseLe: Date | null } | null
 }
 
+/** Tout ce que Rétro sait d'un relevé */
+export interface ReleveComplet extends Releve {
+  autonomieKm: number | null
+  carburantL: number | null
+  /** La voiture a transmis sa position, mais ce navigateur n'a pas la clé qui l'ouvre */
+  positionFermee: boolean
+}
+
 /** Trajet reconstitué par src/donnees/trajets.ts : ses heures sont toujours estimées */
 export interface Trajet {
   id: string

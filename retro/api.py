@@ -152,6 +152,8 @@ class Releve(Modele):
     depuis: datetime
     jusqua: datetime
     kilometrage: float | None
+    autonomie_km: float | None
+    carburant_l: float | None
     position: Position | None
 
 
@@ -346,7 +348,7 @@ def creer_api(
             for connu in ("TRUE", "kilometrage > 0", "position IS NOT NULL")  # zéro : valeur manquante
         )
         lignes = cnx.execute(
-            "SELECT horodatage, verifie_le, kilometrage, position, position_le FROM releves "
+            "SELECT horodatage, verifie_le, kilometrage, autonomie, carburant, position, position_le FROM releves "
             f"WHERE vehicule_id = :vehicule AND (horodatage BETWEEN :debut AND :fin OR id IN ({bords})) ORDER BY horodatage, id",
             {"vehicule": vehicule_id, "debut": en_utc(depuis), "fin": en_utc(jusqua) if jusqua else "9999"},
         )
@@ -355,6 +357,8 @@ def creer_api(
                 depuis=ligne["horodatage"],
                 jusqua=ligne["verifie_le"],
                 kilometrage=ligne["kilometrage"],
+                autonomie_km=ligne["autonomie"],
+                carburant_l=ligne["carburant"],
                 position=lire_position(ligne),
             )
             for ligne in lignes

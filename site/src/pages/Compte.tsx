@@ -3,6 +3,7 @@ import { ApiMuette } from '../composants/ApiMuette'
 import { Bouton } from '../composants/Bouton'
 import { Conservation } from '../composants/Conservation'
 import { Depart } from '../composants/Depart'
+import { Export } from '../composants/Export'
 import { Panneau } from '../composants/Panneau'
 import { Positions } from '../composants/Positions'
 import {
@@ -151,6 +152,8 @@ export function Compte({ renault, onCodes, onChange }: {
         )}
       </Panneau>
 
+      <Export compte={identifiant} onChange={actualiser} />
+
       <Depart titre="Supprimer mon compte" resume="Efface votre compte Rétro et toutes ses données. Votre compte My Renault n'est pas supprimé."
         action="Tout supprimer définitivement" compte={compte.identifiant} sessions={renault === 'active' || renault === 'a_valider'}
         agir={supprimerCompte} onEchec={reessayer}
@@ -162,6 +165,7 @@ export function Compte({ renault, onCodes, onChange }: {
           <li>vos passkeys et vos codes de récupération, qui n'ouvriront plus rien ;</li>
           <li>l'accès à votre compte My Renault enregistré par Rétro.</li>
         </ul>
+        <p>Pour en garder une copie, commencez par « Télécharger mes données », plus haut.</p>
         <p className={styles.doux}>
           Rétro ne fait pas encore de sauvegarde. Si la personne qui l'héberge sauvegarde elle-même son ordinateur, vos données
           y restent jusqu'à ce que cette sauvegarde soit effacée.

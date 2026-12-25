@@ -2,7 +2,7 @@
 import { cleGardee, dechiffrer } from './cle'
 import { minuit, parJour } from './kilometrage'
 import { reconstituer, type Parcours } from './trajets'
-import type { EtatVehicule, PointKilometrage, Releve, Trajet, Vehicule } from './types'
+import type { EtatVehicule, PointKilometrage, Releve, ReleveComplet, Trajet, Vehicule } from './types'
 
 /** L'API ne répond pas, ou pas correctement. */
 export class ErreurApi extends Error {
@@ -21,6 +21,16 @@ const JOURS_TRAJETS = 30
 const JOURS_PAR_LOT = 31
 /** Relevés lus avant et après une période, pour ne pas couper le trajet qui la touche */
 const JOURS_DE_MARGE = 1
+const POSITIONS_A_LA_FOIS = 250
+
+/** À appeler pendant un long calcul, sinon la page se fige. Pas de setTimeout : les navigateurs le freinent dans un onglet caché. */
+export function laisserLaMain(): Promise<void> {
+  return new Promise((suite) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => { port1.close(); suite() }
+    port2.postMessage(null)
+  })
+}
 
 export async function lire<T>(chemin: string, signal: AbortSignal, surEntetes?: (entetes: Headers) => void): Promise<T> {
   let reponse: Response
@@ -50,7 +60,14 @@ interface EtatApi {
 
 interface PalierApi { kilometrage: number; depuis: string; jusqua: string }
 
-interface ReleveApi { depuis: string; jusqua: string; kilometrage: number | null; position: PositionApi | null }
+interface ReleveApi {
+  depuis: string
+  jusqua: string
+  kilometrage: number | null
+  autonomieKm: number | null
+  carburantL: number | null
+  position: PositionApi | null
+}
 
 /** Déchiffre les positions de cette voiture. Sans la clé, ou si l'une ne s'ouvre pas, elle vaut null. */
 async function lecteurDePositions(vehiculeId: number) {
@@ -69,14 +86,41 @@ export async function chargerVehicules(_cle: string, signal: AbortSignal): Promi
 export const adresseImage = (vehiculeId: number) => `/api/vehicules/${vehiculeId}/image`
 
 /** Relevés du plus ancien au plus récent, avec le dernier état connu avant `depuis` et le premier après `jusqua`. */
-export async function lireReleves(vehiculeId: number, depuis: Date, jusqua: Date | null, signal: AbortSignal): Promise<Releve[]> {
+export async function lireReleves(vehiculeId: number, depuis: Date, jusqua: Date | null, signal: AbortSignal): Promise<ReleveComplet[]> {
   const fin = jusqua ? `&jusqua=${jusqua.toISOString()}` : ''
   const [releves, lirePosition] = await Promise.all([
     lire<ReleveApi[]>(`/vehicules/${vehiculeId}/releves?depuis=${depuis.toISOString()}${fin}`, signal), lecteurDePositions(vehiculeId),
   ])
-  return Promise.all(releves.map(async (r) => ({
-    depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), kilometrage: r.kilometrage, position: await lirePosition(r.position),
-  })))
+  const complets: ReleveComplet[] = []
+  for (let i = 0; i < releves.length; i += POSITIONS_A_LA_FOIS) {
+    if (i) await laisserLaMain()
+    signal.throwIfAborted()
+    complets.push(...await Promise.all(releves.slice(i, i + POSITIONS_A_LA_FOIS).map(async (r) => {
+      const position = await lirePosition(r.position)
+      return { ...r, depuis: new Date(r.depuis), jusqua: new Date(r.jusqua), position, positionFermee: r.position !== null && !position }
+    })))
+  }
+  return complets
+}
+
+/** Tout l'historique d'une voiture, du plus ancien au plus récent, lu par lots en remontant le temps. */
+export async function lireTousLesReleves(vehiculeId: number, signal: AbortSignal, surLot: (releves: number) => void): Promise<ReleveComplet[]> {
+  const lots: ReleveComplet[][] = []
+  let debut = minuit(new Date(), -JOURS_PAR_LOT)
+  for (let fin: Date | null = null; ;) {
+    const limite: Date | null = fin
+    // Une seconde plus tôt : si un relevé tombe juste sur `debut`, l'API ne dit pas s'il y en a d'autres avant
+    const lus = await lireReleves(vehiculeId, new Date(debut.getTime() - 1000), limite, signal)
+    // L'API ajoute les relevés qui entourent la période : ils sont aussi dans un autre lot
+    const lot = lus.filter((r) => r.depuis >= debut && (!limite || r.depuis < limite))
+    lots.unshift(lot)
+    surLot(lot.length)
+    const avant = lus.findLast((r) => r.depuis < debut)
+    if (!avant) return lots.flat()
+    fin = debut
+    // Directement au relevé précédent, même des mois plus tôt
+    debut = minuit(avant.depuis, 1 - JOURS_PAR_LOT)
+  }
 }
 
 export interface Fiche extends Parcours {

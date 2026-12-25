@@ -95,7 +95,11 @@ export function Donnees() {
           <li><strong>Effacer :</strong> réduisez la durée ou supprimez votre compte, dans «&nbsp;Mon compte&nbsp;».</li>
           <li><strong>Arrêter :</strong> décochez une voiture ou déconnectez My Renault, dans «&nbsp;Mes voitures&nbsp;».</li>
           <li>
-            <strong>Consulter, corriger, récupérer, limiter ou vous opposer :</strong> écrivez à l'adresse de contact. Réponse sous un
+            <strong>Récupérer :</strong> téléchargez vos relevés et vos trajets dans «&nbsp;Mon compte&nbsp;». Votre navigateur crée les
+            fichiers : ils ne sont pas chiffrés, rangez-les en lieu sûr.
+          </li>
+          <li>
+            <strong>Consulter, corriger, limiter ou vous opposer :</strong> écrivez à l'adresse de contact. Réponse sous un
             mois. Rétro ne peut pas ouvrir vos positions à votre place : vous les consultez vous-même sur le site.
           </li>
           <li>
