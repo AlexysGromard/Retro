@@ -7,7 +7,7 @@ const NOUVEL_ESSAI_MS = 10 * 60_000
 
 /**
  * Pleins du mois et `nombre` derniers, du plus récent au plus ancien. Relus quand la jauge, le compteur ou la position
- * change, et tant que leurs prix n'ont pas été téléchargés.
+ * change, et tant que leurs prix ne sont pas définitifs.
  * Le composant doit être recréé pour une autre voiture.
  */
 export function usePleins(vehiculeId: number, { carburantL, kilometrage, position }: EtatVehicule, nombre: number, maintenant: Date) {

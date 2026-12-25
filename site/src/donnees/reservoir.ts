@@ -41,17 +41,24 @@ export async function chargerReservoir(vehiculeId: number, signal: AbortSignal):
 const SUITE_MS = 30 * 60_000
 
 /** Fichiers déjà lus : ils sont publics, et ne changent plus, sauf ceux que l'API dit provisoires */
-const lus = new Map<string, Promise<unknown>>()
+const lus = new Map<string, Promise<Fichier<unknown>>>()
+interface Fichier<T> { contenu: T; provisoire: boolean }
+
+async function demander<T>(chemin: string): Promise<Fichier<T>> {
+  let provisoire = false
+  const contenu = await lire<T>(chemin, new AbortController().signal, (entetes) => { provisoire = entetes.has('X-Provisoire') })
+  return { contenu, provisoire }
+}
 
 /** null si Rétro n'a pas (encore) ce fichier */
-async function lireUneFois<T>(chemin: string): Promise<T | null> {
+async function lireUneFois<T>(chemin: string): Promise<Fichier<T> | null> {
   // Sans le signal de l'appelant : un autre plein attend peut-être la même réponse
-  const demande = lus.get(chemin) as Promise<T> | undefined ?? lire<T>(chemin, new AbortController().signal, (entetes) => {
-    if (entetes.has('X-Provisoire')) lus.delete(chemin)
-  })
+  const demande = lus.get(chemin) as Promise<Fichier<T>> | undefined ?? demander<T>(chemin)
   lus.set(chemin, demande)
   try {
-    return await demande
+    const fichier = await demande
+    if (fichier.provisoire) lus.delete(chemin)
+    return fichier
   } catch (erreur) {
     lus.delete(chemin)
     if (erreur instanceof ErreurApi && erreur.statut === 404) return null
@@ -68,6 +75,8 @@ export interface PleinComplet extends Depense {
   station: Station | null
   /** Faux si Rétro n'a pas les prix de ce jour-là : il ne sait donc pas non plus quelles stations vendaient ce carburant */
   prixConnus: boolean
+  /** Faux tant que les prix de ce jour-là manquent ou peuvent changer */
+  prixDefinitifs: boolean
   /** De quoi préciser la station */
   proches: Station[]
   correction: Correction
@@ -79,14 +88,15 @@ export async function completer(vehiculeId: number, plein: Plein, { carburant, c
   // Jusqu'au relevé suivant : la position arrive parfois après la jauge
   const releves = await lireReleves(vehiculeId, plein.avant.depuis, new Date(plein.vuLe.getTime() + SUITE_MS), signal)
   const le = arretDuPlein(plein, releves)?.arriveeLe ?? plein.vuLe
-  const sans = { plein, le, station: null, prixConnus: false, proches: [], correction, ...depense(litres, null, correction) }
+  const sans = { plein, le, station: null, prixConnus: false, prixDefinitifs: false, proches: [], correction, ...depense(litres, null, correction) }
   if (!carburant) return sans
 
   const jour = aParis(le).slice(0, 10)
-  const [stations, duJour, deLaVeille] = await Promise.all([
+  const [fichierStations, fichierJour, fichierVeille] = await Promise.all([
     lireUneFois<Stations>('/prix/stations'), lirePrix(jour, carburant), lirePrix(veille(jour), carburant),
   ])
-  if (!stations) return sans
+  if (!fichierStations) return sans
+  const stations = fichierStations.contenu, duJour = fichierJour?.contenu ?? null, deLaVeille = fichierVeille?.contenu ?? null
   // Une station qui n'a plus ce carburant le soir manque au fichier du jour : celui de la veille la connaît encore
   const lieu = trouverStation(plein, releves, stations, { ...deLaVeille, ...duJour })
   let { station } = lieu
@@ -95,15 +105,15 @@ export async function completer(vehiculeId: number, plein: Plein, { carburant, c
     station = adresse === undefined ? null : { id: correction.station, adresse, ville, metres: 0 }
   }
   const affiche = station && prixAffiche(station.id, le, duJour, deLaVeille)
-  return { ...sans, station, prixConnus: Boolean(duJour ?? deLaVeille), proches: lieu.proches, ...depense(litres, affiche, correction) }
+  return { ...sans, station, prixConnus: Boolean(duJour ?? deLaVeille), prixDefinitifs: fichierJour?.provisoire === false, proches: lieu.proches, ...depense(litres, affiche, correction) }
 }
 
 /** La source garde les prix 30 jours : au-delà, ceux qui manquent ne viendront plus */
 const PRIX_DISPONIBLES_MS = 30 * 86_400_000
 
-/** Rétro n'a pas encore téléchargé les prix de ce jour-là : il faudra relire ce plein. */
-export const attendSesPrix = ({ le, prixConnus }: PleinComplet, { carburant }: Reservoir, maintenant: Date) =>
-  carburant !== null && !prixConnus && maintenant.getTime() - le.getTime() < PRIX_DISPONIBLES_MS
+/** Rétro n'a pas encore tous les prix de ce jour-là : il faudra relire ce plein. */
+export const attendSesPrix = ({ le, prixDefinitifs }: PleinComplet, { carburant }: Reservoir, maintenant: Date) =>
+  carburant !== null && !prixDefinitifs && maintenant.getTime() - le.getTime() < PRIX_DISPONIBLES_MS
 
 export async function choisirCarburant(vehiculeId: number, carburant: Carburant): Promise<void> {
   await envoyer('PUT', `/vehicules/${vehiculeId}/carburant`, { carburant })

@@ -30,6 +30,8 @@ beforeEach(async () => {
     '/api/prix/stations': () => ({ 7: [4.8501, 45.7501, '1 rue X', 'Lyon'], 8: [4.86, 45.76, '2 rue Y', 'Lyon'] }),
     '/api/prix/2026-12-21/E10': () => ({ 7: [1800, '2026-12-21T12:00'], 8: [1900, '2026-12-21T08:00'] }), // changé après l'arrêt, à 9 h 57
     '/api/prix/2026-12-21/SP98': () => ({ 8: [1900, '2026-12-21T08:00'] }),
+    '/api/prix/2026-12-20/E85': () => ({ 7: [800, '2026-12-20T08:00'] }),
+    '/api/prix/2026-12-21/Gazole': () => ({ 7: [1600, '2026-12-21T08:00'] }),
     '/api/prix/2026-12-21/SP95': () => ({ 7: [1500, '2026-12-21T08:00'] }),
     '/api/prix/2026-12-20/SP98': () => ({ 7: [1700, '2026-12-20T08:00'] }),
     '/api/prix/2026-12-20/E10': () => ({ 7: [1700, '2026-12-20T08:00'] }),
@@ -85,7 +87,16 @@ it('attend les prix qui manquent, tant que la source les a', async () => {
   const { reservoir, plein } = await lire()
   const attend = (jour: string, p = plein, r = reservoir) => attendSesPrix(p, r, new Date(jour))
   expect([attend('2026-12-22'), attend('2027-02-22')]).toEqual([true, false])
-  expect([attend('2026-12-22', { ...plein, prixConnus: true }), attend('2026-12-22', plein, { ...reservoir, carburant: null })]).toEqual([false, false])
+  expect(attend('2026-12-22', plein, { ...reservoir, carburant: null })).toBe(false)
+  // Les prix de la veille seuls, ou ceux du jour avant qu'il soit fini, peuvent encore changer
+  carburant = 'E85'
+  expect((await lire()).plein).toMatchObject({ prixConnus: true, prixLitre: 0.8 })
+  expect(attend('2026-12-22', (await lire()).plein)).toBe(true)
+  carburant = 'Gazole'
+  provisoires = ['/api/prix/2026-12-21/Gazole']
+  expect(attend('2026-12-22', (await lire()).plein)).toBe(true)
+  provisoires = []
+  expect(attend('2026-12-22', (await lire()).plein)).toBe(false)
 })
 
 it('relit une correction, que le serveur reçoit fermée', async () => {

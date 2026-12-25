@@ -27,12 +27,12 @@ export const minuit = (d: Date, ecart = 0) => new Date(d.getFullYear(), d.getMon
 export function sansErreurs(paliers: PalierKilometrage[]): PalierKilometrage[] {
   const gardes: PalierKilometrage[] = []
   const lus = paliers.filter((p) => p.kilometrage > 0)
+  const passager = (p: PalierKilometrage) => p.jusqua.getTime() - p.depuis.getTime() < CONFIRMEE_MS
   lus.forEach((p, i) => {
-    const passager = p.jusqua.getTime() - p.depuis.getTime() < CONFIRMEE_MS
     const avant = gardes.at(-1)?.kilometrage ?? 0
-    // Une valeur d'après plus basse que celle d'avant est elle-même fausse : elle ne contredit rien
-    const apres = () => lus.find((q, j) => j > i && q.kilometrage >= avant)?.kilometrage ?? Infinity
-    if (!passager || (p.kilometrage >= avant && p.kilometrage <= apres())) gardes.push(p)
+    // Une valeur de passage plus basse que celle d'avant est elle-même fausse : elle ne contredit rien
+    const apres = () => lus.find((q, j) => j > i && (q.kilometrage >= avant || !passager(q)))?.kilometrage ?? Infinity
+    if (!passager(p) || (p.kilometrage >= avant && p.kilometrage <= apres())) gardes.push(p)
   })
   return gardes
 }

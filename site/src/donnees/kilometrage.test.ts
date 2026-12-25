@@ -94,6 +94,8 @@ describe('parJour', () => {
     }
     // Une valeur juste, vue juste avant une valeur fausse
     expect(resultat(palier(100, a(3, 8)), palier(112, a(4, 8)), palier(7, a(4, 9)), palier(120, a(5, 8)))).toEqual([[2, 100], [3, 100], [4, 112], [5, 120]])
+    // Une valeur fausse qui a duré n'en rend pas une autre juste
+    expect(resultat(autour[0], palier(5000, a(4, 8), a(4, 9)), palier(8000, a(4, 10)), autour[1])).toEqual([[2, 100], [3, 100], [4, 5000], [5, 112]])
     // Pas encore confirmée
     expect(resultat(...autour, palier(7, a(6, 8)))).toEqual([[2, 100], [3, 100], [5, 112]])
   })

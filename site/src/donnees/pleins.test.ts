@@ -143,6 +143,15 @@ describe('arretDuPlein', () => {
     expect(chercher(tard, [releve('06:00', '08:55', 100, MAISON, '06:00'), releve('09:00', '09:25', 120, MAISON, '06:00'), ensuite])).toBeNull()
   })
 
+  it("ne se laisse pas tromper par un compteur absent ou faux pendant l'arrêt", () => {
+    const [chezSoi, retour] = [releve('08:00', '08:55', 100, MAISON), releve('09:20', '09:20', 140, MAISON)]
+    const absent = niveaux(['08:00', 100, 10], ['09:00', 120, 9], ['09:05', 0, 9], ['09:10', 120, 9], ['09:20', 120, 38])
+    expect(chercher(absent, [chezSoi, releve('09:00', '09:00', 120, null), releve('09:05', '09:05', 0, null), releve('09:10', '09:20', 120, STATION)])?.position)
+      .toEqual(STATION)
+    const faux = niveaux(['08:00', 100, 10], ['09:00', 7, 9], ['09:20', 140, 38])
+    expect(chercher(faux, [chezSoi, releve('09:00', '09:15', 7, STATION), retour])).toBeNull()
+  })
+
   it('ne dit rien si la voiture est restée garée longtemps', () => {
     const nuit = niveaux(['06:00', 100, 10], ['16:00', 110, 38])
     expect(chercher(nuit, [releve('06:00', '15:55', 100, STATION)])).toBeNull()

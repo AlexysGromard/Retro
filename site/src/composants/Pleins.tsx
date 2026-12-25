@@ -58,7 +58,7 @@ export function Pleins({ vehiculeId, etat, maintenant }: { vehiculeId: number; e
                 <div className={styles.detail}>
                   <Precisions plein={p} carburant={carburant} />
                   {corrigeable
-                    ? <Formulaire key={JSON.stringify([p.correction, p.station?.id])} vehiculeId={vehiculeId} plein={p} onFait={relire} />
+                    ? <Formulaire key={JSON.stringify(p.correction)} vehiculeId={vehiculeId} plein={p} onFait={relire} />
                     : <p>Pour corriger ce plein, <a href="#compte">ouvrez d'abord vos positions</a>.</p>}
                 </div>
               )}
@@ -143,7 +143,8 @@ function Formulaire({ vehiculeId, plein: { plein, station, proches, correction, 
   vehiculeId: number; plein: PleinComplet; onFait: () => void
 }) {
   const depart = correction.station ?? station?.id ?? ''
-  const [choisie, setChoisie] = useState(depart)
+  // Rien tant que l'utilisateur n'a pas choisi : la station estimée peut arriver pendant qu'il remplit le reste
+  const [choisie, setChoisie] = useState<string>()
   const [litres, setLitres] = useState(enChamp(correction.litres))
   const [paye, setPaye] = useState(enChamp(correction.montant))
   const [faute, setFaute] = useState<string>()
@@ -159,7 +160,7 @@ function Formulaire({ vehiculeId, plein: { plein, station, proches, correction, 
     const l = lireNombre(litres, LITRES_MAX), m = lireNombre(paye, MONTANT_MAX)
     setFaute(l === null ? 'Vérifiez le nombre de litres.' : m === null ? 'Vérifiez le montant payé.' : undefined)
     if (l === null || m === null) return
-    void enregistrer({ station: choisie === depart ? correction.station : choisie, litres: l, montant: m })
+    void enregistrer({ station: choisie === undefined || choisie === depart ? correction.station : choisie, litres: l, montant: m })
   }
 
   return (
@@ -167,7 +168,7 @@ function Formulaire({ vehiculeId, plein: { plein, station, proches, correction, 
       {listees.length > 0 && (
         <label>
           Station
-          <select value={choisie} onChange={(e) => setChoisie(e.target.value)}>
+          <select value={choisie ?? depart} onChange={(e) => setChoisie(e.target.value)}>
             <option value="">Autre ou inconnue</option>
             {listees.map((s) => <option key={s.id} value={s.id}>{[s.adresse, s.ville].filter(Boolean).join(', ')}</option>)}
           </select>
