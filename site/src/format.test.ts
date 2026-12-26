@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distance, duree, heureApproximative, ilYa, jourRelatif, momentRelatif } from './format'
+import { distance, duree, dureeApproximative, heureApproximative, ilYa, jourRelatif, momentRelatif } from './format'
 
 const maintenant = new Date(2026, 11, 14, 18, 30)
 
@@ -24,6 +24,12 @@ describe('momentRelatif', () => {
     expect(momentRelatif(new Date(2026, 11, 14, 8, 5), maintenant)).toBe('08:05')
     expect(momentRelatif(new Date(2026, 11, 13, 20, 25), maintenant)).toBe('hier à 20:25')
     expect(momentRelatif(new Date(2026, 11, 7, 20, 25), maintenant)).toBe('lun. 7 déc. à 20:25')
+  })
+})
+
+describe('dureeApproximative', () => {
+  it.each([[0, 'environ 1 min'], [7, 'environ 7 min'], [13, 'environ 15 min'], [58, 'environ 1 h 00'], [147, 'environ 2 h 25']])('%i min', (minutes, attendu) => {
+    expect(dureeApproximative(new Date(0), new Date(minutes * 60_000))).toBe(attendu)
   })
 })
 

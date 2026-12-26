@@ -66,7 +66,16 @@ export function momentRelatif(d: Date, maintenant: Date): string {
   return jour === "Aujourd'hui" ? heure(d) : `${jour.toLowerCase()} à ${heure(d)}`
 }
 
-export function duree(debut: Date, fin: Date): string {
-  const minutes = Math.round((fin.getTime() - debut.getTime()) / 60_000)
+const enMinutes = (debut: Date, fin: Date) => Math.round((fin.getTime() - debut.getTime()) / 60_000)
+
+export const duree = (debut: Date, fin: Date) => dureeDe(enMinutes(debut, fin))
+
+/** Durée estimée, sans faire croire à une précision à la minute */
+export function dureeApproximative(debut: Date, fin: Date): string {
+  const minutes = enMinutes(debut, fin)
+  return `environ ${dureeDe(minutes < 10 ? Math.max(minutes, 1) : Math.round(minutes / 5) * 5)}`
+}
+
+function dureeDe(minutes: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 }

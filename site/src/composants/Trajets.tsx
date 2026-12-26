@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { auCompteur, minuit, type Pas } from '../donnees/kilometrage'
 import { ancreDe, decaler, enDate, enTexte, plageDe, type Plage } from '../donnees/plage'
 import type { PointKilometrage, Trajet } from '../donnees/types'
-import { date, distance, duree, heure, heureApproximative, jourRelatif, kilometres, nomPeriode } from '../format'
+import { date, distance, duree, dureeApproximative, heure, heureApproximative, jourRelatif, kilometres, nomPeriode } from '../format'
 import { Bouton } from './Bouton'
 import { Choix } from './Choix'
 import styles from './Trajets.module.css'
@@ -135,8 +135,7 @@ function Dates({ plage, maintenant }: { plage: Plage; maintenant: Date }) {
 
 function Ligne({ trajet: t, maintenant }: { trajet: Trajet; maintenant: Date }) {
   const details = [jourRelatif(t.debut, maintenant)]
-  // Une durée déduite de la distance n'apprendrait rien
-  if (!t.departApproximatif) details.push(duree(t.debut, t.fin))
+  details.push((t.departApproximatif ? dureeApproximative : duree)(t.debut, t.fin))
   if (t.allerRetour) details.push('aller-retour')
   if (t.provisoire) details.push("peut encore s'allonger")
   return (
@@ -163,7 +162,7 @@ function Detail({ trajet: t }: { trajet: Trajet }) {
         <dt>Arrivée</dt>
         <dd>{jourEntier(t.fin)}, {heure(t.fin)}</dd>
         <dt>Durée</dt>
-        <dd>{t.departApproximatif ? "Inconnue : l'heure de départ est déduite de la distance" : duree(t.debut, t.fin)}</dd>
+        <dd>{t.departApproximatif ? `${dureeApproximative(t.debut, t.fin)}, d'après la distance` : duree(t.debut, t.fin)}</dd>
         <dt>Distance</dt>
         <dd>{distance(t.distanceKm)}</dd>
       </dl>
