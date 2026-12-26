@@ -122,7 +122,7 @@ function Recuperation({ onFini }: { onFini: () => void }) {
       <p id="erreur" role="alert" className={styles.erreur}>
         {incomplet ? CODE_INCOMPLET : erreur}
       </p>
-      {!enCours && <a className={styles.lien} href="#connexion">Retour</a>}
+      {!enCours && <a className={styles.lien} href="#">Retour</a>}
     </form>
   )
 }
