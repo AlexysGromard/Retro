@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { releveAncien } from '../donnees/fraicheur'
 import type { Commande, EtatVehicule, Vehicule } from '../donnees/types'
 import { ilYa, nombre } from '../format'
+import { Ciel } from './Ciel'
 import { Commandes } from './Commandes'
 import styles from './Heros.module.css'
 import { Voiture } from './Voiture'
@@ -29,7 +30,7 @@ export function Heros({ vehicules, vehicule, onChoisir, etat, erreur, maintenant
 
   return (
     <section className={styles.heros} aria-label="Voiture">
-      <div aria-hidden="true" className={styles.ciel} />
+      <Ciel />
       <div className={styles.contenu}>
         <div role="group" aria-label="Véhicules du compte" className={styles.vehicules}>
           {vehicules.map((v) => (

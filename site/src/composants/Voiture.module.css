@@ -6,14 +6,6 @@
   pointer-events: none; /* le vide de l'image passe devant les boutons */
 }
 
-/* Le sol couvre toute la largeur de l'écran, comme sous la silhouette ; la section coupe ce qui dépasse */
-.voiture::before {
-  content: '';
-  position: absolute;
-  inset: 72% -100vw -100vh;
-  background: linear-gradient(#08080b99, #08080b 12px);
-}
-
 .voiture img {
   position: relative;
   display: block;

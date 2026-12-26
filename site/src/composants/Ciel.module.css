@@ -1,0 +1,12 @@
+/* Dépasse sous son conteneur, derrière la suite de la page, et s'y éteint en douceur : aucun trait ne le sépare du noir.
+   Le conteneur est `position: relative`, et l'un de ses parents `isolation: isolate`. */
+.ciel {
+  position: absolute;
+  inset: 0 0 -180px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
+  /* Des paliers en courbe : un dégradé régulier laisserait voir où il commence */
+  mask-image: linear-gradient(to top, transparent 0, #00000008 40px, #0000001f 80px, #00000047 125px, #00000080 170px,
+    #000000b8 215px, #000000e0 260px, #000000f7 305px, #000 350px);
+}

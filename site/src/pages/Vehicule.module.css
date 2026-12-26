@@ -1,3 +1,5 @@
+.page { isolation: isolate; }
+
 .contenu {
   max-width: var(--largeur);
   margin: 0 auto;

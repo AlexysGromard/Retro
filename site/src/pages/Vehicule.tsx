@@ -45,7 +45,7 @@ export function Vehicule({ renault, positions }: { renault: StatutRenault | null
 
   const etat = fiche?.etat
   return (
-    <main>
+    <main className={styles.page}>
       <Interruption renault={renault} />
       {(fiche || !vehicule.connecte) && (erreur || liste.erreur) && (
         <p role="status" className={styles.coupure}>Rétro ne répond plus. L'écran affiche les dernières données reçues.</p>

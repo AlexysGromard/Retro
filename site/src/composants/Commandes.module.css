@@ -16,20 +16,20 @@
 .bouton:hover { background: #08080bcc; }
 .bouton[aria-disabled='true'] { background: #08080b80; color: var(--texte-doux); cursor: not-allowed; }
 
-/* Même hauteur que la rangée de boutons qu'elle remplace */
+/* Plus haute que les boutons qu'elle remplace, pour laisser de l'air autour des siens : la marge rattrape la différence */
 .confirmation {
   width: fit-content;
   max-width: 100%;
-  min-height: 48px;
-  padding: 2px 2px 2px 20px;
-  border-radius: 24px;
+  margin: -6px 0;
+  padding: 8px 8px 8px 24px;
+  border-radius: 30px;
   background: var(--panneau-fort);
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 20px;
 }
 .question { font-weight: 600; }
-.choix { display: flex; gap: 4px; }
+.choix { display: flex; gap: 8px; }
 .oui, .non { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 600; }
 .oui { background: #ffffff; color: #111115; }
 .oui:hover { background: #ffd9d6; }
@@ -39,8 +39,7 @@
 /* Sur téléphone : les boutons occupent toute la rangée, et la question passe au-dessus de son choix */
 @media (max-width: 480px) {
   .bouton { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
-  .confirmation { width: auto; padding: 16px; flex-direction: column; align-items: stretch; gap: 12px; }
-  .choix { gap: 8px; }
+  .confirmation { width: auto; margin: 0; padding: 16px; border-radius: 24px; flex-direction: column; align-items: stretch; gap: 12px; }
   .oui, .non { flex: 1 1 0; }
 }
 

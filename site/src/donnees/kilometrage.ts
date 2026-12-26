@@ -167,6 +167,14 @@ export function distances(points: PointKilometrage[], pas: Pas, maintenant: Date
   return barres
 }
 
+/** Périodes d'avant le premier relevé. Leur place reste vide : le graphique garde la même échelle de temps, même au premier jour. */
+export function avantSuivi(barres: Barre[], pas: Pas): Pick<Barre, 'debut' | 'fin'>[] {
+  const manquantes = BARRES[pas] - barres.length
+  return barres.length === 0 ? [] : Array.from({ length: manquantes }, (_, i) => ({
+    debut: debutDe(barres[0].debut, pas, i - manquantes), fin: minuit(debutDe(barres[0].debut, pas, i - manquantes + 1), -1),
+  }))
+}
+
 /** Distance moyenne des périodes entières et entièrement relevées ; null s'il y en a moins de deux. */
 export function moyenne(barres: Barre[]): number | null {
   const completes = barres.filter((b) => b.distance !== null && !b.enCours && !b.depuis && !b.jusqua && !b.premierReleve)
