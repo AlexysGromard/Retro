@@ -436,6 +436,7 @@ class Collecte:
 
     async def ajuster(self, decalage: float = 0) -> None:
         """Lance la collecte des nouveaux accès, et arrête celle des accès remplacés ou supprimés."""
+        self.base.oublier_les_vues()
         connexions = {numero: reste for numero, *reste in self.base.connexions()}
         for numero in self.taches.keys() - connexions.keys():
             self.taches.pop(numero).cancel()

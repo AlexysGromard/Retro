@@ -459,6 +459,37 @@ def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch
     assert lances == [(ALICE, 0), (BOB, 30), (ALICE, 0)]
 
 
+@pytest.mark.parametrize(
+    "depart",
+    [
+        "UPDATE vehicules SET suivi = 0 WHERE utilisateur_id = 1",
+        "DELETE FROM connexions_renault WHERE utilisateur_id = 1",
+        "UPDATE connexions_renault SET acces = NULL WHERE utilisateur_id = 1",
+        "DELETE FROM vehicules WHERE utilisateur_id = 1",
+    ],
+    ids=["voiture décochée", "accès retiré", "accès fermé par Renault", "compte supprimé"],
+)
+def test_derniere_position_oubliee_quand_la_voiture_n_est_plus_suivie(reglages, renault, monkeypatch, depart):
+    monkeypatch.setattr(module, "suivre", lambda *_: asyncio.sleep(0))
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    base = Base(reglages.base)
+    voitures = [base.vehicule(utilisateur, "VF1A", "Clio", None, None, "t0", True) for utilisateur in (ALICE, BOB)]
+    base.vues = dict.fromkeys(voitures, (47.2, -1.5))
+
+    async def scenario():
+        collecte = module.Collecte(base, reglages.coffre, 600)
+        await collecte.ajuster()
+        assert set(base.vues) == set(voitures)
+        lire(reglages, depart)
+        await collecte.ajuster()
+        await collecte.arreter()
+
+    asyncio.run(scenario())
+    base.fermer()
+    assert set(base.vues) == {voitures[1]}
+
+
 @pytest.mark.parametrize("erreur", [RenaultException("détails"), TimeoutError()], ids=["Renault", "réseau"])
 def test_voiture_aux_details_illisibles_sans_bloquer_les_autres(tmp_path, erreur):
     base = ouvrir(tmp_path)
