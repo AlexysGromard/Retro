@@ -28,6 +28,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Donnée | Pourquoi | Durée |
 |---|---|---|
 | Positions chiffrées, dates des relevés, carburant, autonomie | Carte, trajets, état de la voiture | 12 mois par défaut ; 1, 3, 6, 12 ou 24 au choix |
+| Dernière position reçue, en mémoire seulement | Savoir si la voiture a bougé | Jusqu'à l'arrêt du suivi, la déconnexion, la suppression du compte ou un redémarrage |
 | Pleins corrigés par l'utilisateur : station, litres et montant, chiffrés par son navigateur | Budget du carburant | Comme les relevés |
 | Commandes envoyées à la voiture : phares ou klaxon, date et résultat | Limiter à une par minute, dire si elle est partie, ne plus proposer celle que la voiture refuse | Comme les relevés |
 | Kilométrage | Graphique | Tous les relevés pendant la même durée, puis un par jour jusqu'à la suppression du compte |
@@ -35,6 +36,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
 | Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
 | Sessions | Rester connecté | 7 jours sans visite, 30 jours au maximum |
+| Zones de carte regardées | Fournir la carte | Jamais enregistrées |
 | Adresse IP, en mémoire seulement | Freiner les robots : codes de récupération et demandes de passkey | Moins d'une demi-heure |
 
 Ne sont jamais enregistrés : le mot de passe My Renault, le nom, l'adresse e-mail et le conducteur.

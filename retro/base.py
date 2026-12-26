@@ -279,6 +279,16 @@ class Base:
             ).fetchone()
         )
 
+    def oublier_les_vues(self) -> None:
+        """Efface de la mémoire la dernière position des voitures qui ne sont plus relevées."""
+        suivies = {
+            numero for numero, in self.cnx.execute(
+                "SELECT vehicules.id FROM vehicules JOIN connexions_renault USING (utilisateur_id) WHERE suivi AND acces IS NOT NULL"
+            )
+        }
+        for numero in self.vues.keys() - suivies:
+            del self.vues[numero]
+
     def fermetures(self) -> list[int]:
         """Numéros des accès à faire annuler par Renault."""
         return [numero for numero, in self.cnx.execute("SELECT id FROM fermetures ORDER BY id")]

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Bouton } from '../composants/Bouton'
 import { ChampCode } from '../composants/ChampCode'
-import { Silhouette } from '../composants/Silhouette'
+import { VoitureExemple } from '../composants/VoitureExemple'
 import { creerCodes, demanderPasskey, type CodesCrees } from '../donnees/acces'
 import { CODE_INCOMPLET, lireCode } from '../donnees/codes'
 import { useDemande } from '../donnees/useDemande'
@@ -10,15 +10,15 @@ import styles from './Accueil.module.css'
 interface Inscrire { onFini: () => void; onCodes: (codes: CodesCrees) => void }
 
 /**
- * Seul écran visible sans être connecté, avec « Vos données » (Donnees.tsx).
+ * Créer un compte, se connecter ou le retrouver. Sans être connecté, on peut aussi lire Presentation.tsx et Donnees.tsx.
  * `onFini` est appelé après chaque essai, même raté : le compte a pu être créé juste avant une coupure du réseau.
  */
 export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 'connexion' | 'recuperation'; supprime?: boolean; onFini: () => void }) {
   return (
     <main className={styles.accueil}>
       <div className={styles.contenu}>
-        <p className={styles.marque}>Rétro</p>
-        <Silhouette effet={null} className={styles.voiture} />
+        <a className={styles.marque} href="#">Rétro</a>
+        <div className={styles.voiture}><VoitureExemple effet={null} /></div>
         <div className={styles.texte}>
           {props.etape === 'inscription' && <Inscription onFini={props.onFini} onCodes={props.onCodes} />}
           {props.etape === 'connexion' && <Connexion supprime={props.supprime} onFini={props.onFini} />}
@@ -60,7 +60,7 @@ function Inscription({ onFini, onCodes }: Inscrire) {
         {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
       </div>
       <p role="alert" className={styles.erreur}>{erreur}</p>
-      {!enCours && <a className={styles.lien} href="#">J'ai déjà un compte</a>}
+      {!enCours && <a className={styles.lien} href="#connexion">J'ai déjà un compte</a>}
     </>
   )
 }

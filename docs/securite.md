@@ -36,6 +36,9 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 
 ## Ce qu'obtient un voleur
 
+La page de présentation (`site/src/pages/Presentation.tsx`) résume ce tableau et les limites pour les visiteurs : la corriger en
+même temps.
+
 | Il a | Il peut | Il ne peut pas |
 |---|---|---|
 | Une copie de la base | Lire numéros de série, modèles, images, dates, kilométrages, carburant et noms des passkeys | Lire les positions et les pleins corrigés, utiliser les accès My Renault, se connecter |

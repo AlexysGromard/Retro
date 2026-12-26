@@ -7,3 +7,5 @@ __pycache__/
 /donnees/
 secrets/
 *.sqlite
+# Images de Renault : elles ne nous appartiennent pas
+/site/prive/

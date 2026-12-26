@@ -34,6 +34,11 @@ export function Donnees() {
         <dl className={styles.definitions}>
           <dt>Positions, dates des trajets, carburant et autonomie</dt>
           <dd>Pendant la durée choisie, puis effacés automatiquement. Une voiture garée garde sa dernière position tant que Renault la transmet.</dd>
+          <dt>Dernière position reçue</dt>
+          <dd>
+            Lisible par Rétro, mais seulement en mémoire, pour savoir si la voiture a bougé. Elle est oubliée quand vous arrêtez
+            de suivre la voiture, déconnectez My Renault ou supprimez votre compte, et à chaque redémarrage.
+          </dd>
           <dt>Pleins de carburant</dt>
           <dd>
             Pendant la même durée. Votre navigateur les estime et cherche lui-même la station : Rétro ne sait pas laquelle. Ce que
@@ -59,6 +64,8 @@ export function Donnees() {
           </dd>
           <dt>Adresse IP</dt>
           <dd>Jamais enregistrée. Elle reste moins d'une demi-heure en mémoire après une connexion ou un code de récupération faux, pour freiner les robots.</dd>
+          <dt>Zones de carte que vous regardez</dt>
+          <dd>Jamais enregistrées. Rétro les voit passer, car c'est lui qui fournit la carte.</dd>
           <dt>Dans votre navigateur</dt>
           <dd>
             Un cookie de connexion, 30 jours au plus, un autre pendant l'usage d'une passkey, et la clé de vos positions jusqu'à

@@ -1,0 +1,46 @@
+.chemin { list-style: none; margin: 0; padding: 0; display: grid; gap: 40px; }
+.chemin li { position: relative; padding-left: 32px; }
+.chemin h3 { font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.015em; }
+.chemin li > p:last-child { max-width: 34ch; color: #cfcbdb; }
+
+/* Le fil qui relie les trois étapes : vertical sur téléphone, horizontal sur ordinateur */
+.chemin li::before { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: #ffffff; }
+.chemin li + li::after { content: ''; position: absolute; left: 6px; bottom: calc(100% - 6px); width: 2px; height: calc(100% + 20px); background: #ffffff66; transform-origin: top; animation: relier-v 0.8s ease-in-out both; }
+.chemin .ferme::before { border: 3px solid #ffffff; background: #1c1733; }
+
+.valeur {
+  position: relative;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #08080b80;
+  font-size: clamp(18px, 1.7vw, 22px);
+  line-height: 1.3;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  overflow: hidden;
+}
+.valeur span { display: block; }
+/* Un texte s'efface pendant que l'autre s'écrit au même endroit */
+.valeur span[aria-hidden] { position: absolute; inset: 14px 16px; clip-path: inset(0 0 0 100%); }
+.chiffre { color: #ffb3ad; }
+.ferme span[aria-hidden] { animation: effacer 1s 0.8s steps(15) both; }
+.ferme .chiffre { animation: ecrire 1s 0.8s steps(15) both; }
+.ouvre span[aria-hidden] { animation: effacer 1s 2.8s steps(15) both; }
+.ouvre .clair { animation: ecrire 1s 2.8s steps(15) both; }
+.chemin .ouvre::after { animation-delay: 2s; }
+
+@media (min-width: 900px) {
+  .chemin { grid-template-columns: repeat(3, 1fr); gap: 32px; }
+  .chemin li { padding: 40px 0 0; }
+  .chemin li::before { top: 0; }
+  .chemin li + li::after { left: calc(-100% - 10px); top: 6px; bottom: auto; width: calc(100% + 4px); height: 2px; transform-origin: left; animation-name: relier-h; }
+}
+
+@keyframes effacer { from { clip-path: inset(0); } to { clip-path: inset(0 0 0 100%); } }
+@keyframes ecrire { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes relier-v { from { transform: scaleY(0); } }
+@keyframes relier-h { from { transform: scaleX(0); } }
+.chemin[data-vue='false'] :is(li, .valeur span), .chemin[data-vue='false'] li::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .chemin li + li::after, .ferme .valeur span, .ouvre .valeur span { animation: none; } }

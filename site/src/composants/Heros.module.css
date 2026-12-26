@@ -1,10 +1,5 @@
-.heros { position: relative; overflow: clip; }
-
-.ciel {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
-}
+/* Coupe les phares et les ondes sur les côtés, mais laisse le ciel descendre derrière les panneaux */
+.heros { position: relative; overflow-x: clip; }
 
 .contenu {
   position: relative;
@@ -41,7 +36,6 @@
 .vehicule:disabled { color: #d4d2dc; }
 .vehicule[aria-pressed='true'] { border-color: #ffffff; background: #ffffff; color: #111115; font-weight: 600; }
 
-/* Au-dessus du sol dessiné sous la voiture */
 .infos { grid-area: infos; align-self: center; position: relative; z-index: 1; }
 .nom { font-size: 20px; line-height: 1.2; font-weight: 600; }
 .kilometrage {

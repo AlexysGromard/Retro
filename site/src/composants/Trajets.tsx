@@ -167,11 +167,7 @@ function Detail({ trajet: t }: { trajet: Trajet }) {
         <dt>Distance</dt>
         <dd>{distance(t.distanceKm)}</dd>
       </dl>
-      <p>
-        {t.allerRetour
-          ? 'La voiture est revenue à son point de départ. Rétro ne sait pas où elle est allée entre-temps.'
-          : 'La carte relie le départ et l\'arrivée en ligne droite : Rétro ne connaît pas la route suivie.'}
-      </p>
+      {t.allerRetour && <p>La voiture est revenue à son point de départ. Rétro ne sait pas où elle est allée entre-temps.</p>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distances, graduations, moyenne, parJour, surPeriode, type Pas } from './kilometrage'
+import { avantSuivi, distances, graduations, moyenne, parJour, surPeriode, type Pas } from './kilometrage'
 
 const jour = (j: number) => new Date(2026, 11, j)
 
@@ -214,3 +214,18 @@ describe('distances', () => {
 
 it.each([[0, [0, 1]], [3, [0, 1, 2, 3]], [63, [0, 20, 40, 60, 80]], [191, [0, 50, 100, 150, 200]], [616, [0, 200, 400, 600, 800]], [0.4, [0, 1]]])(
   'gradue de 0 à %d avec des valeurs rondes', (maximum, attendues) => expect(graduations(maximum)).toEqual(attendues))
+
+describe('avantSuivi', () => {
+  const mercredi = new Date(2026, 11, 23), maintenant = new Date(2026, 11, 26, 12)
+  const barres = (pas: Pas) => distances(
+    parJour([{ kilometrage: 1000, depuis: mercredi, jusqua: mercredi }, { kilometrage: 1030, depuis: maintenant, jusqua: maintenant }]), pas, maintenant)
+
+  it.each([['jour', 14], ['semaine', 12], ['mois', 12]] as const)('complète le graphique par %s jusqu\'à %i places', (pas, places) => {
+    const avant = avantSuivi(barres(pas), pas), toutes = [...avant, ...barres(pas)]
+    expect(toutes).toHaveLength(places)
+    // Les périodes se suivent, sans trou ni doublon
+    toutes.slice(1).forEach((b, i) => expect(b.debut).toEqual(new Date(toutes[i].fin.getFullYear(), toutes[i].fin.getMonth(), toutes[i].fin.getDate() + 1)))
+  })
+
+  it('ne montre rien sans relevé', () => expect(avantSuivi([], 'mois')).toEqual([]))
+})

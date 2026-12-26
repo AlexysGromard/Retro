@@ -7,9 +7,18 @@
   background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
 }
 .contenu { width: 100%; max-width: 440px; }
-.marque { font-size: 20px; line-height: 1.2; font-weight: 600; }
-.voiture { margin: 24px 0; }
-/* Au-dessus du sol dessiné par la silhouette */
+.marque { width: fit-content; min-height: 44px; display: flex; align-items: center; font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; text-decoration: none; }
+.marque:hover { color: var(--texte); }
+.voiture { position: relative; margin: 44px 0 24px; }
+/* Le soir tombe sous la voiture : le texte reste lisible, sans trait entre le ciel et le noir */
+.voiture::before {
+  content: '';
+  position: absolute;
+  inset: 55% -100vw -200vh;
+  background: linear-gradient(transparent, #08080b1a 25px, #08080b61 55px, #08080bb3 85px, #08080beb 115px, #08080b 145px);
+}
+.voiture > svg { position: relative; }
+/* Au-dessus de l'ombre */
 .texte { position: relative; }
 .titre { font-size: 28px; line-height: 1.2; font-weight: 600; }
 .explication { margin-top: 12px; color: var(--texte-doux); }

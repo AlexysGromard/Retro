@@ -140,6 +140,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-49 | Avec une passkey qui ne sait pas ouvrir des données chiffrées (extension PRF absente), tout reste accessible sauf les positions. Le site le dit clairement et propose d'ajouter une autre passkey ou d'utiliser un code. | M |
 | EF-50 | Les positions et les trajets sont effacés automatiquement après 12 mois, durée que l'utilisateur peut changer (1, 3, 6, 12 ou 24 mois). Il reste ensuite un kilométrage par jour, sans heure. Une voiture garée garde sa dernière position tant que Renault la transmet. Réduire la durée efface aussitôt ce qui dépasse, après un avertissement et une passkey vérifiée depuis moins de 5 minutes. | M |
 | EF-51 | Une page lisible sans compte dit ce que Rétro garde, pourquoi, combien de temps et qui en répond, avec les mentions légales et des conditions d'utilisation courtes. L'essentiel est rappelé avant la connexion à My Renault, avec la demande de prévenir les autres conducteurs. | M |
+| EF-52 | Un visiteur sans compte arrive sur une page de présentation : ce que fait Rétro, montré avec des données inventées, ce qui protège ses positions, et ce que la personne qui gère Rétro peut voir quand même. Les animations durent moins de 5 secondes, ne se répètent pas et disparaissent si l'appareil demande moins de mouvement. | S |
 
 ## 6. Exigences non fonctionnelles
 
@@ -180,7 +181,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|
 | ENF-30 | Le projet reste non commercial. |
 | ENF-31 | Le nom, le logo et l'identité visuelle n'utilisent pas les marques Renault ou My Renault, les noms de modèles ni le logo Renault. Ces noms ne servent qu'à indiquer la compatibilité, avec la mention que Rétro n'est pas un service officiel de Renault. |
-| ENF-32 | L'image d'une voiture appartient à Renault : elle vient du compte My Renault de son propriétaire, n'est montrée qu'à lui, et ne figure jamais dans le dépôt. Aucun fichier interne à Renault n'est utilisé. Le droit de l'afficher est à vérifier avant l'ouverture au public. |
+| ENF-32 | L'image d'une voiture appartient à Renault : elle vient du compte My Renault de son propriétaire, n'est montrée qu'à lui, et ne figure jamais dans le dépôt. La page de présentation peut montrer une image d'exemple de Renault, qui n'est celle d'aucun utilisateur et reste elle aussi hors du dépôt. Aucun fichier interne à Renault n'est utilisé. Le droit de l'afficher est à vérifier avant l'ouverture au public. |
 | ENF-33 | Le projet est développé de manière indépendante, sans utiliser de ressources ni d'informations internes de Renault. |
 | ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. Les décisions sont notées dans [donnees-personnelles.md](donnees-personnelles.md). Le nom et l'adresse du responsable sont des réglages du serveur, jamais écrits dans le dépôt. |
 | ENF-35 | Le service publie des conditions d'utilisation et une politique de confidentialité avant son ouverture au public. |
