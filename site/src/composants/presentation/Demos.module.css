@@ -9,7 +9,7 @@
 .plein strong { margin-right: 12px; font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; }
 
 .reperer { overflow: hidden; background: linear-gradient(118deg, #242d4c 0%, #5a3b77 60%, #a1476d 100%); }
-.voiture { width: min(300px, 78%); margin: 16px 0 12px; }
+.voiture { width: min(300px, 78%); margin: 40px 0 12px; }
 .boutons { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
 .note { position: relative; margin-top: 12px; font-size: 14px; color: #e6e3ee; }
 

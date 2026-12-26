@@ -4,7 +4,7 @@ import type { Commande } from '../../donnees/types'
 import { useVue } from '../../donnees/useVue'
 import { Bouton } from '../Bouton'
 import { GraphiqueDistances } from '../GraphiqueDistances'
-import { Silhouette } from '../Silhouette'
+import { VoitureExemple } from '../VoitureExemple'
 import styles from './Demos.module.css'
 
 /** Le vrai graphique de Rétro, avec des kilomètres inventés. */
@@ -42,7 +42,7 @@ export function Reperer() {
     <div className={`${styles.carte} ${styles.reperer}`}>
       <h3>Retrouvez-la sur un parking</h3>
       <p>Faites clignoter ses phares ou klaxonnez, si votre voiture le permet.</p>
-      <Silhouette effet={effet} className={styles.voiture} />
+      <VoitureExemple effet={effet} className={styles.voiture} />
       <div className={styles.boutons}>
         <Bouton discret disabled={effet !== null} onClick={() => setEffet('phares')}>Essayer les phares</Bouton>
         <Bouton discret disabled={effet !== null} onClick={() => setEffet('klaxon')}>Le klaxon</Bouton>

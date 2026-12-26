@@ -120,6 +120,9 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
   pas partie en 15 secondes est abandonnée.
 - Il télécharge aussi l'image de la voiture, si My Renault en donne une, et la garde dans sa base. Sinon, le site montre
   une silhouette. Cette image appartient à Renault : ne pas la publier.
+- La voiture de la page de présentation est `site/prive/voiture.webp`, lue à la construction du site. C'est aussi une image de
+  Renault, donc Git l'ignore : sans ce fichier, la page montre une silhouette. L'image attendue fait 678 × 289, sur fond
+  transparent, avec la voiture de profil, tournée vers la droite et posée sur le bord du bas.
 - Si une voiture transmet son carburant, Rétro télécharge les
   [prix officiels des carburants](https://www.prix-carburants.gouv.fr/rubrique/opendata/) de toute la France : 7 Mo la
   première fois, avec les 29 derniers jours, puis environ 90 Mo par an gardés dans le dossier `prix`, à côté de la base. Le site
