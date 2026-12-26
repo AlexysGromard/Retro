@@ -16,8 +16,13 @@ const ARRET_COURT_MS = 3 * 60_000
 const VITESSE_ROUTE_KMH = 80
 /** Plusieurs relevés manqués : on ne sait plus ce que la voiture a fait entre-temps */
 const COUPURE_MS = 30 * 60_000
-/** Vitesse moyenne supposée quand il faut déduire la durée de la distance */
+/** Vitesse moyenne supposée entre deux changements, pour reconnaître une pause */
 const VITESSE_KMH = 50
+/**
+ * Vitesses supposées pour déduire la durée de la distance : les premiers kilomètres sont souvent en ville, et les longs
+ * trajets sur autoroute. Chaque ligne : jusqu'à combien de kilomètres, et à quelle vitesse.
+ */
+const ALLURES: [number, number][] = [[10, 30], [50, 65], [Infinity, 100]]
 /** Une moyenne supérieure montre que l'heure de départ est fausse */
 const VITESSE_MAX_KMH = 130
 
@@ -214,13 +219,23 @@ const estTrajet = (m: Mouvement) => complet(m) || (m.compteurLe !== null && m.co
 
 export const dureeMs = (km: number, kmh: number) => (km / kmh) * 3_600_000
 
+/** Durée la plus probable d'un trajet dont on ne connaît que la distance */
+export function dureeProbableMs(km: number): number {
+  let duree = 0, faits = 0
+  for (const [jusqua, kmh] of ALLURES) {
+    duree += dureeMs(Math.max(0, Math.min(km, jusqua) - faits), kmh)
+    faits = jusqua
+  }
+  return duree
+}
+
 /** Date GPS de l'arrivée ou, à défaut, premier relevé qui l'a montrée. */
 const arriveeDe = (m: Mouvement) => m.arriveeGps ?? Math.min(m.compteurLe ?? Infinity, m.lieuLe ?? Infinity)
 
 function creerTrajet(depart: Arret, m: Mouvement, provisoire: boolean): Trajet {
   const km = m.kilometrage - depart.kilometrage
   const fin = arriveeDe(m)
-  const debutProbable = fin - dureeMs(km, VITESSE_KMH)
+  const debutProbable = fin - dureeProbableMs(km)
   // La voiture était déjà partie quand Renault donnait encore son ancienne position
   const tropRapide = depart.vuLe > fin - dureeMs(km, VITESSE_MAX_KMH)
   let debut = depart.vuLe

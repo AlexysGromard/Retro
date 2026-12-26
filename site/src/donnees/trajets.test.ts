@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reconstituer } from './trajets'
+import { dureeProbableMs, reconstituer } from './trajets'
 import type { Coordonnees, Releve } from './types'
 
 // Lieux inventés, à plusieurs kilomètres les uns des autres
@@ -30,6 +30,15 @@ const detecterTrajets = (releves: Releve[]) => reconstituer(releves).trajets
 const resume = (releves: Releve[]) => detecterTrajets(releves).map((t) => [
   t.depart, t.arrivee, t.debut.toISOString().slice(11, 16), t.fin.toISOString().slice(11, 16), t.distanceKm,
 ])
+
+/** Heure de départ estimée pour cette arrivée et cette distance */
+const departPour = (arrivee: string, km: number) => new Date(a(arrivee).getTime() - dureeProbableMs(km))
+
+describe('dureeProbableMs', () => {
+  it.each([[0, 0], [2, 4], [10, 20], [50, 57], [200, 147]])('%i km : %i min', (km, minutes) => {
+    expect(Math.round(dureeProbableMs(km) / 60_000)).toBe(minutes)
+  })
+})
 
 describe('detecterTrajets', () => {
   it('trouve un trajet, daté par la position GPS plutôt que par le relevé', () => {
@@ -126,7 +135,7 @@ describe('detecterTrajets', () => {
     expect(detecterTrajets([depart, releve('8:10', '8:10', 104, EN_ROUTE), releve('8:20', '9:00', 110, MAISON, '8:18')]))
       .toMatchObject([{ allerRetour: true, distanceKm: 10, departApproximatif: false }])
     expect(detecterTrajets([depart, releve('18:00', '19:00', 125, MAISON, '17:30')]))
-      .toMatchObject([{ allerRetour: true, distanceKm: 25, debut: a('17:00'), fin: a('17:30'), departApproximatif: true, coupure: true }])
+      .toMatchObject([{ allerRetour: true, distanceKm: 25, debut: departPour('17:30', 25), fin: a('17:30'), departApproximatif: true, coupure: true }])
   })
 
   it("reconnaît un aller-retour quand la position est transmise avant le compteur", () => {
@@ -136,12 +145,12 @@ describe('detecterTrajets', () => {
 
   it("date cet aller-retour par la position, pas par l'arrivée tardive du compteur", () => {
     expect(detecterTrajets([depart, releve('8:20', '8:20', 100, MAISON, '8:15'), releve('8:30', '12:00', 110, MAISON, '8:15')]))
-      .toMatchObject([{ debut: a('8:03'), fin: a('8:15'), departApproximatif: true, coupure: false }])
+      .toMatchObject([{ debut: a('7:55'), fin: a('8:15'), departApproximatif: true, coupure: false }])
   })
 
   it("ne fait pas partir un trajet le matin quand le dernier kilomètre du précédent est arrivé en retard", () => {
     expect(resume([depart, releve('8:20', '8:30', 111, TRAVAIL, '8:12'), releve('8:40', '18:00', 112, TRAVAIL, '8:12'), releve('18:20', '19:00', 122, MAISON, '18:17')]))
-      .toEqual([[MAISON, TRAVAIL, '08:00', '08:12', 11], [TRAVAIL, MAISON, '18:03', '18:17', 11]])
+      .toEqual([[MAISON, TRAVAIL, '08:00', '08:12', 11], [TRAVAIL, MAISON, '17:56', '18:17', 11]])
   })
 
   it("ne prend pas une position sans date pour une position relue, si la voiture les date d'habitude", () => {
@@ -160,20 +169,20 @@ describe('detecterTrajets', () => {
 
   it("enregistre un seul trajet aux heures incertaines après une coupure de la collecte", () => {
     expect(detecterTrajets([depart, releve('18:00', '19:00', 125, TRAVAIL, '12:30')])).toMatchObject([
-      { distanceKm: 25, debut: a('12:00'), fin: a('12:30'), departApproximatif: true, coupure: true, provisoire: false },
+      { distanceKm: 25, debut: departPour('12:30', 25), fin: a('12:30'), departApproximatif: true, coupure: true, provisoire: false },
     ])
   })
 
   it("sépare le trajet d'avant la coupure de celui d'après", () => {
     expect(resume([depart, releve('8:20', '8:20', 112, TRAVAIL, '8:17'), releve('32:00', '33:00', 137, MARCHE, '31:30')])).toEqual([
       [MAISON, TRAVAIL, '08:00', '08:17', 12],
-      [TRAVAIL, MARCHE, '07:00', '07:30', 25],
+      [TRAVAIL, MARCHE, '06:56', '07:30', 25],
     ])
   })
 
   it("déduit l'heure de départ de la distance quand Renault donnait encore l'ancienne position en route", () => {
     expect(detecterTrajets([depart, releve('8:10', '9:00', 150, TRAVAIL, '8:05')])).toMatchObject([
-      { debut: a('7:05'), fin: a('8:05'), departApproximatif: true, coupure: false },
+      { debut: departPour('8:05', 50), fin: a('8:05'), departApproximatif: true, coupure: false },
     ])
   })
 
