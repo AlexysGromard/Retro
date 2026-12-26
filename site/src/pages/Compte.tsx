@@ -72,7 +72,7 @@ export function Compte({ renault, onCodes, onChange }: {
 
       {compte.aVerifier && (
         <Verification compte={compte} occupe={occupe}
-          onVerifier={(perdues) => void modifier('modification', () => verifierPasskeys(identifiant, perdues))} />
+          onVerifier={(perdues) => void modifier('modification', () => verifierPasskeys(identifiant, passkeys, perdues))} />
       )}
 
       <Positions compte={compte} onChange={actualiser} />

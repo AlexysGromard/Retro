@@ -137,6 +137,12 @@ export async function lireCompte(_cle: string, signal: AbortSignal): Promise<Com
   }
 }
 
+/** Ouvre une session. Les autres onglets montrent peut-être encore le compte précédent. */
+export async function seConnecter(annulation: AbortSignal): Promise<void> {
+  await demanderPasskey('connexion', annulation)
+  annoncerDepart()
+}
+
 /** Demande sa passkey à un utilisateur déjà connecté, qui attend aussi que ses positions s'ouvrent. */
 export async function confirmer(annulation: AbortSignal, code?: string): Promise<Ouverture> {
   const ouverture = await demanderPasskey('connexion', annulation, code)
@@ -286,9 +292,13 @@ export async function supprimerPasskey(id: number): Promise<void> {
   await envoyer('DELETE', `/passkeys/${id}`)
 }
 
-/** Après une récupération : supprime les passkeys que l'utilisateur n'a plus. Une liste vide dit qu'il les a toutes. */
-export async function verifierPasskeys(compte: string, perdues: number[]): Promise<void> {
-  await envoyer('POST', '/passkeys/verification', { compte, perdues })
+/**
+ * Après une récupération : supprime les passkeys que l'utilisateur n'a plus. Une liste vide dit qu'il les a toutes.
+ * `passkeys` : celles qu'il voyait. L'API refuse si un voleur, par exemple, en a ajouté une entre-temps.
+ */
+export async function verifierPasskeys(compte: string, passkeys: Passkey[], perdues: number[]): Promise<void> {
+  const gardees = passkeys.map((p) => p.id).filter((id) => !perdues.includes(id))
+  await envoyer('POST', '/passkeys/verification', { compte, perdues, gardees })
 }
 
 /** Vrai si plus aucune passkey n'ouvrirait les positions une fois celles-ci supprimées */

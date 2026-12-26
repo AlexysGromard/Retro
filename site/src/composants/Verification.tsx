@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fermeraitPositions, type Compte } from '../donnees/acces'
+import { fermeraitPositions, type Compte, type Passkey } from '../donnees/acces'
 import { enDate, enDateEtHeure } from '../format'
 import styles from '../pages/Compte.module.css'
 import { Bouton } from './Bouton'
@@ -12,33 +12,35 @@ import { Panneau } from './Panneau'
 export function Verification({ compte: { passkeys, confirme }, occupe, onVerifier }: {
   compte: Compte; occupe: boolean; onVerifier: (perdues: number[]) => void
 }) {
-  const [cochees, setCochees] = useState<number[]>([])
+  // Le numéro d'une passkey supprimée peut être redonné à la suivante, qui ne doit pas apparaître déjà cochée
+  const nommer = (p: Passkey) => `${p.id} ${p.creeeLe}`
+  const [cochees, setCochees] = useState<string[]>([])
   const autres = passkeys.filter((p) => !p.actuelle)
-  // Une passkey cochée a pu être supprimée entre-temps, plus bas ou dans un autre onglet
-  const perdues = cochees.filter((id) => autres.some((p) => p.id === id))
-  const nouvelle = passkeys.find((p) => p.parCode)
-  const cocher = (id: number, oui: boolean) => setCochees(oui ? [...perdues, id] : perdues.filter((autre) => autre !== id))
+  const perdues = autres.filter((p) => cochees.includes(nommer(p))).map((p) => p.id)
+  const inconnues = autres.filter((p) => p.parCode)
+  const cocher = (p: Passkey, oui: boolean) => setCochees(oui ? [...cochees, nommer(p)] : cochees.filter((autre) => autre !== nommer(p)))
 
   return (
     <Panneau titre="Avez-vous encore toutes vos passkeys ?">
       <p>
-        {nouvelle && `Un code de récupération a servi le ${enDateEtHeure(nouvelle.creeeLe)}. `}
-        Un appareil perdu ou volé peut encore ouvrir votre compte. Cochez les passkeys que vous n'avez plus ou que vous ne reconnaissez
-        pas.
+        Un code de récupération a rouvert votre compte. Un appareil perdu ou volé peut encore l'ouvrir. Cochez les
+        passkeys que vous n'avez plus ou que vous ne reconnaissez pas.
       </p>
-      {nouvelle && !nouvelle.actuelle && (
+      {inconnues.length > 0 && (
         <p className={styles.alerte}>
-          <strong>Ce n'était pas vous ?</strong> Cochez « {nouvelle.nom} », ajoutée avec ce code, puis remplacez vos codes, plus bas.
+          <strong>Un code a servi sans vous ?</strong> Cochez ce qu'il a ajouté : {inconnues.map((p) => `« ${p.nom} »`).join(', ')}. Puis
+          remplacez vos codes, plus bas.
         </p>
       )}
       <div className={styles.saisie}>
         {autres.map((p) => (
           <label key={p.id} className={styles.choix}>
-            <input type="checkbox" checked={perdues.includes(p.id)} disabled={!confirme || occupe} onChange={(e) => cocher(p.id, e.target.checked)} />
+            <input type="checkbox" checked={perdues.includes(p.id)} disabled={!confirme || occupe} onChange={(e) => cocher(p, e.target.checked)} />
             <span>
               {p.nom}
               <small className={styles.doux}>
-                {p.parCode ? 'Ajoutée avec le code' : 'Créée'} le {enDate(p.creeeLe)}{p.utiliseeLe && `, dernière connexion le ${enDate(p.utiliseeLe)}`}
+                {p.parCode ? `Ajoutée avec un code le ${enDateEtHeure(p.creeeLe)}` : `Créée le ${enDate(p.creeeLe)}`}
+                {p.utiliseeLe && `, dernière connexion le ${enDate(p.utiliseeLe)}`}
               </small>
             </span>
           </label>

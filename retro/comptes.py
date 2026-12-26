@@ -319,9 +319,9 @@ class Comptes:
 
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
-            identifiant, codes_gardes, cle, mois, code_utilise_le, a_verifier, passkey_du_code = cnx.execute(
+            identifiant, codes_gardes, cle, mois, code_utilise_le, a_verifier = cnx.execute(
                 "SELECT identifiant, codes_gardes, cle_positions, mois_positions, code_utilise_le, "
-                "passkeys_a_verifier, passkey_du_code FROM utilisateurs WHERE id = ?",
+                "passkeys_a_verifier FROM utilisateurs WHERE id = ?",
                 (session.utilisateur,),
             ).fetchone()
             codes, codes_ouvrants = cnx.execute(
@@ -329,7 +329,7 @@ class Comptes:
                 (session.utilisateur,),
             ).fetchone()
             passkeys = cnx.execute(
-                "SELECT id, nom, creee_le, utilisee_le, enveloppe IS NOT NULL FROM passkeys WHERE utilisateur_id = ? ORDER BY id",
+                "SELECT id, nom, creee_le, utilisee_le, par_code, enveloppe IS NOT NULL FROM passkeys WHERE utilisateur_id = ? ORDER BY id",
                 (session.utilisateur,),
             ).fetchall()
         ouvre = any(numero == session.passkey and ouvrante for numero, *_, ouvrante in passkeys)
@@ -352,10 +352,10 @@ class Comptes:
                     "creeeLe": creee_le,
                     "utiliseeLe": utilisee_le,
                     "actuelle": numero == session.passkey,
-                    "parCode": numero == passkey_du_code,
+                    "parCode": bool(par_code),
                     "ouvrePositions": bool(ouvrante),
                 }
-                for numero, nom, creee_le, utilisee_le, ouvrante in passkeys
+                for numero, nom, creee_le, utilisee_le, par_code, ouvrante in passkeys
             ],
         }
 
@@ -389,9 +389,13 @@ class Comptes:
         with self.modifier_compte(jeton_session) as (cnx, session):
             self._supprimer_passkeys(cnx, session, jeton_session, [passkey])
 
-    def verifier_passkeys(self, jeton_session: str | None, perdues: list[int], *, attendu: str) -> None:
+    def verifier_passkeys(self, jeton_session: str | None, perdues: list[int], gardees: list[int], *, attendu: str) -> None:
         """Après une récupération : supprime les passkeys que l'utilisateur n'a plus, et ne le lui demande plus."""
         with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
+            existantes = {n for n, in cnx.execute("SELECT id FROM passkeys WHERE utilisateur_id = ?", (session.utilisateur,))}
+            # Un voleur a pu en ajouter une que l'utilisateur n'a pas encore vue
+            if existantes != {*perdues, *gardees}:
+                raise Refus("Vos passkeys ont changé entre-temps. Regardez à nouveau la liste, puis répondez.", 409)
             if perdues:
                 self._supprimer_passkeys(cnx, session, jeton_session, perdues)
             self._passkeys_verifiees(cnx, session.utilisateur)
@@ -413,7 +417,8 @@ class Comptes:
             self._passkeys_verifiees(cnx, session.utilisateur)
 
     def _passkeys_verifiees(self, cnx: sqlite3.Connection, utilisateur: int) -> None:
-        cnx.execute("UPDATE utilisateurs SET passkeys_a_verifier = 0, passkey_du_code = NULL WHERE id = ?", (utilisateur,))
+        cnx.execute("UPDATE utilisateurs SET passkeys_a_verifier = 0 WHERE id = ?", (utilisateur,))
+        cnx.execute("UPDATE passkeys SET par_code = 0 WHERE utilisateur_id = ?", (utilisateur,))
 
     def supprimer_compte(self, jeton_session: str | None, *, attendu: str, fermer_sessions: bool) -> int:
         """Efface le compte et tout ce qui lui appartient (EF-45). Renvoie son numéro, qui ne sera jamais réutilisé."""
@@ -687,10 +692,11 @@ class Comptes:
             if cle_positions:
                 self._proteger(cnx, defi.utilisateur, passkey, cle_positions)
             cnx.execute(
-                "UPDATE utilisateurs SET code_utilise_le = ?, passkey_du_code = ?, passkeys_a_verifier = "
+                "UPDATE utilisateurs SET code_utilise_le = ?, passkeys_a_verifier = "
                 "(SELECT COUNT(*) > 1 FROM passkeys WHERE utilisateur_id = utilisateurs.id) WHERE id = ?",
-                (date(), passkey, defi.utilisateur),
+                (date(), defi.utilisateur),
             )
+            cnx.execute("UPDATE passkeys SET par_code = 1 WHERE id = ?", (passkey,))
             cnx.execute("DELETE FROM sessions WHERE utilisateur_id = ?", (defi.utilisateur,))
             return self._ouvrir_session(cnx, defi.utilisateur, passkey)
 

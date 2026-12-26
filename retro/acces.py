@@ -130,9 +130,14 @@ class NouveauxCodes(BaseModel):
         return preuves
 
 
+NumerosDePasskeys = Annotated[list[Annotated[int, Field(ge=1, le=ID_MAXIMUM)]], Field(max_length=100)]
+
+
 class PasskeysVerifiees(BaseModel):
     compte: str  # identifiant affiché
-    perdues: Annotated[list[Annotated[int, Field(ge=1, le=ID_MAXIMUM)]], Field(max_length=100)]
+    # Toutes celles qui étaient affichées, dans l'une ou l'autre liste
+    perdues: NumerosDePasskeys
+    gardees: NumerosDePasskeys
 
 
 class NomChoisi(BaseModel):
@@ -337,7 +342,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
 
     @routes.post("/passkeys/verification", status_code=204)
     def verifier_passkeys(requete: Request, choix: PasskeysVerifiees) -> None:
-        comptes.verifier_passkeys(requete.cookies.get(COOKIE_SESSION), choix.perdues, attendu=choix.compte)
+        comptes.verifier_passkeys(requete.cookies.get(COOKIE_SESSION), choix.perdues, choix.gardees, attendu=choix.compte)
 
     @routes.put("/codes", status_code=204)
     def remplacer_codes(requete: Request, codes: NouveauxCodes) -> None:

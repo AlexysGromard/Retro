@@ -257,9 +257,38 @@ def test_voiture_de_plusieurs_comptes_pas_relevee_plus_souvent(tmp_path):
     tour = passer(0, 6 * 3600)
     assert len(tour) >= 34  # presque autant que les 36 d'un seul compte
     assert all(11 <= tour.count(n) <= 13 for n in (1, 2, 3))  # chacun son tour
-    # Un compte en panne ou en pause, qui ne demande plus rien, laisse sa place sans rien avoir à signaler
-    del collecteurs[2], collecteurs[3]
+    # Un compte en panne, ou arrêté, laisse sa place
+    for n in (2, 3):
+        del collecteurs[n]
+        tours.renoncer(n)
     assert len(passer(6 * 3600, 12 * 3600)) >= 35
+
+
+def test_tour_garde_pendant_un_long_cycle():
+    tours = module.Tours()
+    assert tours.prendre("VF1A", 1, 0, 600)
+    assert not tours.prendre("VF1A", 2, 5, 600)
+    # Le compte 2 passe ensuite plus d'une minute à lire d'autres voitures : le compte 1 ne prend pas sa place
+    assert not tours.prendre("VF1A", 1, 600, 600)
+    assert tours.prendre("VF1A", 2, 660, 600)
+    # En panne ou arrêté, il ne fait plus attendre personne. S'il attend une autre voiture, seul ce tour est rendu.
+    assert not tours.prendre("VF1A", 1, 1250, 600) and tours.prendre("VF1A", 1, 1260, 600)
+    assert not tours.prendre("VF1A", 2, 1265, 600)
+    tours.renoncer(2, sauf=["VF1B"])
+    assert tours.prendre("VF1A", 1, 1860, 600)
+
+
+def test_heure_du_releve_apres_une_voiture_lente(tmp_path):
+    base, tours = ouvrir(tmp_path), module.Tours()
+    lente, partagee = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), FauxVehicule("VF1BTEST000004321", COCKPIT, POSITION)
+
+    async def attendre():
+        await asyncio.sleep(0.2)
+        return POSITION
+
+    lente.get_location = attendre
+    asyncio.run(Collecteur(FauxClient([lente, partagee]), base, 1, 0, 600, tours).cycle(1000))
+    assert tours.derniers[partagee.vin][1] >= 1000.2
 
 
 def test_se_reconnecter_releve_aussitot(tmp_path):
@@ -523,11 +552,15 @@ def test_derniere_position_oubliee_quand_la_voiture_n_est_plus_suivie(reglages, 
     base = Base(reglages.base)
     voitures = [base.vehicule(utilisateur, "VF1A", "Clio", None, None, "t0", True) for utilisateur in (ALICE, BOB)]
     base.vues = dict.fromkeys(voitures, (47.2, -1.5))
+    tours = []
 
     async def scenario():
         collecte = module.Collecte(base, reglages.coffre, 600)
         await collecte.ajuster()
         assert set(base.vues) == set(voitures)
+        collecte.tours.prendre("VF1A", ALICE, 0, 600)
+        collecte.tours.prendre("VF1A", BOB, 600, 600)
+        tours.append(collecte.tours)
         lire(reglages, depart)
         await collecte.ajuster()
         await collecte.arreter()
@@ -535,6 +568,7 @@ def test_derniere_position_oubliee_quand_la_voiture_n_est_plus_suivie(reglages, 
     asyncio.run(scenario())
     base.fermer()
     assert set(base.vues) == {voitures[1]}
+    assert set(tours[0].passes) == {("VF1A", BOB)}
 
 
 @pytest.mark.parametrize("erreur", [RenaultException("détails"), TimeoutError()], ids=["Renault", "réseau"])

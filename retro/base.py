@@ -26,8 +26,7 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     cle_positions BLOB,                        -- clé publique créée par son navigateur, jamais remplacée (retro/positions.py)
     mois_positions INTEGER NOT NULL DEFAULT 12,  -- durée de conservation des positions et des trajets (ENF-34)
     code_utilise_le TEXT,                      -- dernière fois qu'un code a servi, même s'il a été remplacé depuis
-    passkeys_a_verifier INTEGER NOT NULL DEFAULT 0,  -- 1 après une récupération, tant qu'il n'a pas dit lesquelles il a encore
-    passkey_du_code INTEGER REFERENCES passkeys (id) ON DELETE SET NULL  -- celle créée pendant cette récupération
+    passkeys_a_verifier INTEGER NOT NULL DEFAULT 0  -- 1 après une récupération, tant qu'il n'a pas dit lesquelles il a encore
 );
 CREATE TABLE IF NOT EXISTS passkeys (
     id INTEGER PRIMARY KEY,
@@ -38,7 +37,8 @@ CREATE TABLE IF NOT EXISTS passkeys (
     creee_le TEXT NOT NULL,
     nom TEXT NOT NULL DEFAULT 'Passkey',
     utilisee_le TEXT,                          -- dernière connexion
-    enveloppe BLOB                             -- clé privée des positions, que seule cette passkey ouvre (une à quatre)
+    enveloppe BLOB,                            -- clé privée des positions, que seule cette passkey ouvre (une à quatre)
+    par_code INTEGER NOT NULL DEFAULT 0        -- 1 si elle a été créée avec un code, jusqu'à cette vérification
 );
 CREATE TABLE IF NOT EXISTS codes_recuperation (
     empreinte BLOB PRIMARY KEY,
@@ -180,9 +180,7 @@ ALTER TABLE releves DROP COLUMN longitude;
     # Suites d'une récupération. Un code déjà utilisé n'est pas repris : il a pu être seulement remplacé.
     ("utilisateurs", "code_utilise_le"): "ALTER TABLE utilisateurs ADD COLUMN code_utilise_le TEXT",
     ("utilisateurs", "passkeys_a_verifier"): "ALTER TABLE utilisateurs ADD COLUMN passkeys_a_verifier INTEGER NOT NULL DEFAULT 0",
-    ("utilisateurs", "passkey_du_code"): """
-ALTER TABLE utilisateurs ADD COLUMN passkey_du_code INTEGER REFERENCES passkeys (id) ON DELETE SET NULL
-""",
+    ("passkeys", "par_code"): "ALTER TABLE passkeys ADD COLUMN par_code INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -288,15 +286,12 @@ class Base:
             ).fetchone()
         )
 
-    def oublier_les_vues(self) -> None:
-        """Efface de la mémoire la dernière position des voitures qui ne sont plus relevées."""
-        suivies = {
-            numero for numero, in self.cnx.execute(
-                "SELECT vehicules.id FROM vehicules JOIN connexions_renault USING (utilisateur_id) WHERE suivi AND acces IS NOT NULL"
-            )
-        }
-        for numero in self.vues.keys() - suivies:
-            del self.vues[numero]
+    def suivies(self) -> list[tuple[int, str, int]]:
+        """Voitures relevées en ce moment : numéro, VIN et compte Rétro."""
+        return self.cnx.execute(
+            "SELECT vehicules.id, vin, utilisateur_id FROM vehicules JOIN connexions_renault USING (utilisateur_id) "
+            "WHERE suivi AND acces IS NOT NULL"
+        ).fetchall()
 
     def fermetures(self) -> list[int]:
         """Numéros des accès à faire annuler par Renault."""

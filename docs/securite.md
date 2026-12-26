@@ -55,8 +55,9 @@ même temps.
 - Rétro ne coupe pas les connexions trop lentes : le serveur web placé devant doit le faire (#26).
 - Après une récupération, les anciennes passkeys restent valables tant que l'utilisateur ne les a pas écartées. Rétro ne peut pas
   savoir laquelle est perdue : il le demande, sur toutes les pages du compte, jusqu'à la réponse.
-- Un voleur qui a un code de récupération peut répondre à cette question à la place du propriétaire, et supprimer ses passkeys. La
-  date du dernier code utilisé, elle, ne s'efface pas.
+- Un voleur qui a un code de récupération, ou qui sait déverrouiller l'appareil volé, peut répondre à cette question à la place du
+  propriétaire, et supprimer ses passkeys. Répondre vite, puis remplacer ses codes. La date du dernier code utilisé, elle, ne
+  s'efface pas.
 - Une déconnexion cache aussitôt les trajets dans les autres onglets du même navigateur. Si la session est fermée d'ailleurs, par
   exemple par une récupération sur un autre appareil, ils restent affichés jusqu'à une minute.
 - La passkey est redemandée avant de télécharger ses données, mais par le site, pas par le serveur : il donne déjà les mêmes relevés
@@ -73,7 +74,8 @@ même temps.
 - Si plusieurs comptes Rétro suivent la même voiture, ils la relèvent à tour de rôle : à deux, chacun reçoit un relevé toutes les
   10 minutes au lieu de 5. Le relevé de l'un n'est pas copié chez l'autre, car un ancien propriétaire pourrait voir les trajets du
   nouveau. Une personne qui a accès à la voiture peut donc ralentir les relevés des autres en créant des comptes ; l'invitation (#26)
-  l'écarte. Un compte en panne laisse sa place, sauf à chacun de ses nouveaux essais. La liste des voitures, lue une fois par jour, l'est encore pour chaque compte.
+  l'écarte. Un compte en pause laisse sa place, mais chacun de ses essais compte pour un tour, même raté. La liste des voitures, lue
+  une fois par jour, l'est encore pour chaque compte.
 
 ## Ce qui n'a pas été vérifié
 

@@ -13,6 +13,7 @@ import signal
 import sqlite3
 import sys
 import time
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 import aiohttp
@@ -42,8 +43,6 @@ journal = logging.getLogger("retro.collecteur")
 DELAI_LISTE = 24 * 3600
 # La base est relue souvent pour réagir vite à une connexion ou à un choix. Renault n'est pas sollicité pour autant.
 DELAI_BASE = 5
-# Un compte qui n'a pas redemandé son tour depuis ce temps est en panne, en pause ou arrêté
-DUREE_TOUR = 3 * DELAI_BASE
 # Une personne attend devant sa voiture
 DELAI_COMMANDES = 1
 # Entre les comptes, au lancement : leurs relevés restent ensuite décalés (ENF-10)
@@ -112,22 +111,31 @@ class Tours:
     def __init__(self) -> None:
         self.derniers: dict[str, tuple[int, float]] = {}  # par VIN : compte du dernier relevé, et son heure
         self.passes: dict[tuple[str, int], float] = {}  # dernier relevé de chaque compte
-        self.demandes: dict[tuple[str, int], float] = {}  # un compte en panne ne demande plus : il ne fait attendre personne
+        self.attentes: set[tuple[str, int]] = set()  # comptes prêts à relever cette voiture, mais dont ce n'était pas le tour
 
     def prendre(self, vin: str, utilisateur: int, horloge: float, intervalle: int) -> bool:
-        """À redemander à chaque cycle, dès que ce compte veut relever la voiture. Vrai si c'est son tour."""
-        self.demandes[vin, utilisateur] = horloge
+        """Vrai si c'est le tour de ce compte, juste avant le relevé. Sinon, il attend et redemande au cycle suivant."""
+        self.attentes.add((vin, utilisateur))
         dernier, quand = self.derniers.get(vin, (utilisateur, 0))
         if dernier != utilisateur and horloge < quand + intervalle:
             return False
         jamais = float("-inf")
-        for (autre_vin, autre), demande in self.demandes.items():
-            if autre_vin == vin and autre != utilisateur and demande > horloge - DUREE_TOUR:
-                if self.passes.get((vin, autre), jamais) < self.passes.get((vin, utilisateur), jamais):
-                    return False  # il attend depuis plus longtemps
-        del self.demandes[vin, utilisateur]
+        passe = self.passes.get((vin, utilisateur), jamais)
+        if any(autre != utilisateur and v == vin and self.passes.get((v, autre), jamais) < passe for v, autre in self.attentes):
+            return False  # un autre compte attend depuis plus longtemps
+        self.attentes.discard((vin, utilisateur))
         self.derniers[vin], self.passes[vin, utilisateur] = (utilisateur, horloge), horloge
         return True
+
+    def renoncer(self, utilisateur: int, sauf: Collection[str] = ()) -> None:
+        """Un compte en panne, en pause ou arrêté ne fait attendre personne. `sauf` : les voitures qu'il attend encore."""
+        self.attentes = {(vin, u) for vin, u in self.attentes if u != utilisateur or vin in sauf}
+
+    def oublier(self, suivies: set[tuple[str, int]]) -> None:
+        """Ne garde rien des voitures et des comptes qui ne sont plus relevés."""
+        self.passes = {cle: quand for cle, quand in self.passes.items() if cle in suivies}
+        vins = {vin for vin, _ in suivies}
+        self.derniers = {vin: dernier for vin, dernier in self.derniers.items() if vin in vins}
 
 
 class Collecteur:
@@ -288,7 +296,7 @@ class Collecteur:
 
     async def cycle(self, horloge: float) -> bool:
         """Fait ce qui est dû à cette heure. Renvoie False si Renault n'a pas été sollicité."""
-        appele = False
+        appele, temps, debut = False, asyncio.get_running_loop().time, asyncio.get_running_loop().time()
         if not self.base.existe(self.connexion):
             return appele  # cette tâche va être arrêtée
         if horloge >= self.prochaine_liste:
@@ -304,10 +312,13 @@ class Collecteur:
         dus = [vin for vin in self.vehicules if vin in choisis and vin not in self.sans_donnees]
         # Plus un compte suit de voitures, plus elles sont relevées lentement
         delai = max(self.intervalle, 3600 * APPELS_PAR_RELEVE * len(dus) / APPELS_PAR_HEURE)
+        self.tours.renoncer(self.utilisateur, sauf=dus)
         for vin in dus:
             if horloge < self.prochains.get(vin, 0) or not self.base.a_relever(self.connexion, vin):
                 continue
-            if not self.tours.prendre(vin, self.utilisateur, horloge, self.intervalle):
+            # L'heure du relevé, pas celle du début du cycle : Renault a pu répondre lentement pour les voitures précédentes
+            heure = horloge + temps() - debut
+            if not self.tours.prendre(vin, self.utilisateur, heure, self.intervalle):
                 continue
             self.prochains[vin], appele = horloge + delai, True
             try:
@@ -405,6 +416,7 @@ class Collecteur:
                 if joint and statut != "active":
                     statut = self.signaler("active")
             except Exception as exc:
+                self.tours.renoncer(self.utilisateur)
                 code, joint = code_gigya(exc), False
                 if code in SESSION_FERMEE:
                     self.ferme.set()
@@ -451,6 +463,7 @@ async def suivre(
             await asyncio.sleep(decalage)
             await collecteur.tourner()
         finally:
+            tours.renoncer(utilisateur)
             ecoute.cancel()
             await asyncio.gather(ecoute, return_exceptions=True)
 
@@ -474,7 +487,11 @@ class Collecte:
 
     async def ajuster(self, decalage: float = 0) -> None:
         """Lance la collecte des nouveaux accès, et arrête celle des accès remplacés ou supprimés."""
-        self.base.oublier_les_vues()
+        # Rien ne reste en mémoire des voitures qui ne sont plus relevées, à commencer par leur dernière position
+        suivies = self.base.suivies()
+        for numero in self.base.vues.keys() - {numero for numero, *_ in suivies}:
+            del self.base.vues[numero]
+        self.tours.oublier({(vin, utilisateur) for _, vin, utilisateur in suivies})
         connexions = {numero: reste for numero, *reste in self.base.connexions()}
         for numero in self.taches.keys() - connexions.keys():
             self.taches.pop(numero).cancel()
