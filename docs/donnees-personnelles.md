@@ -18,7 +18,10 @@ serveur (`RETRO_RESPONSABLE`, `RETRO_CONTACT`, `RETRO_HEBERGEUR`). Ils ne sont p
 | Utilisateur | Lui montrer la position, les trajets et le kilométrage de ses voitures | Exécution du service qu'il demande (RGPD, article 6.1.b) |
 | Autres conducteurs de sa voiture | Le même : Rétro ne sait pas qui conduit | Intérêt légitime de l'utilisateur à suivre sa propre voiture (article 6.1.f), à condition de les prévenir |
 
-Aucun autre usage : ni publicité, ni statistiques, ni revente.
+Aucun autre usage : ni publicité, ni traceur, ni revente. La personne qui administre Rétro peut seulement en compter les comptes,
+ceux utilisés récemment, les voitures suivies et les accès à reconnecter (`python -m retro.statistiques`). Ces totaux sont
+calculés à la demande, à partir de ce que Rétro garde déjà. Base légale : intérêt légitime à savoir si le service fonctionne
+(article 6.1.f), à confirmer avant l'ouverture au public (#32).
 
 La CNIL juge la dernière position généralement suffisante, et demande de justifier un historique. Ici, l'historique des
 trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'application My Renault.

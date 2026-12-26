@@ -90,7 +90,7 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
             </div>
             <div>
               <dt>Aucun pisteur</dt>
-              <dd>Ni publicité, ni mesure d'audience. Même la carte vient de Rétro : aucun autre site ne sait ce que vous consultez.</dd>
+              <dd>Ni publicité, ni traceur. Même la carte vient de Rétro : aucun autre site ne sait ce que vous consultez.</dd>
             </div>
             <div>
               <dt>Vous partez quand vous voulez</dt>
