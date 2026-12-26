@@ -24,7 +24,10 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     cree_le TEXT NOT NULL,
     codes_gardes INTEGER NOT NULL DEFAULT 0,   -- l'utilisateur a dit avoir mis ses codes en lieu sûr
     cle_positions BLOB,                        -- clé publique créée par son navigateur, jamais remplacée (retro/positions.py)
-    mois_positions INTEGER NOT NULL DEFAULT 12 -- durée de conservation des positions et des trajets (ENF-34)
+    mois_positions INTEGER NOT NULL DEFAULT 12,  -- durée de conservation des positions et des trajets (ENF-34)
+    code_utilise_le TEXT,                      -- dernière fois qu'un code a servi, même s'il a été remplacé depuis
+    -- passkey créée avec un code, tant que l'utilisateur n'a pas dit lesquelles il a encore
+    passkey_du_code INTEGER REFERENCES passkeys (id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS passkeys (
     id INTEGER PRIMARY KEY,
@@ -174,6 +177,11 @@ ALTER TABLE releves DROP COLUMN longitude;
 """,
     ("vehicules", "carburant"): "ALTER TABLE vehicules ADD COLUMN carburant TEXT",
     ("utilisateurs", "mois_positions"): "ALTER TABLE utilisateurs ADD COLUMN mois_positions INTEGER NOT NULL DEFAULT 12",
+    # Suites d'une récupération. Un code déjà utilisé n'est pas repris : il a pu être seulement remplacé.
+    ("utilisateurs", "code_utilise_le"): "ALTER TABLE utilisateurs ADD COLUMN code_utilise_le TEXT",
+    ("utilisateurs", "passkey_du_code"): """
+ALTER TABLE utilisateurs ADD COLUMN passkey_du_code INTEGER REFERENCES passkeys (id) ON DELETE SET NULL
+""",
 }
 
 
@@ -288,6 +296,14 @@ class Base:
         }
         for numero in self.vues.keys() - suivies:
             del self.vues[numero]
+
+    def suiveurs(self, vin: str) -> int:
+        """Nombre de comptes qui relèvent cette voiture. Un compte en panne ou qui n'y a plus accès ne compte pas."""
+        return self.cnx.execute(
+            "SELECT COUNT(*) FROM vehicules JOIN connexions_renault USING (utilisateur_id) "
+            "WHERE vin = ? AND suivi AND presente AND transmet IS NOT 0 AND acces IS NOT NULL AND statut = 'active'",
+            (vin,),
+        ).fetchone()[0]
 
     def fermetures(self) -> list[int]:
         """Numéros des accès à faire annuler par Renault."""

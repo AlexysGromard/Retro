@@ -319,8 +319,10 @@ class Comptes:
 
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
-            identifiant, codes_gardes, cle, mois = cnx.execute(
-                "SELECT identifiant, codes_gardes, cle_positions, mois_positions FROM utilisateurs WHERE id = ?", (session.utilisateur,)
+            identifiant, codes_gardes, cle, mois, code_utilise_le, passkey_du_code = cnx.execute(
+                "SELECT identifiant, codes_gardes, cle_positions, mois_positions, code_utilise_le, passkey_du_code "
+                "FROM utilisateurs WHERE id = ?",
+                (session.utilisateur,),
             ).fetchone()
             codes, codes_ouvrants = cnx.execute(
                 "SELECT COUNT(*), COUNT(enveloppe) FROM codes_recuperation WHERE utilisateur_id = ? AND utilise_le IS NULL",
@@ -337,6 +339,9 @@ class Comptes:
             "codesRestants": codes,
             "codesGardes": bool(codes_gardes),
             "codesOuvrentPositions": codes_ouvrants > 0,
+            "codeUtiliseLe": code_utilise_le,
+            # Un code vient de rouvrir le compte : l'appareil perdu ou volé, ou celui d'un voleur, y a peut-être encore accès
+            "aVerifier": passkey_du_code is not None and len(passkeys) > 1,
             "moisPositions": mois,
             "publique": cle and encoder(cle),
             "positions": "sans_cle" if not cle else "protegees" if ouvre else "autre_passkey",
@@ -347,6 +352,7 @@ class Comptes:
                     "creeeLe": creee_le,
                     "utiliseeLe": utilisee_le,
                     "actuelle": numero == session.passkey,
+                    "parCode": numero == passkey_du_code,
                     "ouvrePositions": bool(ouvrante),
                 }
                 for numero, nom, creee_le, utilisee_le, ouvrante in passkeys
@@ -380,19 +386,28 @@ class Comptes:
                 raise Refus("Cette passkey n'existe plus.", 404)
 
     def supprimer_passkey(self, jeton_session: str | None, passkey: int) -> None:
-        """Ferme aussi les autres sessions : l'appareil perdu ou volé est peut-être encore connecté."""
         with self.modifier_compte(jeton_session) as (cnx, session):
-            # Il reste ainsi toujours une passkey, et elle marche : les autres sont peut-être perdues
-            if passkey == session.passkey:
-                raise Refus("C'est la passkey de cette connexion. Pour la supprimer, connectez-vous avec une autre.", 409)
-            if not cnx.execute(
-                "DELETE FROM passkeys WHERE id = ? AND utilisateur_id = ?", (passkey, session.utilisateur)
-            ).rowcount:
+            self._supprimer_passkeys(cnx, session, jeton_session, [passkey])
+
+    def verifier_passkeys(self, jeton_session: str | None, perdues: list[int], *, attendu: str) -> None:
+        """Après une récupération : supprime les passkeys que l'utilisateur n'a plus, et ne le lui demande plus."""
+        with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
+            if perdues:
+                self._supprimer_passkeys(cnx, session, jeton_session, perdues)
+            cnx.execute("UPDATE utilisateurs SET passkey_du_code = NULL WHERE id = ?", (session.utilisateur,))
+
+    def _supprimer_passkeys(self, cnx: sqlite3.Connection, session: Session, jeton_session: str | None, passkeys: list[int]) -> None:
+        """Ferme aussi les autres sessions : l'appareil perdu ou volé est peut-être encore connecté."""
+        # Il reste ainsi toujours une passkey, et elle marche : les autres sont peut-être perdues
+        if session.passkey in passkeys:
+            raise Refus("C'est la passkey de cette connexion. Pour la supprimer, connectez-vous avec une autre.", 409)
+        for passkey in passkeys:
+            if not cnx.execute("DELETE FROM passkeys WHERE id = ? AND utilisateur_id = ?", (passkey, session.utilisateur)).rowcount:
                 raise Refus("Cette passkey n'existe plus.", 404)
-            cnx.execute(
-                "DELETE FROM sessions WHERE utilisateur_id = ? AND empreinte != ?",
-                (session.utilisateur, empreinte((jeton_session or "").encode())),
-            )
+        cnx.execute(
+            "DELETE FROM sessions WHERE utilisateur_id = ? AND empreinte != ?",
+            (session.utilisateur, empreinte((jeton_session or "").encode())),
+        )
 
     def supprimer_compte(self, jeton_session: str | None, *, attendu: str, fermer_sessions: bool) -> int:
         """Efface le compte et tout ce qui lui appartient (EF-45). Renvoie son numéro, qui ne sera jamais réutilisé."""
@@ -645,6 +660,8 @@ class Comptes:
             raise Refus("Ce code est inconnu, ou il a été remplacé.")
         if not ligne[1]:
             raise Refus("Ce code ouvre votre compte, mais pas vos positions.")
+        with self.modifier() as cnx:
+            cnx.execute("UPDATE utilisateurs SET code_utilise_le = ? WHERE id = ?", (date(), session.utilisateur))
         return decrire(*ligne)
 
     def terminer_recuperation(self, jeton: str | None, reponse: dict[str, Any], cle_positions: Protection | None = None) -> str:
@@ -659,6 +676,9 @@ class Comptes:
             passkey = self._ajouter_passkey(cnx, defi.utilisateur, cle)
             if cle_positions:
                 self._proteger(cnx, defi.utilisateur, passkey, cle_positions)
+            cnx.execute(
+                "UPDATE utilisateurs SET code_utilise_le = ?, passkey_du_code = ? WHERE id = ?", (date(), passkey, defi.utilisateur)
+            )
             cnx.execute("DELETE FROM sessions WHERE utilisateur_id = ?", (defi.utilisateur,))
             return self._ouvrir_session(cnx, defi.utilisateur, passkey)
 

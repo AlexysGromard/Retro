@@ -6,15 +6,16 @@ import { Depart } from '../composants/Depart'
 import { Export } from '../composants/Export'
 import { Panneau } from '../composants/Panneau'
 import { Positions } from '../composants/Positions'
+import { Verification } from '../composants/Verification'
 import {
-  choisirDuree, confirmer, creerCodes, demanderPasskey, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
+  choisirDuree, confirmer, creerCodes, demanderPasskey, fermeraitPositions, lireCompte, renommerPasskey, supprimerCompte, supprimerPasskey,
+  verifierPasskeys,
   type CodesCrees, type Demande, type Passkey, type StatutRenault,
 } from '../donnees/acces'
 import { useActualisation } from '../donnees/useActualisation'
 import { useDemande } from '../donnees/useDemande'
+import { enDate, enDateEtHeure } from '../format'
 import styles from './Compte.module.css'
-
-const jour = (date: string) => new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 /** Passkeys, codes de récupération et suppression du compte (EF-45). Les modifier demande une passkey vérifiée il y a peu (EF-47, EF-48). */
 export function Compte({ renault, onCodes, onChange }: {
@@ -69,6 +70,11 @@ export function Compte({ renault, onCodes, onChange }: {
       )}
       <p role="alert" className={styles.erreur}>{erreur}</p>
 
+      {compte.aVerifier && (
+        <Verification compte={compte} occupe={occupe}
+          onVerifier={(perdues) => void modifier('modification', () => verifierPasskeys(identifiant, perdues))} />
+      )}
+
       <Positions compte={compte} onChange={actualiser} />
 
       <Conservation mois={compte.moisPositions} modifiable={confirme} occupe={occupe}
@@ -94,7 +100,7 @@ export function Compte({ renault, onCodes, onChange }: {
                       {chiffrees && !passkey.ouvrePositions && <span className={styles.actuelle}>N'ouvre pas vos positions</span>}
                     </p>
                     <p className={styles.doux}>
-                      Créée le {jour(passkey.creeeLe)}{passkey.utiliseeLe && `, dernière connexion le ${jour(passkey.utiliseeLe)}`}
+                      Créée le {enDate(passkey.creeeLe)}{passkey.utiliseeLe && `, dernière connexion le ${enDate(passkey.utiliseeLe)}`}
                     </p>
                   </div>
                   {confirme && ouverte?.id !== passkey.id && (
@@ -109,7 +115,7 @@ export function Compte({ renault, onCodes, onChange }: {
                     <div className={styles.boutons}>
                       <p className={styles.question}>
                         Elle n'ouvrira plus votre compte. Si vos codes de récupération étaient sur cet appareil, remplacez-les aussi.
-                        {passkey.ouvrePositions && passkeys.filter((p) => p.ouvrePositions).length === 1 && (
+                        {fermeraitPositions(passkeys, [passkey.id]) && (
                           <strong> C'est la seule qui ouvre vos positions : sans un code de récupération qui les ouvre aussi, leur historique sera perdu.</strong>
                         )}
                       </p>
@@ -136,6 +142,12 @@ export function Compte({ renault, onCodes, onChange }: {
           {codesBons && 'Un code rouvre votre compte si vous perdez vos passkeys. En créer de nouveaux annule les précédents.'}
           {codesRestants > 0 && !codesAnciens && !codesGardes && 'Vous n\'avez pas confirmé avoir mis vos derniers codes en lieu sûr. Dans le doute, remplacez-les : les précédents ne marchent plus.'}
         </p>
+        {compte.codeUtiliseLe && (
+          <p>
+            Un code a servi pour la dernière fois le {enDateEtHeure(compte.codeUtiliseLe)}. Si ce n'était pas vous, supprimez les
+            passkeys que vous ne reconnaissez pas, puis remplacez vos codes.
+          </p>
+        )}
         {confirme && chiffrees && !transmissible && (
           <p>
             {codesSansPositions

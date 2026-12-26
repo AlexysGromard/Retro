@@ -33,6 +33,7 @@
 }
 .description { min-width: 0; }
 .nom { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.alerte { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--panneau-fort); }
 .question { margin-right: 8px; }
 .actuelle { margin-left: 4px; padding: 2px 10px; border-radius: 12px; background: var(--panneau-fort); color: var(--texte-doux); font-size: 14px; font-weight: 500; white-space: nowrap; }
 .lien { min-height: 44px; display: flex; align-items: center; color: var(--texte-doux); }
@@ -78,6 +79,7 @@
   font-size: 16px;
 }
 .saisie > .choix + .boutons { margin-top: 16px; }
+.saisie > p + .boutons { margin-top: 8px; }
 .saisie > .choix { min-height: 44px; display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 500; }
 .choix input { flex: none; width: 22px; height: 22px; accent-color: var(--texte); }
 .choix small { display: block; font-size: 14px; font-weight: 400; }

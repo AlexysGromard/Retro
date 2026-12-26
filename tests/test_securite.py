@@ -90,6 +90,7 @@ def attaques(alice, passkey, cle):
         ("POST", "/api/passkeys"): (None, {"id": cle, "rawId": cle, "type": "public-key", "response": {}}, {400}),
         ("PATCH", "/api/passkeys/{passkey}"): (f"/api/passkeys/{passkey}", {"nom": "Volée"}, {404}),
         ("DELETE", "/api/passkeys/{passkey}"): (f"/api/passkeys/{passkey}", None, {404}),
+        ("POST", "/api/passkeys/verification"): (None, {"compte": alice.identifiant, "perdues": [passkey]}, {409}),
         ("PUT", "/api/codes"): (None, {"preuves": AUTRES_PREUVES}, {204}),
         ("POST", "/api/codes/gardes"): (None, {"preuve": PREUVES[0]}, {409}),
         ("GET", "/api/cle"): (None, None, {200}),

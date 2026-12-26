@@ -1,7 +1,7 @@
 // La clé des positions de bout en bout, avec un faux serveur et de faux appareils : qui ouvre quoi, et ce qui est envoyé.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { confirmer, creerCodes, demanderPasskey, lireCompte, seDeconnecter, supprimerCompte } from './acces'
+import { confirmer, creerCodes, demanderPasskey, fermeraitPositions, lireCompte, seDeconnecter, supprimerCompte, type Passkey } from './acces'
 import { cleEnMemoire, cleGardee, creerCle, enBase64, enOctets, garderCle, oublierCle } from './cle'
 import { prouver } from './codes'
 
@@ -70,6 +70,13 @@ const recuperer = async (a: Appareil, code: string) => { utiliser(a); return dem
 /** Comme en rechargeant la page dans un navigateur neuf */
 const quitter = () => oublierCle()
 const cleOuverte = async () => (await cleGardee())?.publique
+
+it('sait quand supprimer des passkeys ferait perdre les positions', () => {
+  const passkeys = [[1, true], [2, true], [3, false]].map(([id, ouvrePositions]) => ({ id, ouvrePositions }) as Passkey)
+  expect([[1], [1, 3], [1, 2], []].map((ids) => fermeraitPositions(passkeys, ids))).toEqual([false, false, true, false])
+  // Aucune ne les ouvrait déjà : rien de plus n'est perdu
+  expect(fermeraitPositions(passkeys.slice(2), [3])).toBe(false)
+})
 
 describe('clé des positions', () => {
   it("naît à l'inscription, puis s'ouvre avec la même passkey", async () => {

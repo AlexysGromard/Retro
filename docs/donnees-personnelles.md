@@ -34,7 +34,7 @@ trajets est le service lui-même : sans lui, Rétro ne ferait que répéter l'ap
 | Kilométrage | Graphique | Tous les relevés pendant la même durée, puis un par jour jusqu'à la suppression du compte |
 | Numéro de série, modèle, énergie, carburant choisi, image | Reconnaître et montrer la voiture | Jusqu'à la suppression du compte |
 | Accès My Renault et empreinte de son adresse e-mail, chiffrés | Relever la voiture | Jusqu'à la déconnexion ; environ 24 heures de plus pour faire fermer les sessions, si Renault ne répond pas |
-| Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
+| Identifiant tiré au hasard, clés publiques, noms et dates des passkeys, empreintes des codes, date du dernier code utilisé, clé des positions fermée | Se connecter | Jusqu'à la suppression du compte |
 | Sessions | Rester connecté | 7 jours sans visite, 30 jours au maximum |
 | Zones de carte regardées | Fournir la carte | Jamais enregistrées |
 | Adresse IP, en mémoire seulement | Freiner les robots : codes de récupération et demandes de passkey | Moins d'une demi-heure |

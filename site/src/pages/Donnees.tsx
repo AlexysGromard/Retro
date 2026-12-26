@@ -58,8 +58,8 @@ export function Donnees() {
           </dd>
           <dt>Compte Rétro</dt>
           <dd>
-            Un identifiant tiré au hasard, la partie publique de vos passkeys, leur nom, les dates de vos connexions et une
-            empreinte de vos codes, jusqu'à la suppression du compte. La clé de vos positions y est aussi, fermée : seuls vos
+            Un identifiant tiré au hasard, la partie publique de vos passkeys, leur nom, les dates de vos connexions, une
+            empreinte de vos codes et la date du dernier utilisé, jusqu'à la suppression du compte. La clé de vos positions y est aussi, fermée : seuls vos
             passkeys et vos codes l'ouvrent.
           </dd>
           <dt>Adresse IP</dt>
