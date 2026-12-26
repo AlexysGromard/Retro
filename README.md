@@ -113,6 +113,7 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 | Relancer | `docker compose up -d` | `uv run python -m retro` |
 | Mettre à jour, après `git pull` | `docker compose up -d --build` | reconstruire le site, puis relancer |
 | Lire les messages | `docker compose logs` | dans le terminal |
+| Compter les comptes et les voitures suivies | `docker compose exec site python -m retro.statistiques` | `uv run python -m retro.statistiques` |
 
 - Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
   (`RETRO_INTERVALLE`, en secondes : 300 au minimum. Au-delà de 1500, les stations des pleins ne sont plus reconnues).

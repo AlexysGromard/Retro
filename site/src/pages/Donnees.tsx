@@ -22,7 +22,7 @@ export function Donnees() {
 
       <Panneau titre="L'essentiel">
         <ul className={styles.explications}>
-          <li>Rétro garde vos trajets pour vous les montrer, et rien d'autre : pas de publicité, pas de revente, pas de mesure d'audience.</li>
+          <li>Rétro garde vos trajets pour vous les montrer, et rien d'autre : pas de publicité, pas de revente, pas de traceur.</li>
           <li>Ils sont effacés au bout de {enMois(12)}. Vous pouvez choisir de {enMois(DUREES[0])} à {enMois(DUREES[DUREES.length - 1])} dans «&nbsp;Mon compte&nbsp;».</li>
           <li>Les positions enregistrées sont chiffrées : seuls vos passkeys et vos codes de récupération les ouvrent.</li>
           <li>Si d'autres personnes conduisent votre voiture, <strong>prévenez-les</strong> : leurs trajets sont enregistrés aussi.</li>
@@ -80,6 +80,10 @@ export function Donnees() {
           demandez : montrer où est votre voiture, ses trajets et son kilométrage. La base légale est donc l'exécution de ce
           service (article 6.1.b du RGPD). Pour les autres conducteurs, c'est l'intérêt légitime à suivre sa propre voiture
           (article 6.1.f). Rien n'est obligatoire, mais sans cet accès, Rétro n'a rien à montrer.
+        </p>
+        <p>
+          Pour savoir si Rétro fonctionne, la personne qui l'administre peut aussi compter les comptes, ceux utilisés récemment, les
+          voitures suivies et les accès à reconnecter : seulement des totaux (intérêt légitime, article 6.1.f).
         </p>
         <p>
           Vous seul pouvez relire vos positions enregistrées. Rétro voit quand même chaque position au moment où il la reçoit
