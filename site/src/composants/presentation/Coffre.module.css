@@ -43,4 +43,4 @@
 @keyframes relier-v { from { transform: scaleY(0); } }
 @keyframes relier-h { from { transform: scaleX(0); } }
 .chemin[data-vue='false'] :is(li, .valeur span), .chemin[data-vue='false'] li::after { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .chemin li::after, .ferme .valeur span, .ouvre .valeur span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chemin li + li::after, .ferme .valeur span, .ouvre .valeur span { animation: none; } }

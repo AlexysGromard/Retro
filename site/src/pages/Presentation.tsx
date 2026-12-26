@@ -18,7 +18,8 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
   const securite = useRef<HTMLHeadingElement>(null)
 
   async function connecter() {
-    await lancer('connexion', (annulation) => demanderPasskey('connexion', annulation))
+    // Ouvre la voiture, même depuis #presentation
+    if (await lancer('connexion', (annulation) => demanderPasskey('connexion', annulation))) location.hash = ''
     onFini()
   }
   // L'adresse après « # » choisit la page : un lien vers cette section la quitterait
@@ -36,21 +37,25 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
         <Ciel />
         <header className={styles.entete}>
           <p className={styles.marque}>Rétro</p>
-          {!connecte && (enCours
-            ? <Bouton discret onClick={annuler}>Annuler</Bouton>
-            : <Bouton discret onClick={() => void connecter()}>Se connecter</Bouton>)}
+          {!connecte && (
+            <div className={styles.connexion}>
+              {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
+              <Bouton discret disabled={enCours !== undefined} onClick={() => void connecter()}>{enCours ? 'En attente…' : 'Se connecter'}</Bouton>
+            </div>
+          )}
         </header>
-        <p role="alert" className={styles.erreur}>{erreur}{erreur && <> <a href="#recuperation">J'ai perdu ma passkey</a></>}</p>
+        <p role="alert" className={styles.erreur}>{erreur}</p>
         <div className={styles.accroche}>
-          <h1>Les trajets de votre Renault, lisibles par vous seul</h1>
+          <h1>Les trajets de votre Renault, sous votre clé</h1>
           <p>
-            Rétro suit votre voiture connectée et reconstitue ses déplacements. L'historique des lieux est chiffré avec une clé
-            que vous seul pouvez utiliser.
+            Rétro suit votre voiture connectée et reconstitue ses déplacements. Les lieux enregistrés sont chiffrés avec une
+            clé que vous seul pouvez utiliser.
           </p>
           <div className={styles.actions}>
             {inscription}
             <Bouton discret onClick={voirSecurite}>Comment c'est protégé</Bouton>
           </div>
+          {!connecte && <a className={styles.perdue} href="#recuperation">J'ai perdu ma passkey</a>}
         </div>
         <Route />
       </section>
@@ -70,8 +75,8 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
       <section className={styles.nuit}>
         <div className={styles.section}>
           <div className={styles.intro}>
-            <h2 ref={securite} tabIndex={-1} className={styles.titre}>Même Rétro ne peut pas relire où vous êtes allé</h2>
-            <p>Des trajets disent où l'on habite, où l'on travaille et quand la maison est vide. Voici ce qui arrive à chaque position.</p>
+            <h2 ref={securite} tabIndex={-1} className={styles.titre}>Sans vous, les lieux enregistrés sont illisibles</h2>
+            <p>Quelques positions suffisent pour savoir où l'on habite et où l'on travaille. Voici ce qui arrive à chacune.</p>
           </div>
           <Coffre />
           <dl className={styles.garanties}>
@@ -98,19 +103,21 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
       <section className={styles.section}>
         <div className={styles.intro}>
           <h2 className={styles.titre}>Ce que Rétro voit quand même</h2>
-          <p>Aucun service ne protège de tout. Autant le savoir avant de lui confier sa voiture.</p>
+          <p>Les lieux sont protégés, pas tout le reste. Voici ce que peut lire la personne qui gère Rétro.</p>
         </div>
-        <div className={styles.defile} tabIndex={0} role="region" aria-label="Qui a accès à quoi">
+        <div className={styles.defile} tabIndex={0} role="region" aria-label="Ce que peut lire la personne qui gère Rétro">
           <table className={styles.tableau}>
-            <thead><tr><td /><th scope="col">Vous</th><th scope="col">La personne qui gère Rétro</th></tr></thead>
+            <thead><tr><th scope="col">Donnée</th><th scope="col">Lisible par cette personne ?</th></tr></thead>
             <tbody>
-              <Ligne quoi="Historique des lieux et des trajets" elle="Non" protege />
-              <Ligne quoi="Corrections de vos pleins" elle="Non" protege />
-              <Ligne quoi="Kilométrage, dates, carburant, modèle" elle="Oui" />
-              <Ligne quoi="Position en ce moment, phares et klaxon" elle="Possible, avec votre accès à My Renault" />
+              <Ligne quoi="Lieux enregistrés : départs, arrivées, stations corrigées" reponse="Non, sauf si elle modifie Rétro" protege />
+              <Ligne quoi="Heures et distances des trajets, kilométrage, carburant" reponse="Oui" />
+              <Ligne quoi="Voiture et numéro de série, noms des passkeys, commandes envoyées" reponse="Oui" />
+              <Ligne quoi="Dernière position de la voiture" reponse="Oui, avec votre accès à My Renault, qui permet aussi les commandes" />
+              <Ligne quoi="Zones de carte que vous regardez" reponse="Au passage, sans être enregistrées" />
             </tbody>
           </table>
         </div>
+        <a className={styles.suite} href="#donnees">Tout ce que Rétro garde, et combien de temps</a>
         <details className={styles.technique}>
           <summary>Le détail technique, pour les curieux</summary>
           <dl>
@@ -119,9 +126,9 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
             <dt>Passkeys</dt>
             <dd>Standard WebAuthn. Rétro n'enregistre que leur partie publique. L'extension PRF donne à votre navigateur le secret qui ouvre vos positions ; il n'est jamais envoyé. Si votre passkey ne sait pas le faire, Rétro vous propose d'en ajouter une autre.</dd>
             <dt>Accès à My Renault</dt>
-            <dd>Chiffré avec une clé rangée hors de la base de données. Seul le programme qui fait les relevés peut l'ouvrir, et votre navigateur ne le reçoit jamais.</dd>
+            <dd>Chiffré avec une clé rangée hors de la base de données. Votre navigateur ne le reçoit jamais.</dd>
             <dt>Limites</dt>
-            <dd>Rétro voit chaque position un instant, avant de la chiffrer. Un pirate qui modifierait le site pourrait piéger votre visite suivante. Et personne d'extérieur au projet n'a encore contrôlé le code.</dd>
+            <dd>Rétro lit chaque position avant de la chiffrer. Il garde la dernière en mémoire, sans l'écrire, tant que la voiture est suivie. Une personne qui modifierait la base pourrait lire les positions suivantes. Si elle modifiait le site, elle pourrait aussi voler votre clé à votre prochaine visite, donc lire les anciennes. Personne d'extérieur au projet n'a encore contrôlé le code.</dd>
             <dt>Si vous perdez tout</dt>
             <dd>Sans passkey ni code de récupération, l'historique est perdu : personne ne peut le rouvrir pour vous.</dd>
           </dl>
@@ -147,6 +154,6 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
   )
 }
 
-function Ligne({ quoi, elle, protege }: { quoi: string; elle: string; protege?: boolean }) {
-  return <tr><th scope="row">{quoi}</th><td>Oui</td><td className={protege ? styles.protege : undefined}>{elle}</td></tr>
+function Ligne({ quoi, reponse, protege }: { quoi: string; reponse: string; protege?: boolean }) {
+  return <tr><th scope="row">{quoi}</th><td className={protege ? styles.protege : undefined}>{reponse}</td></tr>
 }

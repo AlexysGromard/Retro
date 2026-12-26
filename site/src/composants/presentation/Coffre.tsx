@@ -16,7 +16,7 @@ export function Coffre() {
       <li className={styles.ferme}>
         <h3>Rétro la chiffre aussitôt</h3>
         <p className={styles.valeur}><span aria-hidden="true" className={styles.clair}>{POSITION}</span><span className={styles.chiffre}>BHx9qT4vLm2Zc7R…</span></p>
-        <p>Il ne garde que cette version de la position, et ne peut pas l'ouvrir.</p>
+        <p>Il n'enregistre que cette version, et n'a pas la clé qui l'ouvre.</p>
       </li>
       <li className={styles.ouvre}>
         <h3>Votre appareil l'ouvre</h3>

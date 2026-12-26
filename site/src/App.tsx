@@ -24,7 +24,7 @@ export function App() {
   useEffect(() => { scrollTo(0, 0) }, [page, codes])
   // Une fois connecté, l'adresse ne garde pas l'écran de connexion, ni « Votre compte est supprimé » qui parle d'un autre compte
   const connecte = acces?.connecte
-  useEffect(() => { if (connecte && ['#supprime', '#connexion'].includes(ancre)) history.replaceState(null, '', location.pathname) }, [connecte, ancre])
+  useEffect(() => { if (connecte && ['#supprime', '#connexion'].includes(ancre)) location.replace('#') }, [connecte, ancre])
   // Session fermée ou expirée : ce navigateur ne doit plus pouvoir lire les positions
   useEffect(() => { if (connecte === false) void oublierCle() }, [connecte])
 

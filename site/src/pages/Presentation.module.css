@@ -14,6 +14,7 @@
 .heros button { background: #08080b4d; }
 .entete { min-height: 96px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .marque { font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; }
+.connexion { display: flex; gap: 8px; }
 .erreur:not(:empty) { width: fit-content; padding: 12px 16px; border-radius: 16px; background: var(--panneau-fort); color: var(--erreur); }
 
 .accroche { flex: 1; padding: clamp(16px, 4vh, 56px) 0 40px; }
@@ -22,6 +23,9 @@
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .principal { min-height: 48px; padding: 0 24px; border-radius: 24px; display: inline-flex; align-items: center; background: #ffffff; color: #111115; font-weight: 600; text-decoration: none; }
 .principal:hover { background: #e6e3ee; color: #111115; }
+
+.perdue, .suite { width: fit-content; min-height: 44px; margin-top: 12px; display: flex; align-items: center; }
+.suite { margin-top: 24px; }
 
 .section { max-width: var(--largeur); margin: 0 auto; padding: clamp(72px, 9vw, 116px) var(--marge); }
 .intro { max-width: 720px; margin-bottom: clamp(32px, 4vw, 56px); }
@@ -42,11 +46,12 @@
 .defile { overflow-x: auto; }
 .tableau { width: 100%; border-collapse: collapse; font-size: 18px; }
 .tableau :is(th, td) { padding: 18px 24px 18px 0; border-bottom: 1px solid var(--trait); text-align: left; vertical-align: top; font-weight: 500; }
+.tableau th { width: 50%; }
 .tableau thead th { font-size: 16px; font-weight: 400; color: var(--texte-doux); }
 .tableau .protege { color: var(--accent-clair); font-weight: 700; }
 @media (max-width: 600px) { .tableau { font-size: 16px; } .tableau :is(th, td) { padding: 14px 12px 14px 0; } }
 
-.technique { margin-top: 32px; }
+.technique { margin-top: 4px; }
 .technique summary { width: fit-content; min-height: 44px; padding: 10px 0; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .technique summary:hover { color: #ffb3ad; }
 .technique dl { max-width: 72ch; margin: 16px 0 0; }
