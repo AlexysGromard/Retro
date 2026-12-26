@@ -53,9 +53,13 @@ même temps.
 - Rétro accepte 20 essais de connexion à My Renault par heure pour l'ensemble des comptes, afin que Renault ne bloque pas son
   adresse. Plusieurs comptes malveillants peuvent les épuiser ; l'invitation les écarte.
 - Rétro ne coupe pas les connexions trop lentes : le serveur web placé devant doit le faire (#26).
-- Après une récupération, les anciennes passkeys restent valables tant qu'on ne les supprime pas dans « Mon compte ».
-- Dans un autre onglet resté ouvert, les trajets restent affichés jusqu'à une minute après la déconnexion, et les fichiers déjà
-  préparés par « Télécharger mes données » y restent aussi (5 minutes au plus si Rétro ne répond pas).
+- Après une récupération, les anciennes passkeys restent valables tant que l'utilisateur ne les a pas écartées. Rétro ne peut pas
+  savoir laquelle est perdue : il le demande, sur toutes les pages du compte, jusqu'à la réponse.
+- Un voleur qui a un code de récupération, ou qui sait déverrouiller l'appareil volé, peut répondre à cette question à la place du
+  propriétaire, et supprimer ses passkeys. Répondre vite, puis remplacer ses codes. La date du dernier code utilisé, elle, ne
+  s'efface pas.
+- Une déconnexion cache aussitôt les trajets dans les autres onglets du même navigateur. Si la session est fermée d'ailleurs, par
+  exemple par une récupération sur un autre appareil, ils restent affichés jusqu'à une minute.
 - La passkey est redemandée avant de télécharger ses données, mais par le site, pas par le serveur : il donne déjà les mêmes relevés
   à la page de la voiture. Avec un cookie volé, les positions restent illisibles. Une personne devant un ordinateur laissé ouvert
   voit déjà les trajets à l'écran.
@@ -67,7 +71,11 @@ même temps.
 - Deux personnes qui ont accès à la même voiture dans Rétro voient chacune que l'autre vient d'envoyer une commande : c'est la
   même attente pour les deux. Un ancien propriétaire ne le voit plus dès que Rétro a relu la liste de ses voitures, une fois par
   jour.
-- Un même compte My Renault relié à plusieurs comptes Rétro multiplie les appels à Renault.
+- Si plusieurs comptes Rétro suivent la même voiture, ils la relèvent à tour de rôle : à deux, chacun reçoit un relevé toutes les
+  10 minutes au lieu de 5. Le relevé de l'un n'est pas copié chez l'autre, car un ancien propriétaire pourrait voir les trajets du
+  nouveau. Une personne qui a accès à la voiture peut donc ralentir les relevés des autres en créant des comptes ; l'invitation (#26)
+  l'écarte. Un compte en pause laisse sa place, mais chacun de ses essais compte pour un tour, même raté. La liste des voitures, lue
+  une fois par jour, l'est encore pour chaque compte.
 
 ## Ce qui n'a pas été vérifié
 

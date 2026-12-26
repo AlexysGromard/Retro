@@ -68,7 +68,8 @@ propriétaire, le nouveau part d'un historique vide.
 
 Sur le site, choisir « Connecter ma voiture », puis donner l'identifiant et le mot de passe de l'application
 My Renault. Pour l'instant, seuls les comptes ouverts en France sont acceptés. Si Renault envoie un code par e-mail, le site le demande. Rétro cherche ensuite les voitures du compte :
-cocher celles à suivre. Leur premier relevé arrive dans la minute, et elles restent invisibles pour les autres comptes
+cocher celles à suivre. Leur premier relevé arrive dans la minute, ou en 5 minutes si un autre compte Rétro suit déjà la même
+voiture, et elles restent invisibles pour les autres comptes
 Rétro. La page « Mes voitures » permet de changer ce choix.
 
 Le mot de passe est transmis à Renault et n'est jamais enregistré. Rétro ne garde que l'accès reçu en échange et
@@ -115,6 +116,8 @@ alentours de son domicile. Le navigateur, lui, ne contacte aucun service tiers.
 
 - Rétro relève le kilométrage, la position, le carburant et l'autonomie toutes les 5 minutes
   (`RETRO_INTERVALLE`, en secondes : 300 au minimum. Au-delà de 1500, les stations des pleins ne sont plus reconnues).
+- Si plusieurs comptes Rétro suivent la même voiture, ils la relèvent à tour de rôle : ce délai est multiplié par leur nombre, et
+  la limite de 1500 vaut pour le total. Renault n'est ainsi pas plus sollicité que pour un seul.
 - Il n'envoie à la voiture que l'appel de phares et le klaxon, quand on les demande sur le site : une seule commande par minute,
   jamais renvoyée après une erreur. Le site ne montre pas celles que la voiture n'accepte pas. Une commande qui n'est
   pas partie en 15 secondes est abandonnée.

@@ -5,11 +5,14 @@ import {
   cleEnMemoire, cleGardee, creerCle, enOctets, fermerEnveloppe, garderCle, oublierCle, ouvrirEnveloppe, SEL, type Cle, type Secret,
 } from './cle'
 import { nouveauxCodes, prouver } from './codes'
+import { annoncerDepart } from './onglets'
 
 export interface Acces {
   connecte: boolean
   /** Connecté, mais sans code encore valable, mis en lieu sûr et capable d'ouvrir les positions */
   sansCodes: boolean
+  /** Un code a rouvert le compte, et l'utilisateur n'a pas encore dit quelles passkeys il a toujours */
+  aVerifier: boolean
   /** null si l'on n'est pas connecté */
   positions: Protection | null
   /** Connexion à My Renault de ce compte, null s'il n'y en a jamais eu */
@@ -33,6 +36,8 @@ export interface Passkey {
   utiliseeLe: string | null
   /** Celle qui a ouvert cette session : elle ne peut pas être supprimée */
   actuelle: boolean
+  /** Créée avec un code de récupération, dont les suites restent à vérifier */
+  parCode: boolean
   ouvrePositions: boolean
 }
 
@@ -46,6 +51,9 @@ interface CompteApi {
   codesGardes: boolean
   /** Faux pour des codes créés avant la clé des positions */
   codesOuvrentPositions: boolean
+  /** Dernière fois qu'un code a servi, même s'il a été remplacé depuis */
+  codeUtiliseLe: string | null
+  aVerifier: boolean
   /** Durée de conservation des positions et des trajets */
   moisPositions: number
   positions: Protection
@@ -129,6 +137,12 @@ export async function lireCompte(_cle: string, signal: AbortSignal): Promise<Com
   }
 }
 
+/** Ouvre une session. Les autres onglets montrent peut-être encore le compte précédent. */
+export async function seConnecter(annulation: AbortSignal): Promise<void> {
+  await demanderPasskey('connexion', annulation)
+  annoncerDepart()
+}
+
 /** Demande sa passkey à un utilisateur déjà connecté, qui attend aussi que ses positions s'ouvrent. */
 export async function confirmer(annulation: AbortSignal, code?: string): Promise<Ouverture> {
   const ouverture = await demanderPasskey('connexion', annulation, code)
@@ -179,6 +193,8 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
   if (action !== 'ajout') {
     impuissante = false
     await (cle ? garderCle(cle) : oublierCle())
+    // Les autres onglets montrent peut-être encore le compte précédent
+    annoncerDepart()
   }
   // Certaines passkeys annoncent leur secret, mais ne le donnent qu'à la connexion suivante
   const { prf } = reponse.clientExtensionResults as { prf?: { enabled?: boolean; results?: unknown } }
@@ -276,6 +292,19 @@ export async function supprimerPasskey(id: number): Promise<void> {
   await envoyer('DELETE', `/passkeys/${id}`)
 }
 
+/**
+ * Après une récupération : supprime les passkeys que l'utilisateur n'a plus. Une liste vide dit qu'il les a toutes.
+ * `passkeys` : celles qu'il voyait. L'API refuse si un voleur, par exemple, en a ajouté une entre-temps.
+ */
+export async function verifierPasskeys(compte: string, passkeys: Passkey[], perdues: number[]): Promise<void> {
+  const gardees = passkeys.map((p) => p.id).filter((id) => !perdues.includes(id))
+  await envoyer('POST', '/passkeys/verification', { compte, perdues, gardees })
+}
+
+/** Vrai si plus aucune passkey n'ouvrirait les positions une fois celles-ci supprimées */
+export const fermeraitPositions = (passkeys: Passkey[], supprimees: number[]) =>
+  passkeys.some((p) => p.ouvrePositions) && !passkeys.some((p) => p.ouvrePositions && !supprimees.includes(p.id))
+
 /** Durées de conservation proposées, en mois (retro/acces.py) */
 export const DUREES = [1, 3, 6, 12, 24]
 
@@ -290,11 +319,13 @@ export async function choisirDuree(compte: string, affichee: number, mois: numbe
 export async function supprimerCompte(compte: string, fermerSessions: boolean): Promise<void> {
   await envoyer('POST', '/compte/suppression', { compte, fermerSessions })
   await oublierCle()
+  annoncerDepart()
 }
 
 export async function seDeconnecter(): Promise<void> {
   await envoyer('DELETE', '/session')
   await oublierCle()
+  annoncerDepart()
 }
 
 /** Annulation, délai dépassé ou aucune passkey : le navigateur ne dit volontairement pas laquelle */

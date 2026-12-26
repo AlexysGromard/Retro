@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Bouton } from '../composants/Bouton'
 import { ChampCode } from '../composants/ChampCode'
 import { VoitureExemple } from '../composants/VoitureExemple'
-import { creerCodes, demanderPasskey, type CodesCrees } from '../donnees/acces'
+import { creerCodes, demanderPasskey, seConnecter, type CodesCrees } from '../donnees/acces'
 import { CODE_INCOMPLET, lireCode } from '../donnees/codes'
 import { useDemande } from '../donnees/useDemande'
 import styles from './Accueil.module.css'
@@ -69,7 +69,7 @@ function Connexion({ supprime, onFini }: { supprime?: boolean; onFini: () => voi
   const { enCours, erreur, lancer, annuler } = useDemande()
 
   async function connecter() {
-    await lancer('connexion', (annulation) => demanderPasskey('connexion', annulation))
+    await lancer('connexion', seConnecter)
     onFini()
   }
 

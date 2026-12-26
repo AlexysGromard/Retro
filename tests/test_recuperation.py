@@ -6,9 +6,11 @@ from contextlib import closing
 
 import pytest
 from appareil import Appareil, b64
+from proprietaire import Proprietaire
 
 from retro.comptes import DUREE_CONFIRMATION, PRECISION_UTILISATION, Comptes, Session
 from retro.defis import DUREE_DEFI, DUREE_ESSAIS, ESSAIS_MAXIMUM, Defi, Defis, Refus
+from retro.positions import TAILLE_ENVELOPPE, Protection
 
 ORIGINE = "http://localhost:8000"
 
@@ -161,7 +163,8 @@ def test_ajout_commence_par_un_autre_compte(comptes, compte):
     jeton, options = comptes.commencer_ajout(session)
     with comptes.modifier() as cnx:
         cnx.execute("INSERT INTO utilisateurs (id, identifiant, identifiant_passkey, cree_le) VALUES (9, 'retro-autre', x'09', '2026-12-24')")
-        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL, NULL)")
+        cnx.execute("INSERT INTO passkeys (id, utilisateur_id, identifiant_cle, cle_publique, compteur, creee_le, nom) "
+                    "VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne')")
         autre = comptes._ouvrir_session(cnx, 9, 9)
     with pytest.raises(Refus, match="expiré"):
         comptes.terminer_ajout(autre, jeton, Appareil().creer(options))
@@ -197,7 +200,8 @@ def test_passkey_d_un_autre_compte_intouchable(comptes, compte):
     _, session, _ = compte
     with comptes.ouvrir() as cnx:
         cnx.execute("INSERT INTO utilisateurs (id, identifiant, identifiant_passkey, cree_le) VALUES (9, 'retro-autre', x'09', '2026-12-24')")
-        cnx.execute("INSERT INTO passkeys VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne', NULL, NULL)")
+        cnx.execute("INSERT INTO passkeys (id, utilisateur_id, identifiant_cle, cle_publique, compteur, creee_le, nom) "
+                    "VALUES (9, 9, x'09', x'09', 0, '2026-12-24', 'La sienne')")
     for changement in (lambda: comptes.renommer_passkey(session, 9, "x"), lambda: comptes.supprimer_passkey(session, 9)):
         with pytest.raises(Refus) as refus:
             changement()
@@ -216,6 +220,142 @@ def test_supprimer_ferme_les_autres_sessions(comptes, compte):
     assert comptes.session(session) and not comptes.session(session_perdue) and not comptes.session(troisieme)
     with pytest.raises(Refus, match="aucun compte"):
         connecter(comptes, perdu)
+
+
+def trier(comptes, session, perdues):
+    etat = lire(comptes, session)
+    gardees = [p["id"] for p in etat["passkeys"] if p["id"] not in perdues]
+    comptes.verifier_passkeys(session, perdues, gardees, attendu=etat["identifiant"])
+
+
+def test_anciennes_passkeys_a_verifier_apres_un_code(comptes, compte):
+    perdu, ancienne, preuves = compte
+    assert not lire(comptes, ancienne)["aVerifier"]
+    session = recuperer(comptes, preuves[0])
+    etat = lire(comptes, session)
+    assert etat["aVerifier"] and [p["parCode"] for p in etat["passkeys"]] == [False, True]
+    # Le rappel reste, même vu depuis l'ancienne passkey : c'est peut-être un voleur qui a utilisé le code
+    assert lire(comptes, connecter(comptes, perdu))["aVerifier"]
+    vieille = etat["passkeys"][0]["id"]
+    trier(comptes, session, [vieille])
+    etat = lire(comptes, session)
+    assert not etat["aVerifier"] and [p["actuelle"] for p in etat["passkeys"]] == [True]
+    with pytest.raises(Refus, match="aucun compte"):
+        connecter(comptes, perdu)
+
+
+def test_garder_toutes_ses_passkeys_apres_un_code(comptes, compte):
+    appareil, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    trier(comptes, session, [])
+    etat = lire(comptes, session)
+    assert not etat["aVerifier"] and len(etat["passkeys"]) == 2 and connecter(comptes, appareil)
+
+
+def test_rien_a_verifier_une_fois_l_autre_passkey_supprimee(comptes, compte):
+    appareil, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    comptes.supprimer_passkey(session, lire(comptes, session)["passkeys"][0]["id"])
+    assert not lire(comptes, session)["aVerifier"]
+    # La passkey ajoutée par un voleur est supprimée depuis l'ancienne
+    session = recuperer(comptes, preuves[1])
+    ajouter(comptes, session, appareil)
+    session = connecter(comptes, appareil)
+    volee = next(p["id"] for p in lire(comptes, session)["passkeys"] if p["parCode"])
+    comptes.supprimer_passkey(session, volee)
+    # La question reste posée pour les autres : supprimer celle du code ne dit rien d'un appareil perdu
+    assert lire(comptes, session)["aVerifier"] and len(lire(comptes, session)["passkeys"]) == 2
+
+
+def test_ajouter_une_passkey_ne_repose_pas_la_question(comptes, compte):
+    _, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    comptes.supprimer_passkey(session, lire(comptes, session)["passkeys"][0]["id"])
+    ajouter(comptes, session, Appareil())
+    etat = lire(comptes, session)
+    assert not etat["aVerifier"] and [p["parCode"] for p in etat["passkeys"]] == [False, False]
+
+
+def test_verification_des_passkeys_tout_ou_rien(comptes, compte, avancer):
+    _, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    etat = lire(comptes, session)
+    vieille, actuelle = (p["id"] for p in etat["passkeys"])
+    for perdues, gardees, attendu, message in [
+        ([vieille, actuelle], [], etat["identifiant"], "cette connexion"),
+        ([vieille, 999], [actuelle], etat["identifiant"], "ont changé"),
+        ([vieille], [], etat["identifiant"], "ont changé"),
+        ([vieille], [actuelle], "retro-autre", "autre compte"),
+    ]:
+        with pytest.raises(Refus, match=message):
+            comptes.verifier_passkeys(session, perdues, gardees, attendu=attendu)
+        assert lire(comptes, session) == etat
+    avancer(DUREE_CONFIRMATION)
+    with pytest.raises(Refus, match="Confirmez"):
+        comptes.verifier_passkeys(session, [], [vieille, actuelle], attendu=etat["identifiant"])
+    assert lire(comptes, session)["aVerifier"]
+
+
+def test_passkey_ajoutee_par_un_voleur_pendant_la_verification(comptes, compte):
+    vole, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    etat = lire(comptes, session)
+    vieille, actuelle = (p["id"] for p in etat["passkeys"])
+    ajouter(comptes, connecter(comptes, vole), Appareil())
+    with pytest.raises(Refus, match="ont changé"):
+        comptes.verifier_passkeys(session, [vieille], [actuelle], attendu=etat["identifiant"])
+    assert lire(comptes, session)["aVerifier"] and len(lire(comptes, session)["passkeys"]) == 3
+
+
+def test_deux_recuperations_de_suite_restent_visibles(comptes, compte):
+    # La première est peut-être celle d'un voleur
+    _, _, preuves = compte
+    recuperer(comptes, preuves[0])
+    session = recuperer(comptes, preuves[1])
+    assert [p["parCode"] for p in lire(comptes, session)["passkeys"]] == [False, True, True]
+    trier(comptes, session, [])
+    assert [p["parCode"] for p in lire(comptes, session)["passkeys"]] == [False] * 3
+
+
+def test_dernier_usage_d_un_code(comptes, compte):
+    _, ancienne, preuves = compte
+    assert lire(comptes, ancienne)["codeUtiliseLe"] is None
+    comptes.commencer_recuperation(preuves[0], "ici")
+    assert lire(comptes, ancienne)["codeUtiliseLe"] is None  # aucune passkey créée : il n'a pas servi
+    session = recuperer(comptes, preuves[0])
+    quand = lire(comptes, session)["codeUtiliseLe"]
+    assert quand.endswith("+00:00")
+    # Un voleur ne peut pas effacer cette trace en créant de nouveaux codes
+    comptes.remplacer_codes(session, dix())
+    assert lire(comptes, session)["codeUtiliseLe"] == quand
+
+
+def test_ouvrir_ses_positions_avec_un_code_se_voit(comptes):
+    moi = Proprietaire()
+    protection = Protection(moi.publique, os.urandom(TAILLE_ENVELOPPE))
+    jeton, options = comptes.commencer_inscription()
+    session = comptes.terminer_inscription(jeton, Appareil().creer(options), protection)
+    preuves = dix()
+    comptes.remplacer_codes(session, preuves, moi.publique, [protection.enveloppe] * 10)
+    comptes.ouvrir_avec_code(comptes.session(session), preuves[0])
+    assert lire(comptes, session)["codeUtiliseLe"] and lire(comptes, session)["codesRestants"] == 10
+    assert not lire(comptes, session)["aVerifier"]
+
+
+def test_base_pleine_les_positions_s_ouvrent_encore(comptes, compte, monkeypatch, caplog):
+    _, session, _ = compte
+    preuves, enveloppe = dix(), os.urandom(TAILLE_ENVELOPPE)
+    with comptes.ouvrir() as cnx:
+        cnx.execute("UPDATE utilisateurs SET cle_positions = ?", (cle := Proprietaire().publique,))
+    comptes.remplacer_codes(session, preuves, cle, [enveloppe] * 10)
+
+    def plein():
+        raise sqlite3.OperationalError("database or disk is full")
+
+    ouverte = comptes.session(session)
+    monkeypatch.setattr(comptes, "modifier", plein)
+    assert comptes.ouvrir_avec_code(ouverte, preuves[0])["enveloppe"] == b64(enveloppe)
+    assert "non notée" in caplog.text
 
 
 def test_toujours_une_passkey_qui_marche(comptes, compte):
@@ -295,9 +435,10 @@ def test_base_du_ticket_17_reprise(tmp_path):
         comptes = Comptes(chemin, ORIGINE)
     assert comptes.compte(Session(utilisateur=1, passkey=1, confirmee=True)) == {
         "identifiant": "retro-abc234", "confirme": True, "codesRestants": 0, "codesGardes": False,
-        "codesOuvrentPositions": False, "moisPositions": 12, "publique": None, "positions": "sans_cle",
+        "codesOuvrentPositions": False, "codeUtiliseLe": None, "aVerifier": False, "moisPositions": 12, "publique": None, "positions": "sans_cle",
         "passkeys": [
-            {"id": 1, "nom": "Passkey", "creeeLe": "2026-12-23T22:00:00+00:00", "utiliseeLe": None, "actuelle": True, "ouvrePositions": False}
+            {"id": 1, "nom": "Passkey", "creeeLe": "2026-12-23T22:00:00+00:00", "utiliseeLe": None, "actuelle": True, "parCode": False,
+             "ouvrePositions": False}
         ],
     }
     with comptes.ouvrir() as cnx:  # se reconnecter une fois : on ne sait pas quelle passkey les a ouvertes

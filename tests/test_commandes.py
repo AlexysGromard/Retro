@@ -325,7 +325,7 @@ def test_commande_avant_la_premiere_liste(reglages, site, renault):
 def test_commande_sans_attendre_le_tour_des_releves(reglages, site, renault, monkeypatch):
     """Au lancement, les comptes sont relevés l'un après l'autre, à 30 secondes d'intervalle."""
     vrai = collecteur.suivre
-    monkeypatch.setattr(collecteur, "suivre", lambda *arguments: vrai(*arguments[:-1], 60))
+    monkeypatch.setattr(collecteur, "suivre", lambda *arguments: vrai(*arguments[:-2], 60, arguments[-1]))
     collecter(reglages, lambda: commander(site).status_code == 202, lambda: resultat(site) == "envoyee")
     assert not renault.appels["cockpit"]
 

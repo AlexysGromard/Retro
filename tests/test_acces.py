@@ -30,9 +30,9 @@ def navigateur(dossier):
 
 
 def test_inscription_deconnexion_puis_reconnexion(navigateur):
-    assert navigateur.get("/api/session").json() == {"connecte": False, "sansCodes": False, "positions": None, "renault": None}
+    assert navigateur.get("/api/session").json() == {"connecte": False, "sansCodes": False, "aVerifier": False, "positions": None, "renault": None}
     appareil = navigateur.inscrire()
-    assert navigateur.get("/api/session").json() == {"connecte": True, "sansCodes": True, "positions": "sans_cle", "renault": None}
+    assert navigateur.get("/api/session").json() == {"connecte": True, "sansCodes": True, "aVerifier": False, "positions": "sans_cle", "renault": None}
     assert navigateur.get("/api/vehicules").status_code == 200
     ancienne = dict(navigateur.cookies)
     assert navigateur.delete("/api/session").status_code == 204
@@ -172,6 +172,10 @@ def test_retrouver_son_compte_avec_un_code(navigateur, dossier):
     assert (compte["codesRestants"], len(compte["passkeys"]), compte["confirme"]) == (9, 2, True)
     refus = navigateur.post("/api/recuperation/options", json={"preuve": codes[0]})
     assert refus.status_code == 403 and "déjà servi" in refus.json()["detail"]
+    assert navigateur.get("/api/session").json()["aVerifier"]
+    choix = {"compte": compte["identifiant"], "perdues": [compte["passkeys"][0]["id"]], "gardees": [compte["passkeys"][1]["id"]]}
+    assert navigateur.post("/api/passkeys/verification", json=choix).status_code == 204
+    assert not navigateur.get("/api/session").json()["aVerifier"] and len(navigateur.get("/api/compte").json()["passkeys"]) == 1
     navigateur.cookies = session
     assert navigateur.get("/api/compte").status_code == 401  # les autres appareils sont déconnectés
 

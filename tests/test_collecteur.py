@@ -233,6 +233,71 @@ def test_compte_avec_beaucoup_de_voitures_releve_moins_souvent(tmp_path):
     assert sum(v.appels for v in vehicules) * module.APPELS_PAR_RELEVE <= module.APPELS_PAR_HEURE
 
 
+def test_voiture_de_plusieurs_comptes_pas_relevee_plus_souvent(tmp_path):
+    base = ouvrir(tmp_path, "retro-un", "retro-deux", "retro-trois")
+    with base.cnx:
+        base.cnx.executemany(
+            "INSERT INTO connexions_renault (id, utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, '', x'00', 't0')",
+            [(n, n) for n in (1, 2, 3)],
+        )
+    tours, clio, lectures = module.Tours(), FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), []
+    collecteurs = {n: Collecteur(FauxClient([clio]), base, n, n, 600, tours) for n in (1, 2, 3)}
+
+    def passer(debut, fin):
+        lectures.clear()
+        for horloge in range(debut, fin, 5):
+            for n, collecteur in collecteurs.items():
+                avant = clio.appels
+                asyncio.run(collecteur.cycle(horloge))
+                lectures.extend([(horloge, n)] * (clio.appels - avant))
+        dates = [h for h, _ in lectures]
+        assert all(b - a >= 600 for a, b in zip(dates, dates[1:]))
+        return [n for _, n in lectures]
+
+    tour = passer(0, 6 * 3600)
+    assert len(tour) >= 34  # presque autant que les 36 d'un seul compte
+    assert all(11 <= tour.count(n) <= 13 for n in (1, 2, 3))  # chacun son tour
+    # Un compte en panne, ou arrêté, laisse sa place
+    for n in (2, 3):
+        del collecteurs[n]
+        tours.renoncer(n)
+    assert len(passer(6 * 3600, 12 * 3600)) >= 35
+
+
+def test_tour_garde_pendant_un_long_cycle():
+    tours = module.Tours()
+    assert tours.prendre("VF1A", 1, 0, 600)
+    assert not tours.prendre("VF1A", 2, 5, 600)
+    # Le compte 2 passe ensuite plus d'une minute à lire d'autres voitures : le compte 1 ne prend pas sa place
+    assert not tours.prendre("VF1A", 1, 600, 600)
+    assert tours.prendre("VF1A", 2, 660, 600)
+    # En panne ou arrêté, il ne fait plus attendre personne. S'il attend une autre voiture, seul ce tour est rendu.
+    assert not tours.prendre("VF1A", 1, 1250, 600) and tours.prendre("VF1A", 1, 1260, 600)
+    assert not tours.prendre("VF1A", 2, 1265, 600)
+    tours.renoncer(2, sauf=["VF1B"])
+    assert tours.prendre("VF1A", 1, 1860, 600)
+
+
+def test_heure_du_releve_apres_une_voiture_lente(tmp_path):
+    base, tours = ouvrir(tmp_path), module.Tours()
+    lente, partagee = FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), FauxVehicule("VF1BTEST000004321", COCKPIT, POSITION)
+
+    async def attendre():
+        await asyncio.sleep(0.2)
+        return POSITION
+
+    lente.get_location = attendre
+    asyncio.run(Collecteur(FauxClient([lente, partagee]), base, 1, 0, 600, tours).cycle(1000))
+    assert tours.derniers[partagee.vin][1] >= 1000.2
+
+
+def test_se_reconnecter_releve_aussitot(tmp_path):
+    base, tours, clio = ouvrir(tmp_path), module.Tours(), FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+    for _ in range(2):  # une reconnexion crée un nouveau collecteur
+        asyncio.run(Collecteur(FauxClient([clio]), base, 1, 0, 600, tours).cycle(1000))
+    assert clio.appels == 2
+
+
 # Collecte complète, avec la vraie bibliothèque et un faux Renault
 
 
@@ -344,6 +409,17 @@ def test_un_compte_en_erreur_ne_bloque_pas_l_autre(reglages, renault, panne):
     assert kilometrages(reglages, ALICE) == []
 
 
+def test_deux_comptes_avec_la_meme_voiture_ne_la_relevent_pas_ensemble(reglages, renault):
+    renault.comptes["alice"] = renault.comptes["bob"] = personne(voiture("VF1A"))
+    connecter(reglages, renault, ALICE, "alice")
+    connecter(reglages, renault, BOB, "bob")
+    collecter(
+        reglages, listees(reglages, 2), lambda: choisir(reglages, "VF1A"),
+        lambda: bool(kilometrages(reglages, ALICE) or kilometrages(reglages, BOB)), lambda: time.sleep(0.2),
+    )
+    assert sorted([kilometrages(reglages, ALICE), kilometrages(reglages, BOB)]) == [[], [5689]]
+
+
 def test_rien_n_est_releve_avant_le_choix(reglages, renault):
     renault.comptes["alice"] = personne(voiture("VF1A"), voiture("VF1B", "Twingo", transmet=False), voiture("VF1C"))
     connecter(reglages, renault, ALICE, "alice")
@@ -434,7 +510,7 @@ def test_attente_qui_double_apres_chaque_refus(tmp_path, monkeypatch):
 def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch):
     lances = []
 
-    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage):
+    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage, tours):
         lances.append((utilisateur, decalage))
         await asyncio.Event().wait()
 
@@ -476,11 +552,15 @@ def test_derniere_position_oubliee_quand_la_voiture_n_est_plus_suivie(reglages, 
     base = Base(reglages.base)
     voitures = [base.vehicule(utilisateur, "VF1A", "Clio", None, None, "t0", True) for utilisateur in (ALICE, BOB)]
     base.vues = dict.fromkeys(voitures, (47.2, -1.5))
+    tours = []
 
     async def scenario():
         collecte = module.Collecte(base, reglages.coffre, 600)
         await collecte.ajuster()
         assert set(base.vues) == set(voitures)
+        collecte.tours.prendre("VF1A", ALICE, 0, 600)
+        collecte.tours.prendre("VF1A", BOB, 600, 600)
+        tours.append(collecte.tours)
         lire(reglages, depart)
         await collecte.ajuster()
         await collecte.arreter()
@@ -488,6 +568,7 @@ def test_derniere_position_oubliee_quand_la_voiture_n_est_plus_suivie(reglages, 
     asyncio.run(scenario())
     base.fermer()
     assert set(base.vues) == {voitures[1]}
+    assert set(tours[0].passes) == {("VF1A", BOB)}
 
 
 @pytest.mark.parametrize("erreur", [RenaultException("détails"), TimeoutError()], ids=["Renault", "réseau"])

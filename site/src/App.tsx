@@ -3,6 +3,7 @@ import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
 import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
 import { oublierCle } from './donnees/cle'
+import { ecouterDepart } from './donnees/onglets'
 import { lirePlage } from './donnees/plage'
 import { useActualisation } from './donnees/useActualisation'
 import { useAncre } from './donnees/useAncre'
@@ -27,9 +28,14 @@ export function App() {
   useEffect(() => { if (connecte && ['#supprime', '#connexion'].includes(ancre)) location.replace('#') }, [connecte, ancre])
   // Session fermée ou expirée : ce navigateur ne doit plus pouvoir lire les positions
   useEffect(() => { if (connecte === false) void oublierCle() }, [connecte])
+  // Un autre onglet s'est déconnecté : tout cacher aussitôt, puis recharger la page pour vider sa mémoire. Un visiteur n'a rien à cacher.
+  const [parti, setParti] = useState(false)
+  useEffect(() => (connecte === false ? undefined : ecouterDepart(() => setParti(true))), [connecte])
+  useEffect(() => { if (parti && !codes) location.reload() }, [parti, codes])
 
   // Avant tout le reste : ces codes ne pourront plus être affichés
   if (codes) return <Codes creation={codes} onFini={() => { setCodes(undefined); reessayer() }} />
+  if (parti) return <main className={styles.seul}><p role="status" className={styles.chargement}>Chargement…</p></main>
   // Lisible avant de créer un compte
   if (ancre === '#donnees') return <Donnees />
   if (!acces) {
@@ -54,6 +60,11 @@ export function App() {
       {acces.positions === 'sans_cle' && (
         <p className={styles.rappel}>
           Rétro n'enregistre pas encore vos positions : il faut d'abord les protéger avec votre passkey. <a href="#compte">Protéger mes positions</a>
+        </p>
+      )}
+      {acces.aVerifier && (
+        <p className={styles.rappel}>
+          Un code de récupération a rouvert votre compte. Un appareil perdu ou volé peut encore l'ouvrir. <a href="#compte">Vérifier mes passkeys</a>
         </p>
       )}
       {acces.sansCodes && (

@@ -5,7 +5,7 @@ import { Carte } from '../composants/presentation/Carte'
 import { Coffre } from '../composants/presentation/Coffre'
 import { Distances, Plein, Reperer } from '../composants/presentation/Demos'
 import { Route } from '../composants/presentation/Route'
-import { demanderPasskey } from '../donnees/acces'
+import { seConnecter } from '../donnees/acces'
 import { useDemande } from '../donnees/useDemande'
 import styles from './Presentation.module.css'
 
@@ -19,7 +19,7 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
 
   async function connecter() {
     // Ouvre la voiture, même depuis #presentation
-    if (await lancer('connexion', (annulation) => demanderPasskey('connexion', annulation))) location.hash = ''
+    if (await lancer('connexion', seConnecter)) location.hash = ''
     onFini()
   }
   // L'adresse après « # » choisit la page : un lien vers cette section la quitterait

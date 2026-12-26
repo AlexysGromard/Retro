@@ -34,6 +34,12 @@ export function ilYa(d: Date, maintenant: Date): string {
 
 export const date = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', options)
 
+/** « 26 décembre 2026 », d'après une date de l'API */
+export const enDate = (iso: string) => date(new Date(iso), { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** « 26 décembre 2026 à 14:03 » */
+export const enDateEtHeure = (iso: string) => `${enDate(iso)} à ${heure(new Date(iso))}`
+
 /** L'année n'est écrite que si ce n'est pas l'année en cours */
 const anneeSi = (d: Date, maintenant: Date) => (d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' } as const)
 
