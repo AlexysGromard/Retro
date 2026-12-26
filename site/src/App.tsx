@@ -11,9 +11,10 @@ import { Codes } from './pages/Codes'
 import { Compte } from './pages/Compte'
 import { Donnees } from './pages/Donnees'
 import { MyRenault } from './pages/MyRenault'
+import { Presentation } from './pages/Presentation'
 import { Vehicule } from './pages/Vehicule'
 
-/** Montre l'accueil, la voiture ou le compte. L'accès est relu chaque minute : une session fermée ramène à l'accueil. */
+/** Montre la présentation, la voiture ou le compte. L'accès est relu chaque minute : une session fermée ramène à la présentation. */
 export function App() {
   const { donnees: acces, erreur, reessayer } = useActualisation('acces', lireAcces)
   const [codes, setCodes] = useState<CodesCrees>()
@@ -21,9 +22,9 @@ export function App() {
   // Chaque page s'ouvre en haut, mais changer la période des trajets reste sur la même
   const page = ancre === '#derniers' || lirePlage(ancre) ? '' : ancre
   useEffect(() => { scrollTo(0, 0) }, [page, codes])
-  // Le message « Votre compte est supprimé » ne concerne pas le compte ouvert ensuite
+  // Une fois connecté, l'adresse ne garde pas l'écran de connexion, ni « Votre compte est supprimé » qui parle d'un autre compte
   const connecte = acces?.connecte
-  useEffect(() => { if (connecte && ancre === '#supprime') history.replaceState(null, '', location.pathname) }, [connecte, ancre])
+  useEffect(() => { if (connecte && ['#supprime', '#connexion'].includes(ancre)) history.replaceState(null, '', location.pathname) }, [connecte, ancre])
   // Session fermée ou expirée : ce navigateur ne doit plus pouvoir lire les positions
   useEffect(() => { if (connecte === false) void oublierCle() }, [connecte])
 
@@ -40,10 +41,11 @@ export function App() {
   }
   // Aussi avec une session ouverte, quand sa passkey est perdue
   if (ancre === '#recuperation') return <Accueil etape="recuperation" onFini={reessayer} />
+  if (ancre === '#presentation') return <Presentation connecte={acces.connecte} onFini={reessayer} />
   if (!acces.connecte) {
-    return ancre === '#inscription'
-      ? <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
-      : <Accueil etape="connexion" supprime={ancre === '#supprime'} onFini={reessayer} />
+    if (ancre === '#inscription') return <Accueil etape="inscription" onFini={reessayer} onCodes={setCodes} />
+    if (ancre === '#connexion' || ancre === '#supprime') return <Accueil etape="connexion" supprime={ancre === '#supprime'} onFini={reessayer} />
+    return <Presentation connecte={false} onFini={reessayer} />
   }
   if (ancre === '#compte') return <Compte renault={acces.renault} onCodes={setCodes} onChange={reessayer} />
   if (ancre === '#my-renault') return <MyRenault onChange={reessayer} />
@@ -74,6 +76,7 @@ function Pied() {
       {echec && <p role="alert">Vous êtes toujours connecté : Rétro ne répond pas. Réessayez.</p>}
       <a className={styles.lien} href="#my-renault">Mes voitures</a>
       <a className={styles.lien} href="#compte">Mon compte</a>
+      <a className={styles.lien} href="#presentation">Présentation de Rétro</a>
       <a className={styles.lien} href="#donnees">Vos données et mentions légales</a>
       <button type="button" className={styles.lien} onClick={() => void deconnecter()}>Se déconnecter</button>
     </footer>

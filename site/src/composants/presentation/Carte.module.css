@@ -1,0 +1,25 @@
+.scene { position: relative; overflow: hidden; border-radius: var(--rayon); background: #1a1a21; }
+.plan { display: block; width: 100%; height: clamp(300px, 42vw, 520px); }
+.plan path { fill: none; stroke-linecap: round; }
+.fleuve { stroke: #2b3143; stroke-width: 34; }
+.ruelles { stroke: #2a2a32; stroke-width: 2; }
+.rues { stroke: #3a3a45; stroke-width: 5; }
+.trajet { stroke: var(--accent-clair); stroke-width: 6; stroke-dasharray: 1; animation: tracer 0.9s cubic-bezier(0.5, 0, 0.3, 1) both; }
+.lieu { fill: #131318; stroke: var(--accent-clair); stroke-width: 5; }
+.voiture { fill: #ffffff; stroke: var(--accent); stroke-width: 7; }
+
+.journee { padding: 24px; background: var(--panneau); }
+@media (min-width: 800px) {
+  .journee { position: absolute; top: 50%; right: 24px; width: min(360px, 38%); border-radius: 20px; transform: translateY(-50%); }
+}
+.total { font-size: 32px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.total span { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--texte-doux); }
+.journee ul { list-style: none; margin: 12px 0 0; padding: 0; font-variant-numeric: tabular-nums; }
+.journee li { padding: 14px 0; border-top: 1px solid var(--trait); display: flex; align-items: center; justify-content: space-between; gap: 16px; font-weight: 600; animation: ajouter 0.5s ease-out both; }
+.journee li:first-child { border-top: 0; }
+.journee small { display: block; font-size: 14px; font-weight: 400; color: var(--texte-doux); }
+
+@keyframes tracer { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ajouter { from { opacity: 0; transform: translateY(12px); } }
+.scene[data-vue='false'] :is(.trajet, li) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .trajet, .journee li { animation: none; } }

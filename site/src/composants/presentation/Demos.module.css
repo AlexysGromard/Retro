@@ -1,0 +1,24 @@
+.carte { padding: var(--espace); border-radius: var(--rayon); background: var(--panneau); }
+.carte h3 { font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.015em; }
+.carte h3 + p { margin-top: 8px; }
+.doux { color: var(--texte-doux); }
+
+.jauge { height: 16px; margin: 24px 0 16px; border-radius: 8px; background: var(--panneau-fort); overflow: hidden; }
+.jauge span { display: block; width: 88%; height: 100%; border-radius: 8px; background: var(--accent-clair); animation: remplir 1.8s 0.4s cubic-bezier(0.4, 0, 0.3, 1) both; }
+.plein { font-variant-numeric: tabular-nums; animation: paraitre 0.5s 2s both; }
+.plein strong { margin-right: 12px; font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; }
+
+.reperer { overflow: hidden; background: linear-gradient(118deg, #242d4c 0%, #5a3b77 60%, #a1476d 100%); }
+.voiture { width: min(300px, 78%); margin: 16px 0 12px; }
+.boutons { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
+.note { position: relative; margin-top: 12px; font-size: 14px; color: #e6e3ee; }
+
+.distances { min-width: 0; }
+.distances > article { height: 100%; }
+.distances :global(.recharts-bar-rectangle) { transform-box: fill-box; transform-origin: bottom; animation: pousser 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+@keyframes remplir { from { width: 20%; } }
+@keyframes paraitre { from { opacity: 0; } }
+@keyframes pousser { from { transform: scaleY(0); } }
+.carte[data-vue='false'] :is(.jauge span, .plein), .distances[data-vue='false'] :global(.recharts-bar-rectangle) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .jauge span, .plein, .distances :global(.recharts-bar-rectangle) { animation: none; } }

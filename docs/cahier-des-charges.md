@@ -140,6 +140,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-49 | Avec une passkey qui ne sait pas ouvrir des données chiffrées (extension PRF absente), tout reste accessible sauf les positions. Le site le dit clairement et propose d'ajouter une autre passkey ou d'utiliser un code. | M |
 | EF-50 | Les positions et les trajets sont effacés automatiquement après 12 mois, durée que l'utilisateur peut changer (1, 3, 6, 12 ou 24 mois). Il reste ensuite un kilométrage par jour, sans heure. Une voiture garée garde sa dernière position tant que Renault la transmet. Réduire la durée efface aussitôt ce qui dépasse, après un avertissement et une passkey vérifiée depuis moins de 5 minutes. | M |
 | EF-51 | Une page lisible sans compte dit ce que Rétro garde, pourquoi, combien de temps et qui en répond, avec les mentions légales et des conditions d'utilisation courtes. L'essentiel est rappelé avant la connexion à My Renault, avec la demande de prévenir les autres conducteurs. | M |
+| EF-52 | Un visiteur sans compte arrive sur une page de présentation : ce que fait Rétro, montré avec des données inventées, ce qui protège ses positions, et ce que la personne qui gère Rétro peut voir quand même. Les animations durent moins de 5 secondes, ne se répètent pas et disparaissent si l'appareil demande moins de mouvement. | S |
 
 ## 6. Exigences non fonctionnelles
 
