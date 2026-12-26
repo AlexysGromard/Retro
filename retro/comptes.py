@@ -319,9 +319,9 @@ class Comptes:
 
     def compte(self, session: Session) -> dict[str, Any]:
         with self.ouvrir() as cnx:
-            identifiant, codes_gardes, cle, mois, code_utilise_le, passkey_du_code = cnx.execute(
-                "SELECT identifiant, codes_gardes, cle_positions, mois_positions, code_utilise_le, passkey_du_code "
-                "FROM utilisateurs WHERE id = ?",
+            identifiant, codes_gardes, cle, mois, code_utilise_le, a_verifier, passkey_du_code = cnx.execute(
+                "SELECT identifiant, codes_gardes, cle_positions, mois_positions, code_utilise_le, "
+                "passkeys_a_verifier, passkey_du_code FROM utilisateurs WHERE id = ?",
                 (session.utilisateur,),
             ).fetchone()
             codes, codes_ouvrants = cnx.execute(
@@ -341,7 +341,7 @@ class Comptes:
             "codesOuvrentPositions": codes_ouvrants > 0,
             "codeUtiliseLe": code_utilise_le,
             # Un code vient de rouvrir le compte : l'appareil perdu ou volé, ou celui d'un voleur, y a peut-être encore accès
-            "aVerifier": passkey_du_code is not None and len(passkeys) > 1,
+            "aVerifier": bool(a_verifier),
             "moisPositions": mois,
             "publique": cle and encoder(cle),
             "positions": "sans_cle" if not cle else "protegees" if ouvre else "autre_passkey",
@@ -394,7 +394,7 @@ class Comptes:
         with self.modifier_compte(jeton_session, attendu=attendu) as (cnx, session):
             if perdues:
                 self._supprimer_passkeys(cnx, session, jeton_session, perdues)
-            cnx.execute("UPDATE utilisateurs SET passkey_du_code = NULL WHERE id = ?", (session.utilisateur,))
+            self._passkeys_verifiees(cnx, session.utilisateur)
 
     def _supprimer_passkeys(self, cnx: sqlite3.Connection, session: Session, jeton_session: str | None, passkeys: list[int]) -> None:
         """Ferme aussi les autres sessions : l'appareil perdu ou volé est peut-être encore connecté."""
@@ -408,6 +408,12 @@ class Comptes:
             "DELETE FROM sessions WHERE utilisateur_id = ? AND empreinte != ?",
             (session.utilisateur, empreinte((jeton_session or "").encode())),
         )
+        (restantes,) = cnx.execute("SELECT COUNT(*) FROM passkeys WHERE utilisateur_id = ?", (session.utilisateur,)).fetchone()
+        if restantes == 1:
+            self._passkeys_verifiees(cnx, session.utilisateur)
+
+    def _passkeys_verifiees(self, cnx: sqlite3.Connection, utilisateur: int) -> None:
+        cnx.execute("UPDATE utilisateurs SET passkeys_a_verifier = 0, passkey_du_code = NULL WHERE id = ?", (utilisateur,))
 
     def supprimer_compte(self, jeton_session: str | None, *, attendu: str, fermer_sessions: bool) -> int:
         """Efface le compte et tout ce qui lui appartient (EF-45). Renvoie son numéro, qui ne sera jamais réutilisé."""
@@ -660,8 +666,12 @@ class Comptes:
             raise Refus("Ce code est inconnu, ou il a été remplacé.")
         if not ligne[1]:
             raise Refus("Ce code ouvre votre compte, mais pas vos positions.")
-        with self.modifier() as cnx:
-            cnx.execute("UPDATE utilisateurs SET code_utilise_le = ? WHERE id = ?", (date(), session.utilisateur))
+        try:
+            with self.modifier() as cnx:
+                cnx.execute("UPDATE utilisateurs SET code_utilise_le = ? WHERE id = ?", (date(), session.utilisateur))
+        except sqlite3.DatabaseError as exc:
+            # Disque plein, par exemple : l'historique reste consultable (ENF-11)
+            journal.warning("Utilisation du code non notée : %s", exc)
         return decrire(*ligne)
 
     def terminer_recuperation(self, jeton: str | None, reponse: dict[str, Any], cle_positions: Protection | None = None) -> str:
@@ -677,7 +687,9 @@ class Comptes:
             if cle_positions:
                 self._proteger(cnx, defi.utilisateur, passkey, cle_positions)
             cnx.execute(
-                "UPDATE utilisateurs SET code_utilise_le = ?, passkey_du_code = ? WHERE id = ?", (date(), passkey, defi.utilisateur)
+                "UPDATE utilisateurs SET code_utilise_le = ?, passkey_du_code = ?, passkeys_a_verifier = "
+                "(SELECT COUNT(*) > 1 FROM passkeys WHERE utilisateur_id = utilisateurs.id) WHERE id = ?",
+                (date(), passkey, defi.utilisateur),
             )
             cnx.execute("DELETE FROM sessions WHERE utilisateur_id = ?", (defi.utilisateur,))
             return self._ouvrir_session(cnx, defi.utilisateur, passkey)

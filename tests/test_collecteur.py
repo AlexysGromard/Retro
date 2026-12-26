@@ -240,8 +240,8 @@ def test_voiture_de_plusieurs_comptes_pas_relevee_plus_souvent(tmp_path):
             "INSERT INTO connexions_renault (id, utilisateur_id, cle, acces, connectee_le) VALUES (?, ?, '', x'00', 't0')",
             [(n, n) for n in (1, 2, 3)],
         )
-    passages, clio, lectures = {}, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), []
-    collecteurs = {n: Collecteur(FauxClient([clio]), base, n, n, 600, passages) for n in (1, 2, 3)}
+    tours, clio, lectures = module.Tours(), FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION), []
+    collecteurs = {n: Collecteur(FauxClient([clio]), base, n, n, 600, tours) for n in (1, 2, 3)}
 
     def passer(debut, fin):
         lectures.clear()
@@ -257,18 +257,15 @@ def test_voiture_de_plusieurs_comptes_pas_relevee_plus_souvent(tmp_path):
     tour = passer(0, 6 * 3600)
     assert len(tour) >= 34  # presque autant que les 36 d'un seul compte
     assert all(11 <= tour.count(n) <= 13 for n in (1, 2, 3))  # chacun son tour
-    # Ceux qui ne la relèvent plus laissent leur place
-    with base.cnx:
-        base.cnx.execute("UPDATE connexions_renault SET acces = NULL WHERE id = 2")
-        base.cnx.execute("UPDATE vehicules SET transmet = 0 WHERE utilisateur_id = 3")
+    # Un compte en panne ou en pause, qui ne demande plus rien, laisse sa place sans rien avoir à signaler
     del collecteurs[2], collecteurs[3]
-    assert len(passer(8 * 3600, 14 * 3600)) >= 35
+    assert len(passer(6 * 3600, 12 * 3600)) >= 35
 
 
 def test_se_reconnecter_releve_aussitot(tmp_path):
-    base, passages, clio = ouvrir(tmp_path), {}, FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
+    base, tours, clio = ouvrir(tmp_path), module.Tours(), FauxVehicule("VF1ATEST000001234", COCKPIT, POSITION)
     for _ in range(2):  # une reconnexion crée un nouveau collecteur
-        asyncio.run(Collecteur(FauxClient([clio]), base, 1, 0, 600, passages).cycle(1000))
+        asyncio.run(Collecteur(FauxClient([clio]), base, 1, 0, 600, tours).cycle(1000))
     assert clio.appels == 2
 
 
@@ -484,7 +481,7 @@ def test_attente_qui_double_apres_chaque_refus(tmp_path, monkeypatch):
 def test_comptes_decales_et_acces_remplace_arrete(reglages, renault, monkeypatch):
     lances = []
 
-    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage, passages):
+    async def suivre(base, utilisateur, connexion, acces, intervalle, decalage, tours):
         lances.append((utilisateur, decalage))
         await asyncio.Event().wait()
 

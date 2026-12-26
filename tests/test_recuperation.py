@@ -249,13 +249,23 @@ def test_rien_a_verifier_une_fois_l_autre_passkey_supprimee(comptes, compte):
     session = recuperer(comptes, preuves[0])
     comptes.supprimer_passkey(session, lire(comptes, session)["passkeys"][0]["id"])
     assert not lire(comptes, session)["aVerifier"]
-    # L'inverse : la passkey ajoutée par un voleur est supprimée depuis l'ancienne
+    # La passkey ajoutée par un voleur est supprimée depuis l'ancienne
     session = recuperer(comptes, preuves[1])
     ajouter(comptes, session, appareil)
     session = connecter(comptes, appareil)
     volee = next(p["id"] for p in lire(comptes, session)["passkeys"] if p["parCode"])
     comptes.supprimer_passkey(session, volee)
-    assert not lire(comptes, session)["aVerifier"] and len(lire(comptes, session)["passkeys"]) == 2
+    # La question reste posée pour les autres : supprimer celle du code ne dit rien d'un appareil perdu
+    assert lire(comptes, session)["aVerifier"] and len(lire(comptes, session)["passkeys"]) == 2
+
+
+def test_ajouter_une_passkey_ne_repose_pas_la_question(comptes, compte):
+    _, _, preuves = compte
+    session = recuperer(comptes, preuves[0])
+    comptes.supprimer_passkey(session, lire(comptes, session)["passkeys"][0]["id"])
+    ajouter(comptes, session, Appareil())
+    etat = lire(comptes, session)
+    assert not etat["aVerifier"] and [p["parCode"] for p in etat["passkeys"]] == [False, False]
 
 
 def test_verification_des_passkeys_tout_ou_rien(comptes, compte, avancer):
@@ -300,6 +310,22 @@ def test_ouvrir_ses_positions_avec_un_code_se_voit(comptes):
     comptes.ouvrir_avec_code(comptes.session(session), preuves[0])
     assert lire(comptes, session)["codeUtiliseLe"] and lire(comptes, session)["codesRestants"] == 10
     assert not lire(comptes, session)["aVerifier"]
+
+
+def test_base_pleine_les_positions_s_ouvrent_encore(comptes, compte, monkeypatch, caplog):
+    _, session, _ = compte
+    preuves, enveloppe = dix(), os.urandom(TAILLE_ENVELOPPE)
+    with comptes.ouvrir() as cnx:
+        cnx.execute("UPDATE utilisateurs SET cle_positions = ?", (cle := Proprietaire().publique,))
+    comptes.remplacer_codes(session, preuves, cle, [enveloppe] * 10)
+
+    def plein():
+        raise sqlite3.OperationalError("database or disk is full")
+
+    ouverte = comptes.session(session)
+    monkeypatch.setattr(comptes, "modifier", plein)
+    assert comptes.ouvrir_avec_code(ouverte, preuves[0])["enveloppe"] == b64(enveloppe)
+    assert "non notée" in caplog.text
 
 
 def test_toujours_une_passkey_qui_marche(comptes, compte):

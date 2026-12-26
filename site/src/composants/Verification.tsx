@@ -22,8 +22,8 @@ export function Verification({ compte: { passkeys, confirme }, occupe, onVerifie
   return (
     <Panneau titre="Avez-vous encore toutes vos passkeys ?">
       <p>
-        {nouvelle && `Un code de récupération a rouvert votre compte le ${enDateEtHeure(nouvelle.creeeLe)}. `}
-        Un appareil perdu ou volé peut encore l'ouvrir. Cochez les passkeys que vous n'avez plus ou que vous ne reconnaissez
+        {nouvelle && `Un code de récupération a servi le ${enDateEtHeure(nouvelle.creeeLe)}. `}
+        Un appareil perdu ou volé peut encore ouvrir votre compte. Cochez les passkeys que vous n'avez plus ou que vous ne reconnaissez
         pas.
       </p>
       {nouvelle && !nouvelle.actuelle && (

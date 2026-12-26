@@ -73,7 +73,7 @@ même temps.
 - Si plusieurs comptes Rétro suivent la même voiture, ils la relèvent à tour de rôle : à deux, chacun reçoit un relevé toutes les
   10 minutes au lieu de 5. Le relevé de l'un n'est pas copié chez l'autre, car un ancien propriétaire pourrait voir les trajets du
   nouveau. Une personne qui a accès à la voiture peut donc ralentir les relevés des autres en créant des comptes ; l'invitation (#26)
-  l'écarte. La liste des voitures, lue une fois par jour, l'est encore pour chaque compte.
+  l'écarte. Un compte en panne laisse sa place, sauf à chacun de ses nouveaux essais. La liste des voitures, lue une fois par jour, l'est encore pour chaque compte.
 
 ## Ce qui n'a pas été vérifié
 

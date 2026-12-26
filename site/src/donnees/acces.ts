@@ -187,6 +187,8 @@ export async function demanderPasskey(action: Action, annulation: AbortSignal, c
   if (action !== 'ajout') {
     impuissante = false
     await (cle ? garderCle(cle) : oublierCle())
+    // Les autres onglets montrent peut-être encore le compte précédent
+    annoncerDepart()
   }
   // Certaines passkeys annoncent leur secret, mais ne le donnent qu'à la connexion suivante
   const { prf } = reponse.clientExtensionResults as { prf?: { enabled?: boolean; results?: unknown } }

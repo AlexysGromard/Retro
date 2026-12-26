@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
 import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
 import { oublierCle } from './donnees/cle'
-import { annoncerDepart, ecouterDepart } from './donnees/onglets'
+import { ecouterDepart } from './donnees/onglets'
 import { lirePlage } from './donnees/plage'
 import { useActualisation } from './donnees/useActualisation'
 import { useAncre } from './donnees/useAncre'
@@ -27,12 +27,7 @@ export function App() {
   const connecte = acces?.connecte
   useEffect(() => { if (connecte && ['#supprime', '#connexion'].includes(ancre)) location.replace('#') }, [connecte, ancre])
   // Session fermée ou expirée : ce navigateur ne doit plus pouvoir lire les positions
-  const avant = useRef(connecte)
-  useEffect(() => {
-    if (connecte === false) void oublierCle()
-    if (connecte === false && avant.current) annoncerDepart()
-    avant.current = connecte
-  }, [connecte])
+  useEffect(() => { if (connecte === false) void oublierCle() }, [connecte])
   // Un autre onglet s'est déconnecté : tout cacher aussitôt, puis recharger la page pour vider sa mémoire. Un visiteur n'a rien à cacher.
   const [parti, setParti] = useState(false)
   useEffect(() => (connecte === false ? undefined : ecouterDepart(() => setParti(true))), [connecte])

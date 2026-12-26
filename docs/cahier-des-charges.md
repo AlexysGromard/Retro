@@ -265,7 +265,7 @@ Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
 
 ### Modèle de données (première version)
 
-- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions), `mois_positions` (durée de conservation des trajets, EF-50), `code_utilise_le` (dernier usage d'un code de récupération), `passkey_du_code` (passkey créée avec un code, tant que l'utilisateur n'a pas vérifié les autres).
+- `utilisateurs` : `id`, `identifiant`, `identifiant_passkey`, `date_creation`, `codes_gardes` (l'utilisateur a dit avoir mis ses codes en lieu sûr), `cle_positions` (clé publique qui chiffre ses positions), `mois_positions` (durée de conservation des trajets, EF-50), `code_utilise_le` (dernier usage d'un code de récupération), `passkeys_a_verifier` et `passkey_du_code` (après une récupération, tant que l'utilisateur n'a pas dit quelles passkeys il a encore).
 - `passkeys` : `id`, `utilisateur_id`, `identifiant_cle`, `cle_publique`, `compteur`, `nom`, `date_creation`, `derniere_utilisation`, `enveloppe` (clé privée des positions, que seule cette passkey ouvre ; jusqu'à quatre, car son secret change parfois d'un appareil à l'autre).
 - `sessions` : `empreinte`, `utilisateur_id`, `passkey_id`, `date_ouverture`, `derniere_utilisation`. Une session se ferme après 7 jours sans visite, et au bout de 30 jours dans tous les cas.
 - `codes_recuperation` : `empreinte`, `utilisateur_id`, `utilise_le`, `enveloppe` (la même clé, que seul ce code ouvre).

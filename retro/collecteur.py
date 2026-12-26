@@ -42,6 +42,8 @@ journal = logging.getLogger("retro.collecteur")
 DELAI_LISTE = 24 * 3600
 # La base est relue souvent pour réagir vite à une connexion ou à un choix. Renault n'est pas sollicité pour autant.
 DELAI_BASE = 5
+# Un compte qui n'a pas redemandé son tour depuis ce temps est en panne, en pause ou arrêté
+DUREE_TOUR = 3 * DELAI_BASE
 # Une personne attend devant sa voiture
 DELAI_COMMANDES = 1
 # Entre les comptes, au lancement : leurs relevés restent ensuite décalés (ENF-10)
@@ -101,8 +103,31 @@ def resultat_apres(exc: Exception) -> commandes.Resultat:
     return "sans_reponse"
 
 
-# Dernier relevé de chaque voiture, par VIN : compte Rétro et heure. Commun à tous les comptes.
-type Passages = dict[str, tuple[int, float]]
+class Tours:
+    """Fait relever une voiture à tour de rôle par les comptes qui la suivent, et pas plus souvent que par un seul (ENF-10).
+
+    Le relevé de l'un n'est pas copié chez l'autre : un ancien propriétaire verrait les trajets du nouveau.
+    """
+
+    def __init__(self) -> None:
+        self.derniers: dict[str, tuple[int, float]] = {}  # par VIN : compte du dernier relevé, et son heure
+        self.passes: dict[tuple[str, int], float] = {}  # dernier relevé de chaque compte
+        self.demandes: dict[tuple[str, int], float] = {}  # un compte en panne ne demande plus : il ne fait attendre personne
+
+    def prendre(self, vin: str, utilisateur: int, horloge: float, intervalle: int) -> bool:
+        """À redemander à chaque cycle, dès que ce compte veut relever la voiture. Vrai si c'est son tour."""
+        self.demandes[vin, utilisateur] = horloge
+        dernier, quand = self.derniers.get(vin, (utilisateur, 0))
+        if dernier != utilisateur and horloge < quand + intervalle:
+            return False
+        jamais = float("-inf")
+        for (autre_vin, autre), demande in self.demandes.items():
+            if autre_vin == vin and autre != utilisateur and demande > horloge - DUREE_TOUR:
+                if self.passes.get((vin, autre), jamais) < self.passes.get((vin, utilisateur), jamais):
+                    return False  # il attend depuis plus longtemps
+        del self.demandes[vin, utilisateur]
+        self.derniers[vin], self.passes[vin, utilisateur] = (utilisateur, horloge), horloge
+        return True
 
 
 class Collecteur:
@@ -110,10 +135,10 @@ class Collecteur:
 
     def __init__(
         self, client: RenaultClient, base: Base, utilisateur: int, connexion: int = 0, intervalle: int = 600,
-        passages: Passages | None = None,
+        tours: Tours | None = None,
     ) -> None:
         self.client, self.base, self.intervalle = client, base, intervalle
-        self.passages: Passages = {} if passages is None else passages
+        self.tours = tours or Tours()
         self.utilisateur, self.connexion = utilisateur, connexion
         self.vehicules: dict = {}  # par VIN
         self.prochaine_liste = 0.0
@@ -282,13 +307,9 @@ class Collecteur:
         for vin in dus:
             if horloge < self.prochains.get(vin, 0) or not self.base.a_relever(self.connexion, vin):
                 continue
-            # Si plusieurs comptes suivent cette voiture, ils la relèvent à tour de rôle (ENF-10). Le relevé de l'un n'est
-            # pas copié chez l'autre : un ancien propriétaire verrait les trajets du nouveau.
-            dernier, quand = self.passages.get(vin, (self.utilisateur, 0))
-            if dernier != self.utilisateur and horloge < quand + self.intervalle:
+            if not self.tours.prendre(vin, self.utilisateur, horloge, self.intervalle):
                 continue
-            self.passages[vin] = self.utilisateur, horloge
-            self.prochains[vin], appele = horloge + delai * max(1, self.base.suiveurs(vin)), True
+            self.prochains[vin], appele = horloge + delai, True
             try:
                 await self.relever(self.vehicules[vin])
             except POUR_TOUT_LE_COMPTE:
@@ -417,14 +438,14 @@ class Collecteur:
 
 
 async def suivre(
-    base: Base, utilisateur: int, connexion: int, acces: dict, intervalle: int, decalage: float, passages: Passages
+    base: Base, utilisateur: int, connexion: int, acces: dict, intervalle: int, decalage: float, tours: Tours
 ) -> None:
     delais = aiohttp.ClientTimeout(total=30, connect=commandes.DELAI_CONNEXION)
     # Une session par compte : aucun cookie de Renault n'est partagé entre deux personnes
     async with aiohttp.ClientSession(timeout=delais) as web:
         client = RenaultClient(websession=web, locale=acces["locale"])
         client.session.set_login_token(acces["login_token"])
-        collecteur = Collecteur(client, base, utilisateur, connexion, intervalle, passages)
+        collecteur = Collecteur(client, base, utilisateur, connexion, intervalle, tours)
         ecoute = asyncio.create_task(collecteur.ecouter())
         try:
             await asyncio.sleep(decalage)
@@ -445,7 +466,7 @@ class Collecte:
     def __init__(self, base: Base, coffre: Coffre, intervalle: int) -> None:
         self.base, self.coffre, self.intervalle = base, coffre, intervalle
         self.taches: dict[int, asyncio.Task[None]] = {}  # par numéro de connexion
-        self.passages: Passages = {}
+        self.tours = Tours()
         self.illisibles: dict[int, str] = {}
         self.cle_suspecte = False
         self.fermeture: asyncio.Task[None] | None = None
@@ -473,7 +494,7 @@ class Collecte:
                 journal.warning("Compte %d : positions non enregistrées, il faut d'abord les protéger dans « Mon compte », sur le site.", utilisateur)
             attente = decalage * len(self.taches)
             self.taches[numero] = tache = asyncio.create_task(
-                suivre(self.base, utilisateur, numero, acces, self.intervalle, attente, self.passages)
+                suivre(self.base, utilisateur, numero, acces, self.intervalle, attente, self.tours)
             )
             tache.add_done_callback(signaler_un_arret)
 
