@@ -74,7 +74,8 @@ même temps.
 - Une déconnexion cache aussitôt les trajets dans les autres onglets du même navigateur. Si la session est fermée d'ailleurs, par
   exemple par une récupération sur un autre appareil, ils restent affichés jusqu'à une minute.
 - Rétro installé ne redemande pas la passkey à chaque ouverture : pendant 30 jours, une personne qui tient le téléphone déverrouillé
-  voit les trajets. Un code de récupération utilisé ailleurs la déconnecte aussitôt. Sur iPhone, l'application a sa propre session :
+  voit les trajets. Un code de récupération utilisé ailleurs la déconnecte aussitôt ; il
+  faut ensuite supprimer la passkey perdue. Sur iPhone, l'application a sa propre session :
   se déconnecter dans Safari ne la déconnecte pas.
 - La passkey est redemandée avant de télécharger ses données, mais par le site, pas par le serveur : il donne déjà les mêmes relevés
   à la page de la voiture. Avec un cookie volé, les positions restent illisibles. Une personne devant un ordinateur laissé ouvert

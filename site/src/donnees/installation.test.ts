@@ -21,7 +21,7 @@ describe('installation', () => {
     vi.stubGlobal('document', { createElement: () => ({ click }) })
     expect(await telecharger(new Blob(['x'], { type: 'application/pdf' }), 'codes.pdf')).toBe(true)
     expect(share.mock.calls[0][0].files[0].name).toBe('codes.pdf')
-    for (const [nom, attendu] of [['AbortError', true], ['InvalidStateError', true], ['NotAllowedError', false]] as const) {
+    for (const [nom, attendu] of [['AbortError', true], ['InvalidStateError', false], ['NotAllowedError', false]] as const) {
       share.mockRejectedValueOnce(new DOMException('', nom))
       expect(await telecharger(new Blob(['x']), 'codes.pdf'), nom).toBe(attendu)
     }

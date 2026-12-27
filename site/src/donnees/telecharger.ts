@@ -12,8 +12,7 @@ export async function telecharger(contenu: Blob, nom: string): Promise<boolean> 
     await navigator.share({ files: [new File([contenu], nom, { type: contenu.type })] })
     return true
   } catch (erreur) {
-    // La personne a refermé la fenêtre, ou touché deux fois le bouton : la première est encore ouverte
-    return erreur instanceof DOMException && ['AbortError', 'InvalidStateError'].includes(erreur.name)
+    return erreur instanceof DOMException && erreur.name === 'AbortError' // la personne a refermé la fenêtre
   }
 }
 

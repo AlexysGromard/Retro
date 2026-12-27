@@ -58,7 +58,7 @@ export function Installer() {
         <ul className={styles.explications}>
           <li>Sur iPhone, l'application est séparée de Safari : votre passkey vous sera demandée une première fois. Se déconnecter de l'un ne déconnecte pas l'autre.</li>
           <li>Vos trajets ne sont pas gardés sur l'appareil&nbsp;: il faut du réseau pour les voir.</li>
-          <li>Une personne qui a votre téléphone déverrouillé peut ouvrir Rétro. En cas de perte, choisissez <a href="#recuperation">J'ai perdu ma passkey</a> sur un autre appareil et tapez un code de récupération&nbsp;: le téléphone est aussitôt déconnecté.</li>
+          <li>Une personne qui a votre téléphone déverrouillé peut ouvrir Rétro. En cas de perte, choisissez <a href="#recuperation">J'ai perdu ma passkey</a> sur un autre appareil et tapez un code de récupération&nbsp;: le téléphone est aussitôt déconnecté. Supprimez ensuite la passkey perdue quand Rétro le demande, sinon elle peut encore servir.</li>
           <li>Les mises à jour sont automatiques.</li>
         </ul>
       </Panneau>

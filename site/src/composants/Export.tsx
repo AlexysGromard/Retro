@@ -96,7 +96,7 @@ export function Export({ compte, onChange }: { compte: string; onChange: () => v
           Passé la durée de conservation, un relevé n'a plus d'heure : il est noté à midi (UTC).
         </p>
       )}
-      <p role="alert" className={styles.erreur}>{erreur ?? (refuse && 'Le fichier n\'a pas pu être enregistré. Réessayez.')}</p>
+      <p role="alert" className={styles.erreur}>{erreur ?? (refuse && 'Le fichier n\'a pas pu être enregistré. Réessayez, ou ouvrez Rétro dans Safari.')}</p>
     </Panneau>
   )
 }
