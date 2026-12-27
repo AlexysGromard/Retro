@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Bouton } from '../composants/Bouton'
 import { ChampCode } from '../composants/ChampCode'
+import { Marque } from '../composants/Marque'
 import { VoitureExemple } from '../composants/VoitureExemple'
 import { creerCodes, demanderPasskey, seConnecter, type CodesCrees } from '../donnees/acces'
 import { CODE_INCOMPLET, lireCode } from '../donnees/codes'
@@ -17,7 +18,7 @@ export function Accueil(props: ({ etape: 'inscription' } & Inscrire) | { etape: 
   return (
     <main className={styles.accueil}>
       <div className={styles.contenu}>
-        <a className={styles.marque} href="#">Rétro</a>
+        <a href="#" className={styles.marque}><Marque /></a>
         <div className={styles.voiture}><VoitureExemple effet={null} /></div>
         <div className={styles.texte}>
           {props.etape === 'inscription' && <Inscription onFini={props.onFini} onCodes={props.onCodes} />}

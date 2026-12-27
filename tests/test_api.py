@@ -194,3 +194,14 @@ def test_lecture_seule(base, api):
     identifiant = clio(base)
     for methode in ("post", "put", "patch", "delete"):
         assert getattr(api, methode)(f"/api/vehicules/{identifiant}/etat").status_code == 405
+
+
+def test_zones_de_carte_regardees_pas_gardees_par_le_navigateur(tmp_path, connecte):
+    """Les morceaux du fond de carte demandés disent où va la voiture. Les icônes et les polices, non."""
+    (tmp_path / "carte").mkdir()
+    (tmp_path / "carte" / "fond.pmtiles").write_bytes(b"0123456789")
+    (tmp_path / "carte" / "police.pbf").write_bytes(b"x")
+    client = connecte(tmp_path / "b.sqlite", carte=tmp_path / "carte")
+    morceau = client.get("/carte/fond.pmtiles", headers={"range": "bytes=2-4"})
+    assert (morceau.status_code, morceau.content, morceau.headers["cache-control"]) == (206, b"234", "no-store")
+    assert client.get("/carte/police.pbf").headers["cache-control"] == "no-cache"

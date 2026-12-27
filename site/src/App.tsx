@@ -3,6 +3,7 @@ import styles from './App.module.css'
 import { ApiMuette } from './composants/ApiMuette'
 import { lireAcces, seDeconnecter, type CodesCrees } from './donnees/acces'
 import { oublierCle } from './donnees/cle'
+import { installee } from './donnees/installation'
 import { ecouterDepart } from './donnees/onglets'
 import { lirePlage } from './donnees/plage'
 import { useActualisation } from './donnees/useActualisation'
@@ -11,6 +12,7 @@ import { Accueil } from './pages/Accueil'
 import { Codes } from './pages/Codes'
 import { Compte } from './pages/Compte'
 import { Donnees } from './pages/Donnees'
+import { Installer } from './pages/Installer'
 import { MyRenault } from './pages/MyRenault'
 import { Presentation } from './pages/Presentation'
 import { Vehicule } from './pages/Vehicule'
@@ -38,6 +40,7 @@ export function App() {
   if (parti) return <main className={styles.seul}><p role="status" className={styles.chargement}>Chargement…</p></main>
   // Lisible avant de créer un compte
   if (ancre === '#donnees') return <Donnees />
+  if (ancre === '#installer') return <Installer />
   if (!acces) {
     return (
       <main className={styles.seul}>
@@ -87,6 +90,7 @@ function Pied() {
       {echec && <p role="alert">Vous êtes toujours connecté : Rétro ne répond pas. Réessayez.</p>}
       <a className={styles.lien} href="#my-renault">Mes voitures</a>
       <a className={styles.lien} href="#compte">Mon compte</a>
+      {!installee() && <a className={styles.lien} href="#installer">Installer l'application</a>}
       <a className={styles.lien} href="#presentation">Présentation de Rétro</a>
       <a className={styles.lien} href="#donnees">Vos données et mentions légales</a>
       <button type="button" className={styles.lien} onClick={() => void deconnecter()}>Se déconnecter</button>

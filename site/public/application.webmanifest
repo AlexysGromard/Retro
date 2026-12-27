@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "Rétro",
+  "short_name": "Rétro",
+  "description": "Les trajets de votre Renault, sous votre clé. Kilométrage, position et carburant, avec un historique chiffré que vous seul pouvez ouvrir.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#08080b",
+  "theme_color": "#08080b",
+  "categories": ["travel", "utilities"],
+  "icons": [
+    { "src": "/icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icones/android-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Mes derniers trajets", "short_name": "Trajets", "url": "/#derniers", "icons": [{ "src": "/icones/icone-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Mon compte", "url": "/#compte", "icons": [{ "src": "/icones/icone-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
+  "screenshots": [
+    { "src": "/captures/voiture.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "La voiture et son kilométrage" },
+    { "src": "/captures/trajets.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Les trajets sur la carte" },
+    { "src": "/captures/ordinateur.webp", "sizes": "1280x800", "type": "image/webp", "form_factor": "wide", "label": "Rétro sur un ordinateur" }
+  ]
+}

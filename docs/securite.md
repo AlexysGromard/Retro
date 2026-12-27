@@ -23,6 +23,19 @@ autre, ni à voler un accès My Renault. En cas de doute sur un vol : [incident.
 À chaque pull request et chaque semaine, GitHub cherche les failles connues dans les dépendances
 (`.github/workflows/dependances.yml`). Il cherche aussi les secrets envoyés par erreur.
 
+## Ce qui reste sur l'appareil
+
+Rétro installé comme une application est le même site, avec les mêmes protections (#64).
+
+- **Aucun relevé, aucun trajet, aucune zone de carte.** Le serveur interdit de les garder (`no-store`), et le programme qui marche
+  sans réseau (`site/public/sw.js`) ne garde que la page « Rétro ne répond pas », son style et le logo : `site/public.test.ts`.
+  C'est pourquoi les trajets ne se lisent pas sans réseau.
+- **La clé des positions**, jusqu'à la déconnexion. Le site peut l'utiliser, pas la copier.
+- Se déconnecter ou supprimer son compte demande au navigateur de tout effacer (`Clear-Site-Data`), en plus de ce que le site efface
+  lui-même : `test_deconnexion_efface_ce_que_le_navigateur_garde`.
+- Un visiteur sans compte ne reçoit que le logo, les icônes et des captures aux données inventées :
+  `test_un_visiteur_peut_installer_l_application`.
+
 ## Ce que le contrôle a fait changer
 
 - Un robot pouvait remplir le disque en créant des comptes avec des passkeys énormes : leur taille, leur nombre et les
@@ -60,6 +73,10 @@ même temps.
   s'efface pas.
 - Une déconnexion cache aussitôt les trajets dans les autres onglets du même navigateur. Si la session est fermée d'ailleurs, par
   exemple par une récupération sur un autre appareil, ils restent affichés jusqu'à une minute.
+- Rétro installé ne redemande pas la passkey à chaque ouverture : pendant 30 jours, une personne qui tient le téléphone déverrouillé
+  voit les trajets. Un code de récupération utilisé ailleurs la déconnecte aussitôt ; il
+  faut ensuite supprimer la passkey perdue. Sur iPhone, l'application a sa propre session :
+  se déconnecter dans Safari ne la déconnecte pas.
 - La passkey est redemandée avant de télécharger ses données, mais par le site, pas par le serveur : il donne déjà les mêmes relevés
   à la page de la voiture. Avec un cookie volé, les positions restent illisibles. Une personne devant un ordinateur laissé ouvert
   voit déjà les trajets à l'écran.
@@ -81,4 +98,5 @@ même temps.
 
 - Le comportement du vrai Renault : seuils de blocage, fermeture des sessions sur tous les appareils.
 - Un vrai serveur, avec son nom de domaine et son certificat (#26).
+- L'installation et les passkeys sur un vrai iPhone et un vrai téléphone Android : il faut l'adresse en HTTPS (#26).
 - Un contrôle par une personne extérieure au projet : à prévoir avant l'ouverture au public (#32).

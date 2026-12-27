@@ -10,7 +10,7 @@
   width: 100%;
   max-width: var(--largeur);
   margin: 0 auto;
-  padding: 0 var(--marge) 32px;
+  padding: 0 var(--marge) calc(32px + var(--bas));
   display: flex;
   flex-wrap: wrap;
   gap: 0 24px;

@@ -260,8 +260,9 @@ def creer_api(
     @api.middleware("http")
     async def proteger_reponse(requete: Request, suite) -> Response:
         reponse = await suite(requete)
-        # Les données ne sont jamais gardées par le navigateur ; le site est revérifié à chaque visite
-        reponse.headers["Cache-Control"] = "no-store" if requete.url.path.startswith("/api/") else "no-cache"
+        # Le navigateur ne garde ni les données, ni les zones de carte regardées. Le site est revérifié à chaque visite.
+        chemin = requete.url.path
+        reponse.headers["Cache-Control"] = "no-store" if chemin.startswith("/api/") or chemin.endswith(".pmtiles") else "no-cache"
         reponse.headers["Content-Security-Policy"] = POLITIQUE
         reponse.headers["X-Content-Type-Options"] = "nosniff"
         reponse.headers["Cross-Origin-Resource-Policy"] = "same-origin"

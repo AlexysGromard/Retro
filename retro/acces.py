@@ -24,9 +24,24 @@ from retro.positions import TAILLE_CORRECTION, TAILLE_ENVELOPPE, Protection, lir
 
 journal = logging.getLogger("retro.acces")
 
+# Contenu de site/public, sans le fond de carte : le logo et de quoi installer l'application
+FICHIERS_PUBLICS = {
+    "/logo.svg",
+    "/application.webmanifest",
+    "/sw.js",
+    "/hors-ligne.html",
+    "/hors-ligne.css",
+    "/icones/apple-180.png",
+    "/icones/icone-192.png",
+    "/icones/icone-512.png",
+    "/icones/android-512.png",
+    "/captures/voiture.webp",
+    "/captures/trajets.webp",
+    "/captures/ordinateur.webp",
+}
 # Seules adresses ouvertes sans session, avec les fichiers du site dans /assets/.
 # Une nouvelle adresse est donc protégée d'office, y compris celles du fond de carte, qui révèle une région.
-PUBLIQUES = {
+PUBLIQUES = FICHIERS_PUBLICS | {
     "/",
     "/api/mentions",
     "/api/session",
@@ -193,6 +208,14 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
     def retirer(reponse: Response, nom: str) -> None:
         reponse.delete_cookie(nom, path="/", secure=securise, httponly=True, samesite="strict")
 
+    def oublier(reponse: Response) -> None:
+        """Fin de la session : le navigateur efface aussi la clé des positions et ce qu'il gardait du site.
+
+        Pas "cache" : Chrome peut mettre plus de 10 secondes à le vider, et aucune donnée n'y est (no-store).
+        """
+        retirer(reponse, COOKIE_SESSION)
+        reponse.headers["Clear-Site-Data"] = '"storage"'
+
     @api.middleware("http")
     async def garder(requete: Request, suite) -> Response:
         # Les passkeys ne fonctionnent pas sur une adresse IP : une seule adresse, celle du site
@@ -287,7 +310,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         finally:
             if ouverte:
                 await connexions.abandonner(ouverte.utilisateur)  # un mot de passe My Renault peut être en mémoire
-        retirer(reponse, COOKIE_SESSION)
+        oublier(reponse)
 
     @routes.post("/inscription/options", dependencies=frein)
     def commencer_inscription(reponse: Response) -> dict[str, Any]:
@@ -405,7 +428,7 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
             comptes.supprimer_compte, requete.state.jeton, attendu=choix.compte, fermer_sessions=choix.fermer_sessions
         )
         await connexions.abandonner(utilisateur)  # un mot de passe My Renault peut être en mémoire
-        retirer(reponse, COOKIE_SESSION)
+        oublier(reponse)
 
     @routes.put("/renault/suivis", status_code=204)
     def choisir_voitures(requete: Request, choix: VoituresChoisies) -> None:

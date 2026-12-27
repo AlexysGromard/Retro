@@ -56,7 +56,7 @@ Les données disponibles varient selon le modèle, l'équipement et les services
 - Partage d'un véhicule ou de ses trajets entre utilisateurs.
 - Exploitation commerciale.
 - Commandes autres que le klaxon et l'appel de phares (verrouillage, climatisation, etc.).
-- Application mobile native (le site doit simplement être utilisable sur téléphone).
+- Application mobile native, distribuée par l'App Store ou Google Play : le site s'installe depuis le navigateur (EF-53).
 
 ## 4. Utilisateurs et récits utilisateurs
 
@@ -141,6 +141,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-50 | Les positions et les trajets sont effacés automatiquement après 12 mois, durée que l'utilisateur peut changer (1, 3, 6, 12 ou 24 mois). Il reste ensuite un kilométrage par jour, sans heure. Une voiture garée garde sa dernière position tant que Renault la transmet. Réduire la durée efface aussitôt ce qui dépasse, après un avertissement et une passkey vérifiée depuis moins de 5 minutes. | M |
 | EF-51 | Une page lisible sans compte dit ce que Rétro garde, pourquoi, combien de temps et qui en répond, avec les mentions légales et des conditions d'utilisation courtes. L'essentiel est rappelé avant la connexion à My Renault, avec la demande de prévenir les autres conducteurs. | M |
 | EF-52 | Un visiteur sans compte arrive sur une page de présentation : ce que fait Rétro, montré avec des données inventées, ce qui protège ses positions, et ce que la personne qui gère Rétro peut voir quand même. Les animations durent moins de 5 secondes, ne se répètent pas et disparaissent si l'appareil demande moins de mouvement. | S |
+| EF-53 | Rétro s'installe sur l'écran d'accueil d'un iPhone, d'un téléphone Android ou d'un ordinateur, et s'ouvre alors sans barre d'adresse. Une page explique comment faire. Sans réseau, il le dit. Aucun trajet n'est gardé sur l'appareil pour être lu sans réseau. | S |
 
 ## 6. Exigences non fonctionnelles
 

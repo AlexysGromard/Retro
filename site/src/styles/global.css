@@ -11,7 +11,9 @@
   --rayon: 24px;
   /* Mise en page : largeur maximale du contenu, marge des bords de l'écran, écart entre les panneaux */
   --largeur: 1280px;
-  --marge: clamp(16px, 4vw, 48px);
+  --marge: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  /* Place prise en bas par la barre d'un téléphone, à ajouter à la fin de chaque page */
+  --bas: env(safe-area-inset-bottom, 0px);
   --espace: 16px;
   color-scheme: dark;
 }
@@ -20,6 +22,7 @@
 
 body {
   margin: 0;
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--fond);
   color: var(--texte);
   font-family: 'Red Hat Display Variable', system-ui, sans-serif;
