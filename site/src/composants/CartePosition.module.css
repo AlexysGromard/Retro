@@ -1,5 +1,6 @@
 .carte {
   position: relative;
+  width: 100%; /* sinon Safari l'élargit pour garder les proportions, et elle dépasse d'un téléphone */
   aspect-ratio: 5 / 3;
   min-height: 240px;
   border-radius: 16px;
@@ -9,7 +10,7 @@
 
 /* Reste visible pendant qu'on parcourt les trajets. Le contour cache la liste qui passe dessous. */
 @media (min-height: 640px) {
-  .carte { position: sticky; top: 16px; max-height: 45vh; z-index: 1; box-shadow: 0 0 0 16px var(--panneau); }
+  .carte { position: sticky; top: calc(16px + env(safe-area-inset-top, 0px)); max-height: 45vh; z-index: 1; box-shadow: 0 0 0 16px var(--panneau); }
 }
 
 .vide {

@@ -1,11 +1,13 @@
 import { useRef } from 'react'
 import { Bouton } from '../composants/Bouton'
 import { Ciel } from '../composants/Ciel'
+import { Marque } from '../composants/Marque'
 import { Carte } from '../composants/presentation/Carte'
 import { Coffre } from '../composants/presentation/Coffre'
 import { Distances, Plein, Reperer } from '../composants/presentation/Demos'
 import { Route } from '../composants/presentation/Route'
 import { seConnecter } from '../donnees/acces'
+import { installee } from '../donnees/installation'
 import { useDemande } from '../donnees/useDemande'
 import styles from './Presentation.module.css'
 
@@ -36,7 +38,7 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
       <section className={styles.heros}>
         <Ciel />
         <header className={styles.entete}>
-          <p className={styles.marque}>Rétro</p>
+          <Marque />
           {!connecte && (
             <div className={styles.connexion}>
               {enCours && <Bouton discret onClick={annuler}>Annuler</Bouton>}
@@ -146,6 +148,7 @@ export function Presentation({ connecte, onFini }: { connecte: boolean; onFini: 
           <div className={styles.actions}>{inscription}</div>
           <footer className={styles.pied}>
             <p>Projet personnel et gratuit, en essai, sans lien avec Renault.</p>
+            {!installee() && <a href="#installer">Installer l'application</a>}
             <a href="#donnees">Vos données et mentions légales</a>
           </footer>
         </div>

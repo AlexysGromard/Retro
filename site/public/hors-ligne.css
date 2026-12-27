@@ -1,0 +1,7 @@
+/* Page à part : ni la police ni les styles du site ne sont disponibles sans réseau */
+body { min-height: 100vh; min-height: 100dvh; margin: 0; display: grid; place-content: center; background: #08080b; color: #fff; font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 400px; padding: 32px 24px; }
+h1 { margin: 24px 0 8px; font-size: 28px; line-height: 1.2; font-weight: 600; }
+p { margin: 0; color: #b3b1bc; }
+a { width: fit-content; min-height: 48px; margin-top: 24px; padding: 0 24px; display: flex; align-items: center; border-radius: 24px; background: #fff; color: #111115; font-weight: 600; text-decoration: none; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

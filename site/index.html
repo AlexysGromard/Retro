@@ -2,11 +2,21 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <!-- Pas encore d'icône : celle-ci, vide, évite que le navigateur réclame /favicon.ico -->
-    <link rel="icon" href="data:," />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#08080b" />
     <title>Rétro</title>
+    <meta name="description" content="Les trajets de votre Renault, sous votre clé." />
+    <!-- « cover » : la page va jusqu'aux bords. Les marges tiennent compte de l'encoche et de la barre du bas (global.css). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Évite un éclair blanc à l'ouverture -->
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#08080b" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/application.webmanifest" />
+    <!-- iPhone et iPad. Avec « black-translucent », Safari place mal le bas de la page (bugs.webkit.org/show_bug.cgi?id=313800). -->
+    <link rel="apple-touch-icon" href="/icones/apple-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Rétro" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   </head>
   <body>
     <div id="root"></div>

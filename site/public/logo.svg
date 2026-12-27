@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Un R tracé comme un trajet, jusqu'au point d'arrivée. Les images du dossier icones en sont tirées. -->
+  <defs>
+    <linearGradient id="ciel" gradientUnits="userSpaceOnUse" x1="-53" y1="131" x2="565" y2="381">
+      <stop stop-color="#5a3b77" />
+      <stop offset=".6" stop-color="#d05363" />
+      <stop offset="1" stop-color="#f25c5d" />
+    </linearGradient>
+    <mask id="arrivee" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff" />
+      <circle cx="344" cy="378" r="56" />
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="115" fill="url(#ciel)" />
+  <g transform="translate(-9 -6)">
+    <path mask="url(#arrivee)" d="M178 384V134h102a70 70 0 0 1 0 140h-44l108 104" fill="none" stroke="#fff" stroke-width="50" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="344" cy="378" r="37" fill="#fff" />
+  </g>
+</svg>

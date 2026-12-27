@@ -69,7 +69,8 @@ export function Donnees() {
           <dt>Dans votre navigateur</dt>
           <dd>
             Un cookie de connexion, 30 jours au plus, un autre pendant l'usage d'une passkey, et la clé de vos positions jusqu'à
-            votre déconnexion. Ils sont indispensables au site ; aucun ne sert à vous suivre.
+            votre déconnexion. Ils sont indispensables au site ; aucun ne sert à vous suivre. S'y ajoute une page à montrer sans
+            réseau, qui ne contient rien sur vous : vos trajets ne sont jamais gardés sur l'appareil.
           </dd>
         </dl>
       </Panneau>

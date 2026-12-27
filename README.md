@@ -227,6 +227,17 @@ D'après SAP, qui gère ces comptes pour Renault, ces deux moyens ferment les se
 pas été vérifié avec un vrai compte.** `uv run python -m outils.test_annulation` permet de le faire. Un accès que le
 voleur venait d'ouvrir peut encore marcher un moment, dont on ne connaît pas la limite.
 
+## Installer Rétro comme une application
+
+Le lien « Installer l'application », en bas du site, explique comment faire sur iPhone, Android et ordinateur. **Sur un téléphone, il
+faut d'abord que Rétro soit en ligne, avec une adresse en HTTPS** ([#26](https://github.com/AlexysGromard/Retro/issues/26)). En
+attendant, cela marche sur cet ordinateur.
+
+Sans réseau, l'application le dit et ne montre aucun trajet : rien n'est gardé sur l'appareil.
+
+Le logo est `site/public/logo.svg` ; les icônes en sont tirées. Un fichier ajouté dans `site/public` n'est visible sans compte que
+s'il figure dans `FICHIERS_PUBLICS` (`retro/acces.py`).
+
 ## Ce que le chiffrement des positions ne couvre pas
 
 - Rétro voit chaque position au moment où il la relève, et garde un accès à My Renault, qui donne la dernière.

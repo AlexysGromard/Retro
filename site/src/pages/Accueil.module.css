@@ -2,12 +2,12 @@
   flex: 1;
   display: grid;
   place-content: center;
-  padding: 32px var(--marge);
+  padding: 32px var(--marge) calc(32px + var(--bas));
   overflow: clip;
   background: linear-gradient(112deg, #242d4c 0%, #5a3b77 38%, #d05363 72%, #f25c5d 100%);
 }
 .contenu { width: 100%; max-width: 440px; }
-.marque { width: fit-content; min-height: 44px; display: flex; align-items: center; font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; text-decoration: none; }
+.marque { width: fit-content; display: block; text-decoration: none; }
 .marque:hover { color: var(--texte); }
 .voiture { position: relative; margin: 44px 0 24px; }
 /* Le soir tombe sous la voiture : le texte reste lisible, sans trait entre le ciel et le noir */

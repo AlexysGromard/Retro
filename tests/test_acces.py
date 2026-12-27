@@ -1,13 +1,17 @@
 """Accès au site par le navigateur : cookies, sessions et refus par défaut."""
 
 import os
+import shutil
 import sqlite3
+from pathlib import Path
 
 import pytest
 from appareil import Appareil, b64
 from conftest import Navigateur
+from fastapi.testclient import TestClient
 
-from retro.acces import PUBLIQUES
+from retro.acces import FICHIERS_PUBLICS, PUBLIQUES
+from retro.api import creer_api
 from retro.base import Base
 from retro.comptes import DUREE_CONFIRMATION, Comptes
 from retro.defis import ESSAIS_MAXIMUM
@@ -220,3 +224,27 @@ def test_passkey_redemandee_avant_chaque_changement(navigateur, avancer):
 def test_codes_incomplets_ou_en_double_refuses(navigateur, codes):
     navigateur.inscrire()
     assert navigateur.put("/api/codes", json={"preuves": codes}).status_code == 422
+
+
+def test_deconnexion_efface_ce_que_le_navigateur_garde(navigateur):
+    reponse = navigateur.delete("/api/session")
+    assert reponse.headers["clear-site-data"] == '"cache", "storage"'
+    assert "clear-site-data" not in navigateur.get("/api/session").headers
+
+
+def test_un_visiteur_peut_installer_l_application(tmp_path):
+    """Le navigateur demande ces fichiers sans son cookie. Tous ceux de site/public sont publics, sauf le fond de carte."""
+    dossier = Path(__file__).parent.parent / "site/public"
+    fichiers = {f"/{f.relative_to(dossier).as_posix()}" for f in dossier.rglob("*") if f.is_file() and f.name != ".DS_Store"}
+    fichiers = {f for f in fichiers if not f.startswith("/carte/")}
+    assert fichiers == FICHIERS_PUBLICS
+    (tmp_path / "index.html").touch()
+    for nom in fichiers:
+        (tmp_path / nom[1:]).parent.mkdir(exist_ok=True)
+        shutil.copy(dossier / nom[1:], tmp_path / nom[1:])
+    client = TestClient(creer_api(tmp_path / "b.sqlite", site=tmp_path), base_url="http://localhost:8000")
+    for fichier in fichiers:
+        assert client.get(fichier).status_code == 200, fichier
+    assert client.get("/application.webmanifest").headers["content-type"] == "application/manifest+json"
+    assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")
+    assert client.get("/icones/").status_code == client.get("/icones/../carte/fond.pmtiles").status_code == 401

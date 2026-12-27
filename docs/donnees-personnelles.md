@@ -69,6 +69,7 @@ du numéro de série, l'heure des relevés et celle des commandes qui échouent.
 - **Le service public des prix des carburants** reçoit une demande pour toute la France, sans rien sur les utilisateurs.
 
 Aucun tiers n'est contacté par le navigateur (ENF-36). Les seuls cookies servent à la connexion : pas de bandeau à afficher.
+L'appareil garde aussi la clé des positions, jusqu'à la déconnexion, et une page « Rétro ne répond pas » sans rien de personnel.
 
 ## Voiture partagée
 
