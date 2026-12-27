@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Bouton } from '../composants/Bouton'
 import { Panneau } from '../composants/Panneau'
 import { garderCodes, type CodesCrees } from '../donnees/acces'
@@ -8,6 +9,8 @@ import styles from './Compte.module.css'
 
 /** Montre les codes de récupération, une seule fois : ils ne sont gardés nulle part (EF-48). */
 export function Codes({ creation: { identifiant, codes, ouvrentPositions, garderAnciens }, onFini }: { creation: CodesCrees; onFini: () => void }) {
+  const [refuse, setRefuse] = useState(false)
+  const imprimer = async () => setRefuse(!await telecharger(feuille(identifiant, codes, ouvrentPositions, garderAnciens), `codes-${identifiant}.pdf`))
   // Après un échec, on continue : la page du compte dit que ces codes ne marchent peut-être plus
   const terminer = () => garderCodes(codes).catch(() => undefined).then(onFini)
 
@@ -29,9 +32,10 @@ export function Codes({ creation: { identifiant, codes, ouvrentPositions, garder
           personne qui a un code peut ouvrir votre compte{ouvrentPositions && ' et voir où vous êtes allé'}.
         </p>
         <div className={styles.boutons}>
-          <Bouton onClick={() => telecharger(feuille(identifiant, codes, ouvrentPositions, garderAnciens), `codes-${identifiant}.pdf`)}>Télécharger le PDF</Bouton>
+          <Bouton onClick={() => void imprimer()}>Télécharger le PDF</Bouton>
           <Bouton discret onClick={() => void terminer()}>Mes codes sont en lieu sûr</Bouton>
         </div>
+        <p role="alert" className={styles.erreur}>{refuse && 'Le fichier n\'a pas pu être créé. Recopiez les codes, ou réessayez.'}</p>
       </Panneau>
     </main>
   )

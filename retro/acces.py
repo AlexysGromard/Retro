@@ -209,9 +209,12 @@ def proteger(api: FastAPI, comptes: Comptes, connexions: Connexions) -> None:
         reponse.delete_cookie(nom, path="/", secure=securise, httponly=True, samesite="strict")
 
     def oublier(reponse: Response) -> None:
-        """Fin de la session : le navigateur efface aussi la clé des positions et ce qu'il gardait du site."""
+        """Fin de la session : le navigateur efface aussi la clé des positions et ce qu'il gardait du site.
+
+        Pas "cache" : Chrome peut mettre plus de 10 secondes à le vider, et aucune donnée n'y est (no-store).
+        """
         retirer(reponse, COOKIE_SESSION)
-        reponse.headers["Clear-Site-Data"] = '"cache", "storage"'
+        reponse.headers["Clear-Site-Data"] = '"storage"'
 
     @api.middleware("http")
     async def garder(requete: Request, suite) -> Response:

@@ -18,6 +18,7 @@ export function Export({ compte, onChange }: { compte: string; onChange: () => v
   const { enCours, erreur, lancer, annuler } = useDemande()
   const [lus, setLus] = useState(0)
   const [pret, setPret] = useState<Pret>()
+  const [refuse, setRefuse] = useState(false)
   const occupe = enCours !== undefined
   // La passkey a pu ouvrir un autre compte depuis
   const actuel = pret?.compte === compte ? pret : undefined
@@ -34,6 +35,7 @@ export function Export({ compte, onChange }: { compte: string; onChange: () => v
   }, [pret])
 
   async function preparer() {
+    setRefuse(false)
     setPret(undefined)
     setLus(0)
     const confirme = await lancer('connexion', confirmer)
@@ -49,13 +51,13 @@ export function Export({ compte, onChange }: { compte: string; onChange: () => v
     })
   }
 
-  function donner({ expireLe, fichiers, jour }: Pret, fichier: keyof Fichiers, nom: string) {
+  async function donner({ expireLe, fichiers, jour }: Pret, fichier: keyof Fichiers, nom: string) {
     // La minuterie s'arrête pendant la veille de l'ordinateur
     if (Date.now() > expireLe) setPret(undefined)
-    else telecharger(fichiers[fichier], `retro-${nom}-${jour}.${fichier === 'json' ? 'json' : 'csv'}`)
+    else setRefuse(!await telecharger(fichiers[fichier], `retro-${nom}-${jour}.${fichier === 'json' ? 'json' : 'csv'}`))
   }
   const bouton = (texte: string, fichier: keyof Fichiers, nom: string) => actuel && (
-    <Bouton discret onClick={() => donner(actuel, fichier, nom)}>{texte}</Bouton>
+    <Bouton discret onClick={() => void donner(actuel, fichier, nom)}>{texte}</Bouton>
   )
 
   return (
@@ -94,7 +96,7 @@ export function Export({ compte, onChange }: { compte: string; onChange: () => v
           Passé la durée de conservation, un relevé n'a plus d'heure : il est noté à midi (UTC).
         </p>
       )}
-      <p role="alert" className={styles.erreur}>{erreur}</p>
+      <p role="alert" className={styles.erreur}>{erreur ?? (refuse && 'Le fichier n\'a pas pu être enregistré. Réessayez.')}</p>
     </Panneau>
   )
 }

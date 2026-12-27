@@ -15,21 +15,20 @@ describe('installation', () => {
 
   it("d'une application d'iPhone, partage un fichier au lieu de remplacer la page", async () => {
     const share = vi.fn().mockResolvedValue(undefined), click = vi.fn()
-    const iphone = { userAgent: 'iPhone', maxTouchPoints: 5, standalone: true, canShare: () => true, share }
+    const iphone = { userAgent: 'iPhone', maxTouchPoints: 5, standalone: true, share }
     vi.stubGlobal('navigator', iphone)
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
     vi.stubGlobal('document', { createElement: () => ({ click }) })
-    telecharger(new Blob(['x'], { type: 'application/pdf' }), 'codes.pdf')
+    expect(await telecharger(new Blob(['x'], { type: 'application/pdf' }), 'codes.pdf')).toBe(true)
     expect(share.mock.calls[0][0].files[0].name).toBe('codes.pdf')
-    share.mockRejectedValueOnce(new DOMException('', 'AbortError'))
-    telecharger(new Blob(['x']), 'codes.pdf')
-    await Promise.resolve()
+    for (const [nom, attendu] of [['AbortError', true], ['InvalidStateError', true], ['NotAllowedError', false]] as const) {
+      share.mockRejectedValueOnce(new DOMException('', nom))
+      expect(await telecharger(new Blob(['x']), 'codes.pdf'), nom).toBe(attendu)
+    }
+    // Les codes de récupération ne se montrent qu'une fois : même refusé, le partage ne quitte pas leur page
     expect(click).not.toHaveBeenCalled()
-    share.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
-    telecharger(new Blob(['x']), 'codes.pdf')
-    await vi.waitFor(() => expect(click).toHaveBeenCalledOnce())
     vi.stubGlobal('navigator', { ...iphone, standalone: false })
-    telecharger(new Blob(['x']), 'codes.pdf')
-    expect(click).toHaveBeenCalledTimes(2)
+    expect(await telecharger(new Blob(['x']), 'codes.pdf')).toBe(true)
+    expect(click).toHaveBeenCalledOnce()
   })
 })

@@ -228,7 +228,7 @@ def test_codes_incomplets_ou_en_double_refuses(navigateur, codes):
 
 def test_deconnexion_efface_ce_que_le_navigateur_garde(navigateur):
     reponse = navigateur.delete("/api/session")
-    assert reponse.headers["clear-site-data"] == '"cache", "storage"'
+    assert reponse.headers["clear-site-data"] == '"storage"'
     assert "clear-site-data" not in navigateur.get("/api/session").headers
 
 
