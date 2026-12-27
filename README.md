@@ -7,6 +7,7 @@
   <a href="#lia-dans-ce-projet"><img src="https://img.shields.io/badge/d%C3%A9velopp%C3%A9_avec-Claude-5a3b77" alt="Développé avec Claude"></a>
   <a href="#lia-dans-ce-projet"><img src="https://img.shields.io/badge/IA_dans_l'application-aucune-d05363" alt="Aucune IA dans l'application"></a>
   <a href="#où-en-est-le-projet"><img src="https://img.shields.io/badge/%C3%A9tat-en_essai-8a8794" alt="Projet en essai"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0-22304f" alt="Licence AGPL-3.0"></a>
 </p>
 
 **Rétro garde l'historique de votre voiture connectée à My Renault** : ses trajets, son kilométrage, ses pleins et l'endroit où elle
@@ -103,6 +104,13 @@ Il peut donc cesser de marcher si Renault change son service.
 | [Contribuer](CONTRIBUTING.md) | Lancer Rétro pour le modifier, tests et API |
 
 Python et FastAPI pour le serveur, React et TypeScript pour le site, SQLite pour les données, MapLibre et OpenStreetMap pour la carte.
+
+## Licence
+
+Rétro est publié sous licence [AGPL-3.0](LICENSE). Chacun peut l'utiliser, le modifier et l'héberger. En échange, une personne qui
+distribue Rétro, ou qui en propose une version modifiée en ligne, doit en donner le code aux utilisateurs, sous la même licence.
+
+La licence ne couvre ni les marques, ni les images de voitures fournies par Renault.
 
 ---
 
