@@ -42,3 +42,42 @@ Un `!` avant les deux-points signale un changement incompatible : `feat!: change
 3. Ouvrir une pull request vers `dev`, avec un titre au format Conventional Commits et `Closes #12` dans la description.
 4. Une fois le contrôle réussi, fusionner en **squash** et supprimer la branche. Le ticket se ferme automatiquement.
 5. Quand `dev` est stable, ouvrir une pull request de `dev` vers `main` et la fusionner avec un **merge commit**, sans supprimer `dev`.
+
+## Essayer sans voiture
+
+Il faut [uv](https://docs.astral.sh/uv/getting-started/installation/), [Node.js 26](https://nodejs.org) et
+[pmtiles](https://docs.protomaps.com/pmtiles/cli) pour la carte. `retro.api` lance le site sans la collecte, ici avec des données
+inventées, autour de Lyon :
+
+```sh
+(cd site && npm ci && npm run build)
+outils/carte.sh exemple
+uv run python -m outils.exemple
+RETRO_BASE=donnees/exemple.sqlite uv run python -m retro.api
+```
+
+Pour voir ses modifications du site sans le reconstruire, ajouter `RETRO_ORIGINE=http://localhost:5173`
+devant la dernière commande, lancer en plus `npm run dev` dans le dossier `site` et ouvrir
+<http://localhost:5173>. Rétro refuse les inscriptions et les connexions envoyées depuis une autre adresse
+que `RETRO_ORIGINE`.
+
+## API
+
+Elle lit les relevés sans pouvoir les modifier. Sans être connecté au site, elle répond 401. Pour la voiture d'un
+autre compte, elle répond 404, comme si elle n'existait pas. Les positions sont renvoyées chiffrées : seul le navigateur
+du propriétaire les ouvre.
+
+| Adresse | Contenu |
+|---|---|
+| `/api/mentions` | Responsable des données, contact et hébergeur ; la seule lisible sans compte, avec `/api/session` |
+| `/api/vehicules` | Véhicules suivis par le compte connecté, ou qui ont un historique ; `connecte` vaut `false` s'ils ne transmettent rien |
+| `/api/vehicules/{id}/etat` | Dernier état connu, ou `null` sans relevé |
+| `/api/vehicules/{id}/kilometrage` | Évolution du kilométrage |
+| `/api/vehicules/{id}/releves?depuis=2026-12-01T00:00:00Z` | Relevés depuis une date, ou jusqu'à `jusqua`, avec le dernier état connu avant et le premier après ; le site en déduit les trajets |
+
+## Tests
+
+```sh
+uv run pytest
+cd site && npm test
+```

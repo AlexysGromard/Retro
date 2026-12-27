@@ -2,7 +2,7 @@
 
     uv run python -m retro.cle
 
-Si la base et la clé ont pu être copiées ensemble, cela ne suffit pas : suivre « Si un accès est volé » dans le README.
+Si la base et la clé ont pu être copiées ensemble, cela ne suffit pas : suivre « Si un accès est volé » dans docs/guide.md.
 """
 
 import logging

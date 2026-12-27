@@ -97,7 +97,7 @@ export default function CarteInteractive({ voiture, trajets, choisi, vue, suivre
   if (!dansZone(voiture, zone)) {
     return (
       <p className={styles.absent}>
-        La voiture est en dehors du fond de carte téléchargé. Le fichier README explique comment choisir une autre zone.
+        La voiture est en dehors du fond de carte téléchargé. Le fichier docs/guide.md explique comment choisir une autre zone.
       </p>
     )
   }

@@ -436,7 +436,7 @@ def signaler_les_manques() -> None:
     elif any(f.exists() and f.stat().st_mtime > page.stat().st_mtime for f in (DOSSIER_SITE / "src").rglob("*")):
         journal.warning("Le site a changé depuis sa construction : pour voir la dernière version, %s.", CONSTRUIRE)
     if not (CARTE / "fond.pmtiles").exists():
-        journal.warning("Fond de carte absent : le README explique comment le télécharger avec outils/carte.sh.")
+        journal.warning("Fond de carte absent : docs/guide.md explique comment le télécharger avec outils/carte.sh.")
 
 
 def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any, Any, None]] | None = None) -> int:
@@ -491,7 +491,7 @@ def servir(reglages: Reglages, collecte: Callable[[asyncio.Event], Coroutine[Any
             "Le site ne dit pas qui répond des données : réglez RETRO_RESPONSABLE, RETRO_CONTACT et RETRO_HEBERGEUR avant d'inviter quelqu'un."
         )
     if reglages.origine.startswith("https://") and not reglages.proxy:
-        journal.warning("RETRO_PROXY n'est pas réglé : les essais de tous les visiteurs risquent d'être comptés ensemble (voir le README).")
+        journal.warning("RETRO_PROXY n'est pas réglé : les essais de tous les visiteurs risquent d'être comptés ensemble (voir docs/guide.md).")
     try:
         serveur.run(sockets=[prise])
     except KeyboardInterrupt:
